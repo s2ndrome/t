@@ -150,6 +150,14 @@
 
     function autoGrow(ta) { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight + 2, ta.classList.contains('big') ? 600 : 400) + 'px'; }
 
+    // 대화 글자 크기 (이 기기에만 저장)
+    var FS = [['13px', '작게'], ['14px', '보통'], ['15.5px', '크게'], ['17px', '아주 크게']];
+    function chatFS(v) {
+        try { if (v) localStorage.setItem('chat_fs', v); v = localStorage.getItem('chat_fs') || '14px'; } catch (e) { v = v || '14px'; }
+        document.documentElement.style.setProperty('--chat-fs', v); return v;
+    }
+    chatFS();
+
     // 화면 높이 (폰 키보드가 올라와도 입력창이 보이게)
     if (window.visualViewport) {
         var vv = window.visualViewport, fit = function () { document.documentElement.style.setProperty('--app-h', vv.height + 'px'); window.scrollTo(0, 0); };
@@ -777,6 +785,7 @@
         // 10. 이 기기
         h.push('<details class="card"><summary>이 기기</summary>' +
             '<p class="desc">저장소: <b>' + esc(Core.repo()) + '</b> · <a href="https://github.com/' + esc(Core.repo()) + '/actions" target="_blank" rel="noopener">Actions 기록 열기</a></p>' +
+            '<div class="fld"><label for="fsSel">대화 글자 크기</label><select id="fsSel">' + FS.map(function (f) { return '<option value="' + f[0] + '"' + (chatFS() === f[0] ? ' selected' : '') + '>' + f[1] + '</option>'; }).join('') + '</select></div>' +
             '<div class="fld"><div class="lbl">GitHub 토큰</div><div class="btns"><button class="btn small" id="tokChange">바꾸기</button><button class="btn small danger" id="tokClear">지우기</button></div></div>' +
             '<div class="fld"><div class="lbl">열쇠</div><div class="keybox" id="keyShow" style="font-size:13px">••••••••  (누르면 보여요)</div>' +
             '<div class="btns" style="margin-top:8px"><button class="btn small" id="keyCopy">복사</button><button class="btn small danger" id="keyChange">바꾸기</button></div></div>' +
@@ -923,6 +932,7 @@
             if (await confirmBox('이 기기에서 토큰을 지울까요?', '지우기', true)) { Core.token(''); draft = null; startSetup(); }
         };
         $('#keyShow').onclick = function () { this.textContent = Core.keyText(); };
+        $('#fsSel').onchange = function (e) { e.stopPropagation(); chatFS(this.value); toast('글자 크기를 바꿨어요'); };
         $('#keyCopy').onclick = function () { copy(Core.keyText()); };
         $('#keyChange').onclick = async function () {
             var k = await modal('<p><b>열쇠 바꾸기</b></p><p class="desc">다른 기기에서 쓰는 열쇠를 넣을 때만 쓰세요. 틀리면 대화를 못 열어요.</p><input type="password" id="newKeyIn" style="width:100%;border:1px solid #c9dfeb;border-radius:10px;padding:8px">',
