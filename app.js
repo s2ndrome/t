@@ -36,7 +36,8 @@
     var cfg = null, cfgExists = false, store = STORE0();
     var local = [];               // 아직 저장 안 끝난 내 메시지
     var shown = 200;
-    var running = false, again = false, needReply = false, saving = 0, lastSend = 0, timer = null, failed = false;
+    var running = false, again = false, needReply = false, saving = 0, lastSend = 0, lastType = 0, timer = null, failed = false, restarting = false;
+    var WAIT = 5000;               // 마지막으로 보내거나 입력한 뒤 이만큼 조용하면 AI 출발
     var letterBusy = false, openLetter = null;
     var hidden = {}, revealing = false, readMark = '';   // 하나씩 보여 주기 · 읽음 표시
     var draft = null, orig = null;
@@ -361,7 +362,10 @@
     // ---------------------------------------------------------------- 채팅: 보내기
     var input = $('#input');
     var sendOn = function () { $('#btnSend').classList.toggle('mic', !input.value.trim()); };
-    input.addEventListener('input', function () { autoGrow(input); sendOn(); });
+    input.addEventListener('input', function () {
+        autoGrow(input); sendOn();
+        if (input.value.trim()) { lastType = Date.now(); if (needReply) arm(); }   // 아직 쓰는 중이면 AI는 기다림
+    });
     input.addEventListener('keydown', function (e) {
         if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && isPC()) { e.preventDefault(); send(); }
     });
@@ -505,15 +509,26 @@
             fail(e);
         }
     }
-    function arm() {   // 마지막으로 보낸 뒤 4초 지나면 한 번
+    function arm() {   // 마지막으로 보내거나 입력한 뒤 5초 조용하면 한 번 (여러 개 보내도 전부 모아서)
         clearTimeout(timer);
         timer = setTimeout(function () {
             if (saving > 0 || !needReply) return;
+            if (input.value.trim() && Date.now() - lastType < 15000) return arm();   // 입력칸에 쓰다 만 글이 있으면 조금 더
             needReply = false; runChat();
-        }, Math.max(0, lastSend + 4000 - Date.now()));
+        }, Math.max(0, Math.max(lastSend, lastType) + WAIT - Date.now()));
+    }
+    // AI가 답을 쓰는 중에 또 보내면: 그 답은 취소하고 새 메시지까지 전부 읽고 다시
+    async function cancelRuns() {
+        restarting = true;
+        try {
+            for (var st of ['queued', 'in_progress']) {
+                var r = await Core.api('/actions/workflows/ai.yml/runs?event=workflow_dispatch&status=' + st + '&per_page=5');
+                for (var x of (r && r.workflow_runs) || []) { try { await Core.api('/actions/runs/' + x.id + '/cancel', { method: 'POST' }); } catch (e) {} }
+            }
+        } catch (e) {}
     }
     async function runChat() {
-        if (running) { again = true; return; }
+        if (running) { again = true; if (!restarting) cancelRuns(); return; }
         if (!cfgReady()) { failed = true; renderChat(); return; }
         running = true; failed = false; readMark = stamp(); renderChat(); if (nearBottom()) scrollBottom();
         var old = store.updated_at, res, before = {};
@@ -527,11 +542,13 @@
                 fresh.forEach(function (m) { hidden[m.id] = 1; });
                 setStore(d);
             } catch (e) {}
+        } else if (restarting && again) {
+            // 일부러 취소함 → 아래에서 전부 모아 다시
         } else {
             failed = true;
             if (res !== 'error') toast('답장을 못 받았어요. GitHub → Actions → update 기록을 확인해 주세요', 3500);
         }
-        running = false;
+        running = false; restarting = false;
         await reveal(fresh);
         if (again) { again = false; return runChat(); }
         if (tab === 'chat') { var nb = nearBottom(); renderChat(); if (nb || res === 'success') scrollBottom(); }

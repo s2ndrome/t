@@ -587,13 +587,30 @@ def new_videos(cfg, pending):
 
 def bubble_target(cfg, pending):
     """이번 답장 말풍선 개수: 매번 최대로 꽉 채우지 않게, 내가 보낸 말 길이에 따라 무작위로 정함 (최대 개수는 상한)"""
-    n = sum(len(r.get('text') or '') for r in pending) + 40 * sum(1 for r in pending if r.get('img'))
+    n = sum(len(r.get('text') or '') for r in pending) + 40 * sum(1 for r in pending if r.get('img') or r.get('audio')) + 12 * (len(pending) - 1)
     w = ({1: 35, 2: 35, 3: 20, 4: 10} if n < 20 else
          {1: 15, 2: 35, 3: 30, 4: 15, 5: 5} if n < 80 else
          {2: 20, 3: 35, 4: 30, 5: 15})
     limit = int(C(cfg, 'max_bubbles'))
     w = {k: v for k, v in w.items() if k <= limit} or {limit: 1}
     return random.choices(list(w), weights=list(w.values()))[0]
+
+
+def unread_block(cfg, pending):
+    """여러 개 보냈으면: 아직 답 안 한 메시지를 따로 모아 보여 주고 전부 읽고 답하게"""
+    if len(pending) < 2:
+        return ''
+    u = C(cfg, 'user_name')
+
+    def one(r):
+        if r.get('img'):
+            return '(사진)' + (' ' + r['text'] if r.get('text') else '')
+        if r.get('audio'):
+            return '(음성 메시지)'
+        return r.get('text') or ''
+    lines = '\n'.join(f'{i + 1}. {one(r)}' for i, r in enumerate(pending))
+    return (fix_josa(f"# 아직 답하지 않은 {u}의 메시지 {len(pending)}개 (보낸 순서대로)\n{lines}\n"
+                     f"- 마지막 것만 보지 말고 전부 읽은 다음 답해. 각각에 대한 반응이 빠지지 않게 하되, 번호 매겨 하나씩 대답하지 말고 사람처럼 자연스럽게 한꺼번에.\n\n"))
 
 
 def make_chat(store, cfg):
@@ -616,7 +633,8 @@ def make_chat(store, cfg):
     prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}. {u}이(가) 메시지를 보냈어. 이어서 답장해.\n\n") +
               f"# 기억 (지금까지 알게 된 것)\n{memory(store)}\n\n"
               f"# 최근 편지\n{clip((store['letters'].get(max(store['letters'] or [''])) or {}).get('body'), 400) or '(없음)'}\n\n"
-              f"# 대화 (마지막이 방금 온 메시지)\n{history(store, cfg)}\n\n"
+              f"# 대화 (마지막이 방금 온 메시지)\n{history(store, cfg, n=max(int(C(cfg, 'history')), len(pending) + 10))}\n\n"
+              f"{unread_block(cfg, pending)}"
               f"# 쓰는 법\n{names(cfg, P(cfg, 'chat', '짧은 말풍선 1~3개. 메신저처럼 자연스럽게.'))}\n"
               f"- 말풍선마다 줄을 바꿔. 메시지 본문만.\n"
               f"- 이번 답장은 말풍선 {target}개 정도. 할 말이 적으면 더 적게 보내도 되고, 개수를 억지로 채우지 마.\n"
