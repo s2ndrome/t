@@ -28,6 +28,8 @@ concurrency:
 
 jobs:
   run:
+    # 한 시간마다 도는 실행은 main 에서만 (다른 브랜치에 대화가 저장되지 않게)
+    if: github.event_name != 'schedule' || github.ref_name == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
