@@ -52,22 +52,29 @@
     </div>
   </section>
 
-  <!-- 채팅 -->
+  <!-- 채팅 목록 -->
+  <section id="rooms" class="view" hidden>
+    <header class="top big"><b>채팅</b><div class="acts"><button class="ic" id="roomsReload" aria-label="새로 고침">↻</button></div></header>
+    <div class="scroll" id="roomList"></div>
+  </section>
+
+  <!-- 채팅방 -->
   <section id="chat" class="view" hidden>
-    <header class="top">
-      <div class="who"><span class="av-wrap" id="topAv"></span><b id="topName">AI</b></div>
+    <header class="top room">
+      <button class="ic back" id="roomBack" aria-label="뒤로"><svg viewBox="0 0 24 24" width="26" height="26"><path d="M15 4l-8 8 8 8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <b id="topName" class="title">AI</b>
       <div class="acts">
-        <button class="ic" id="btnSearch" aria-label="검색">🔍</button>
-        <button class="ic" id="btnFavs" aria-label="하트 모아 보기">♡</button>
-        <button class="ic" id="btnReload" aria-label="새로 고침">↻</button>
+        <button class="ic" id="btnSearch" aria-label="검색"><svg viewBox="0 0 24 24" width="23" height="23"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5L20 20" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+        <button class="ic" id="btnDrawer" aria-label="메뉴"><svg viewBox="0 0 24 24" width="23" height="23"><path d="M4 6.5h16M4 12h16M4 17.5h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
       </div>
     </header>
     <div id="msgs" class="msgs"></div>
+    <button id="toBottom" class="to-bottom" hidden aria-label="맨 아래로"><svg viewBox="0 0 24 24" width="20" height="20"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     <form id="composer" class="composer">
-      <button type="button" class="plus" id="btnPhoto" aria-label="사진">＋</button>
+      <button type="button" class="plus" id="btnPhoto" aria-label="사진"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
       <input type="file" id="photoIn" accept="image/*" hidden>
-      <textarea id="input" rows="1" placeholder="메시지 입력"></textarea>
-      <button type="submit" class="send" id="btnSend">전송</button>
+      <div class="field"><textarea id="input" rows="1" placeholder="메시지 입력"></textarea></div>
+      <button type="submit" class="send" id="btnSend" aria-label="전송" disabled><svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 19V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
     </form>
   </section>
 
@@ -92,7 +99,7 @@
   </section>
 
   <nav class="tabs" id="tabs" hidden>
-    <button data-tab="chat"><i class="t-chat"></i><span>채팅</span></button>
+    <button data-tab="chat"><i class="t-chat"></i><span>채팅</span><em class="badge" id="tabBadge" hidden></em></button>
     <button data-tab="letters"><i class="t-letter"></i><span>편지</span></button>
     <button data-tab="settings"><i class="t-set"></i><span>설정</span></button>
   </nav>
@@ -102,6 +109,7 @@
 <div id="sheet" class="sheet" hidden><div class="sheet-card"><header><b id="sheetTitle"></b><button class="ic" id="sheetClose">✕</button></header><div id="sheetBody" class="sheet-body"></div></div></div>
 <div id="modal" class="modal" hidden><div class="modal-card"><div id="modalBody"></div><div class="modal-btns" id="modalBtns"></div></div></div>
 <div id="menu" class="menu" hidden></div>
+<div id="drawer" class="drawer" hidden><div class="drawer-card" id="drawerCard"></div></div>
 <div id="viewer" class="viewer" hidden><img alt=""></div>
 <div id="toast" class="toast" hidden></div>
 

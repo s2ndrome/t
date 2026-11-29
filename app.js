@@ -37,6 +37,7 @@
     var shown = 200;
     var running = false, again = false, needReply = false, saving = 0, lastSend = 0, timer = null, failed = false;
     var letterBusy = false, openLetter = null;
+    var hidden = {}, revealing = false, readMark = '';   // 하나씩 보여 주기 · 읽음 표시
     var draft = null, orig = null;
 
     var $ = function (s, r) { return (r || document).querySelector(s); };
@@ -159,21 +160,24 @@
     var tab = 'chat';
     function show(name) {
         tab = name;
-        ['setup', 'chat', 'letters', 'letterView', 'settings'].forEach(function (v) { $('#' + v).hidden = true; });
-        $('#tabs').hidden = name === 'setup';
-        $$('#tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === (name === 'letterView' ? 'letters' : name)); });
+        ['setup', 'rooms', 'chat', 'letters', 'letterView', 'settings'].forEach(function (v) { $('#' + v).hidden = true; });
+        $('#tabs').hidden = name === 'setup' || name === 'chat';     // 채팅방은 카톡처럼 전체 화면
+        var on = name === 'letterView' ? 'letters' : name === 'rooms' ? 'chat' : name;
+        $$('#tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === on); });
         $('#' + name).hidden = false;
+        $('#drawer').hidden = true;
         if (name === 'chat') { renderChat(); scrollBottom(); }
+        if (name === 'rooms') renderRooms();
         if (name === 'letters') renderLetters();
         if (name === 'settings') renderSettings();
     }
     $$('#tabs button').forEach(function (b) {
         b.onclick = function () {
             if (tab === 'settings' && b.dataset.tab !== 'settings' && dirty()) {
-                confirmBox('저장하지 않은 설정이 있어요. 나갈까요?', '나가기').then(function (ok) { if (ok) { draft = null; show(b.dataset.tab); } });
+                confirmBox('저장하지 않은 설정이 있어요. 나갈까요?', '나가기').then(function (ok) { if (ok) { draft = null; show(b.dataset.tab === 'chat' ? 'rooms' : b.dataset.tab); } });
                 return;
             }
-            show(b.dataset.tab);
+            show(b.dataset.tab === 'chat' ? 'rooms' : b.dataset.tab);
         };
     });
 
@@ -227,12 +231,13 @@
         store.chat = store.chat || []; store.letters = store.letters || {}; store.memory = store.memory || { summary: '', upto: '' };
         var have = {}; store.chat.forEach(function (m) { have[m.id] = 1; });
         local = local.filter(function (m) { return !have[m.id]; });
+        badge();
     }
     async function reload(quiet) {
         try {
             var r = await Core.readJSON(CHAT, STORE0()); setStore(r.data);
             var c = await Core.readJSON(CONFIG, null); if (!draft) { cfg = c.data || {}; cfgExists = !!c.data; }
-            if (tab === 'chat') renderChat(); else if (tab === 'letters') renderLetters(); else if (tab === 'letterView' && openLetter) renderLetter(openLetter);
+            if (tab === 'chat') renderChat(); else if (tab === 'rooms') renderRooms(); else if (tab === 'letters') renderLetters(); else if (tab === 'letterView' && openLetter) renderLetter(openLetter);
             header(); firstMessage();
         } catch (e) { if (!quiet) fail(e); }
     }
@@ -264,11 +269,11 @@
         $('#topName').textContent = C('ai_name') || 'AI';
         avURL = 'theme/profile.png';
         if (cfg && cfg.ai_photo) { try { avURL = (await Core.imageURL(cfg.ai_photo)) || avURL; } catch (e) {} }
-        $('#topAv').innerHTML = '<img class="av" src="' + esc(avURL) + '" alt="">';
         $$('img.av[data-ai]').forEach(function (i) { i.src = avURL; });
+        if (tab === 'rooms') renderRooms();
     }
     function allMsgs() {
-        return store.chat.concat(local).slice().sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; });
+        return store.chat.filter(function (m) { return !hidden[m.id]; }).concat(local).sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; });
     }
     function lastPendingMine(list) {
         var upto = store.answered_upto || '';
@@ -291,11 +296,13 @@
             var last = !next || next.from !== m.from || next.at.slice(0, 16) !== m.at.slice(0, 16);
             html.push(rowHTML(m, first, last, m.id === retryId));
         }
-        if (running) html.push('<div class="row ai first typing"><img class="av" data-ai src="' + esc(avURL) + '" alt=""><div class="col"><div class="name">' + esc(C('ai_name') || 'AI') + '</div><div class="line"><div class="bub"><span class="dots"><i></i><i></i><i></i></span></div></div></div></div>');
+        if (running || (revealing && Object.keys(hidden).length)) html.push('<div class="row ai first typing"><img class="av" data-ai src="' + esc(avURL) + '" alt=""><div class="col"><div class="name">' + esc(C('ai_name') || 'AI') + '</div><div class="line"><div class="bub"><span class="dots"><i></i><i></i><i></i></span></div></div></div></div>');
         var oldH = box.scrollHeight, oldTop = box.scrollTop;
         box.innerHTML = html.join('');
         if (keep) box.scrollTop = box.scrollHeight - oldH + oldTop;
         loadImgs(box);
+        if (tab === 'chat' && document.visibilityState === 'visible') markSeen();
+        $('#toBottom').hidden = nearBottom();
     }
     function rowHTML(m, first, last, retry) {
         var me = m.from === 'me', vis = visible(m.text), body = '';
@@ -303,7 +310,9 @@
         if (!me && PHOTO_RE.test(vis)) body += '<div class="pic photo-card"><span class="cam">📷</span><span>' + esc(PHOTO_RE.exec(vis)[1]) + '</span></div>';
         else if (vis) body += '<div class="bub txt">' + linkify(vis) + '</div>';
         if (!m.img && !vis) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
-        var meta = '<span class="meta">' + (m.fav ? '<span class="fav">♥</span>' : '') + (last ? '<span>' + timeLabel(m.at) + '</span>' : '') + '</span>';
+        var unread = me && m.at > (store.answered_upto || '') && m.at > readMark && !oocOnly(m.text);
+        var meta = '<span class="meta">' + (unread ? '<span class="one">1</span>' : '') + (m.fav ? '<span class="fav">♥</span>' : '') +
+            (last ? '<span>' + timeLabel(m.at) + '</span>' : '') + '</span>';
         if (retry) meta = '<button class="retry" data-retry title="다시 요청">↻</button>' + meta;
         var cls = 'row ' + (me ? 'me' : 'ai') + (first ? ' first' : '');
         var parts = body.split(/(?=<div class="(?:pic|bub)|<span class="ooc)/);  // 사진 + 글이면 줄 두 개
@@ -321,7 +330,9 @@
     function scrollBottom() { var b = $('#msgs'); requestAnimationFrame(function () { b.scrollTop = b.scrollHeight; }); }
     $('#msgs').addEventListener('scroll', function () {
         if (this.scrollTop < 60 && allMsgs().length > shown) { shown += 100; renderChat(true); }
+        $('#toBottom').hidden = nearBottom();
     });
+    $('#toBottom').onclick = function () { var b = $('#msgs'); b.scrollTo({ top: b.scrollHeight, behavior: 'smooth' }); };
 
     // 사진 크게 보기 · OOC 두 번 누르기 · 다시 요청
     var lastTap = 0;
@@ -329,6 +340,7 @@
         var pic = e.target.closest('.pic[data-img]');
         if (pic && $('img', pic).src) { var v = $('#viewer'); $('img', v).src = $('img', pic).src; v.hidden = false; return; }
         if (e.target.closest('[data-retry]')) { failed = false; runChat(); return; }
+        if (e.target.closest('img.av[data-ai]')) { var pv = $('#viewer'); $('img', pv).src = avURL; pv.hidden = false; return; }
         var chip = e.target.closest('.ooc');
         if (chip) { var now = Date.now(); if (now - lastTap < 400) editMsg(chip.closest('.row').dataset.id); lastTap = now; }
     });
@@ -337,7 +349,8 @@
 
     // ---------------------------------------------------------------- 채팅: 보내기
     var input = $('#input');
-    input.addEventListener('input', function () { autoGrow(input); });
+    var sendOn = function () { $('#btnSend').disabled = !input.value.trim(); };
+    input.addEventListener('input', function () { autoGrow(input); sendOn(); });
     input.addEventListener('keydown', function (e) {
         if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && isPC()) { e.preventDefault(); send(); }
     });
@@ -360,8 +373,8 @@
         var text = input.value.replace(/\s+$/, '');
         if (!text.trim()) return;
         var m = { id: uid('m'), from: 'me', text: text.trim(), at: stamp() };
-        input.value = ''; autoGrow(input);
-        await save(m, function () { input.value = text; autoGrow(input); });
+        input.value = ''; autoGrow(input); sendOn();
+        await save(m, function () { input.value = text; autoGrow(input); sendOn(); });
     }
     async function sendPhoto(file) {
         var url = URL.createObjectURL(file);
@@ -407,18 +420,44 @@
     async function runChat() {
         if (running) { again = true; return; }
         if (!cfgReady()) { failed = true; renderChat(); return; }
-        running = true; failed = false; renderChat(); if (nearBottom()) scrollBottom();
-        var old = store.updated_at, res;
+        running = true; failed = false; readMark = stamp(); renderChat(); if (nearBottom()) scrollBottom();
+        var old = store.updated_at, res, before = {};
+        store.chat.forEach(function (m) { before[m.id] = 1; });
         try { res = await Core.runAI('chat'); } catch (e) { res = 'error'; fail(e); }
+        var fresh = [];
         if (res === 'success') {
-            try { setStore(await Core.reloadUntilChanged(CHAT, STORE0(), old)); } catch (e) {}
+            try {
+                var d = await Core.reloadUntilChanged(CHAT, STORE0(), old);
+                fresh = (d.chat || []).filter(function (m) { return m.from === 'ai' && !before[m.id]; });
+                fresh.forEach(function (m) { hidden[m.id] = 1; });
+                setStore(d);
+            } catch (e) {}
         } else {
             failed = true;
             if (res !== 'error') toast('답장을 못 받았어요. GitHub → Actions → update 기록을 확인해 주세요', 3500);
         }
         running = false;
+        await reveal(fresh);
         if (again) { again = false; return runChat(); }
         if (tab === 'chat') { var nb = nearBottom(); renderChat(); if (nb || res === 'success') scrollBottom(); }
+        else if (tab === 'rooms') renderRooms();
+    }
+    // 답장 말풍선을 한 번에 말고 하나씩: 글 길이만큼 "입력 중…" 보여 준 뒤 하나 띄우고, 다음 것
+    var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+    async function reveal(rows) {
+        if (!rows.length) return;
+        revealing = true;
+        for (var i = 0; i < rows.length; i++) {
+            if (tab === 'chat' && document.visibilityState === 'visible') {
+                var n = visible(rows[i].text).length;
+                renderChat(); if (nearBottom()) scrollBottom();
+                await sleep(i === 0 ? 500 : Math.min(2600, Math.max(700, 350 + n * 55)));
+            }
+            delete hidden[rows[i].id];
+            if (tab === 'chat') { var nb = nearBottom(); renderChat(); if (nb) scrollBottom(); }
+            else if (tab === 'rooms') renderRooms();
+        }
+        revealing = false; badge();
     }
 
     // ---------------------------------------------------------------- 채팅: 꾹 누르기 메뉴
@@ -472,12 +511,70 @@
             $('#qres').innerHTML = v ? (hits.map(function (m) { return hitHTML(m, q.value.trim()); }).join('') || '<p class="muted">없어요</p>') : '';
         };
     };
-    $('#btnFavs').onclick = function () {
+    var showFavs = function () {
         var favs = store.chat.filter(function (m) { return m.fav; }).reverse();
         sheet('하트', favs.map(function (m) { return hitHTML(m); }).join('') || '<p class="muted">하트한 말풍선이 없어요.<br>말풍선을 꾹 눌러 ♡</p>');
     };
-    $('#btnReload').onclick = function () { reload(); toast('새로 고침'); };
-    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && Core.token() && Core.keyText() && tab !== 'setup' && !running) reload(true); });
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && Core.token() && Core.keyText() && tab !== 'setup' && !running && !revealing) reload(true); });
+
+    // ---------------------------------------------------------------- 채팅 목록 (카톡 채팅 탭)
+    function seenAt(v) { try { if (v) localStorage.setItem('seen_at', v); return localStorage.getItem('seen_at') || ''; } catch (e) { return v || ''; } }
+    function unreadN() { var s = seenAt(); return allMsgs().filter(function (m) { return m.from === 'ai' && m.at > s; }).length; }
+    function markSeen() { var l = allMsgs().filter(function (m) { return m.from === 'ai'; }).pop(); if (l && l.at > seenAt()) seenAt(l.at); badge(); }
+    function badge() {
+        var n = tab === 'chat' ? 0 : unreadN(), b = $('#tabBadge');
+        b.hidden = !n; b.textContent = n > 99 ? '99+' : n;
+    }
+    function listTime(at) {
+        var d = at.slice(0, 10), today = stamp().slice(0, 10), y = stamp(new Date(Date.now() - 864e5)).slice(0, 10);
+        if (d === today) return timeLabel(at);
+        if (d === y) return '어제';
+        if (d.slice(0, 4) === today.slice(0, 4)) return +d.slice(5, 7) + '월 ' + +d.slice(8, 10) + '일';
+        return d.slice(0, 4) + '. ' + +d.slice(5, 7) + '. ' + +d.slice(8, 10) + '.';
+    }
+    function preview(m) {
+        if (!m) return '대화를 시작해 보세요';
+        if (m.img) return '사진을 보냈습니다.';
+        var v = visible(m.text);
+        if (PHOTO_RE.test(v)) return '사진';
+        return v || 'OOC';
+    }
+    function renderRooms() {
+        var list = allMsgs().filter(function (m) { return m.img || !oocOnly(m.text); }), last = list[list.length - 1], n = unreadN();
+        $('#roomList').innerHTML = '<div class="room-row" id="openRoom"><img class="av room-av" src="' + esc(avURL || 'theme/profile.png') + '" alt="">' +
+            '<div class="room-mid"><b>' + esc(C('ai_name') || 'AI') + '</b><span class="room-pv">' + esc(running || revealing ? '입력 중…' : preview(last)) + '</span></div>' +
+            '<div class="room-end"><span class="room-tm">' + (last ? listTime(last.at) : '') + '</span>' + (n ? '<em class="badge">' + (n > 99 ? '99+' : n) + '</em>' : '') + '</div></div>';
+        $('#openRoom').onclick = function () { show('chat'); };
+        badge();
+    }
+    $('#roomBack').onclick = function () { show('rooms'); };
+    $('#roomsReload').onclick = function () { reload(); toast('새로 고침'); };
+
+    // 채팅방 서랍 (≡)
+    $('#btnDrawer').onclick = function () {
+        $('#drawerCard').innerHTML = '<div class="drawer-head"><img class="av" src="' + esc(avURL) + '" alt=""><b>' + esc(C('ai_name') || 'AI') + '</b></div>' +
+            '<button data-d="favs"><span>♡</span>하트 모아 보기</button><button data-d="photos"><span>🖼</span>사진</button>' +
+            '<button data-d="search"><span>🔍</span>대화 검색</button><button data-d="letters"><span>✉</span>편지함</button>' +
+            '<button data-d="reload"><span>↻</span>새로 고침</button><button data-d="settings"><span>⚙</span>설정</button>';
+        $('#drawer').hidden = false;
+    };
+    $('#drawer').onclick = function (e) {
+        if (e.target === this) { this.hidden = true; return; }
+        var b = e.target.closest('[data-d]'); if (!b) return;
+        this.hidden = true;
+        var d = b.dataset.d;
+        if (d === 'favs') showFavs();
+        else if (d === 'photos') showPhotos();
+        else if (d === 'search') $('#btnSearch').click();
+        else if (d === 'letters') show('letters');
+        else if (d === 'reload') { reload(); toast('새로 고침'); }
+        else if (d === 'settings') show('settings');
+    };
+    function showPhotos() {
+        var pics = store.chat.filter(function (m) { return m.img; }).reverse();
+        var b = sheet('사진', pics.length ? '<div class="pgrid">' + pics.map(function (m) { return '<div class="pic" data-img="' + esc(m.img) + '" data-jump="' + esc(m.id) + '"><img alt=""></div>'; }).join('') + '</div>' : '<p class="muted">보낸 사진이 없어요.</p>');
+        $$('.pic[data-img]', b).forEach(fetchImg);
+    }
 
     // ---------------------------------------------------------------- 편지
     function renderLetters() {
