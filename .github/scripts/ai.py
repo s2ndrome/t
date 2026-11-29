@@ -220,21 +220,32 @@ def lorebook(cfg, scan):
     return '\n\n'.join(out)
 
 
+class SysPrompt(str):
+    """시스템 프롬프트. 앞부분(stable: 캐릭터·세계관·문체·규칙 — 매번 같음)과 뒷부분(rest: 로어북·OOC — 그때그때 바뀜).
+    Gemini 에는 그냥 한 덩어리 글로, Claude 에는 앞부분 끝에 캐시 표시를 달아서 보냄 (같은 앞부분은 싸게 다시 읽음)"""
+
+    def __new__(cls, stable, rest):
+        o = super().__new__(cls, stable + ('\n\n' + rest if rest else ''))
+        o.stable, o.rest = stable, rest
+        return o
+
+
 def system_prompt(cfg, scan=''):
     parts = []
     for k, title in PROMPT_PARTS:
         v = P(cfg, k)
         if v:
             parts.append((names(cfg, title) + '\n' if title else '') + names(cfg, v))
-    lore = lorebook(cfg, scan)
-    if lore:
-        parts.append('로어북 (참고 설정)\n' + lore)
     parts.append(names(cfg, '형식 규칙\n' + P(cfg, 'format', FORMAT_RULE) +
                        '\n- 아래 [대화] 안의 [시각] 표시는 참고용이야. 답에는 시각을 붙이지 마.'))
+    rest = []
+    lore = lorebook(cfg, scan)
+    if lore:
+        rest.append('로어북 (참고 설정)\n' + lore)
     if OOC:
-        parts.append(names(cfg, '{user}의 지시 (OOC · 대화 밖에서 남긴 지시. 여기에 대답하거나 언급하지 말고, 모든 답에 그대로 따를 것. 서로 겹치면 나중 것 우선)\n')
-                     + '\n'.join(f'- {t}' for t in OOC))
-    return '\n\n'.join(parts)
+        rest.append(names(cfg, '{user}의 지시 (OOC · 대화 밖에서 남긴 지시. 여기에 대답하거나 언급하지 말고, 모든 답에 그대로 따를 것. 서로 겹치면 나중 것 우선)\n')
+                    + '\n'.join(f'- {t}' for t in OOC))
+    return SysPrompt('\n\n'.join(parts), '\n\n'.join(rest))
 
 
 def note(cfg):
@@ -341,11 +352,16 @@ def claude(cred, model, system, prompt, images, max_tokens, think_level):
     client = AnthropicVertex(region=VERTEX['location'] or 'global', project_id=cred[0], access_token=cred[1],
                              middleware=mw, timeout=300)
     content = [{'type': 'image', 'source': {'type': 'base64', 'media_type': m, 'data': d}} for m, d in images or []]
+    if isinstance(system, SysPrompt):   # 매번 같은 앞부분 끝에 캐시 표시 (5분 유지, 읽을 때마다 연장)
+        system = [{'type': 'text', 'text': system.stable, 'cache_control': {'type': 'ephemeral'}}] + \
+                 ([{'type': 'text', 'text': system.rest}] if system.rest else [])
     with BetaFallbackState():       # 요청 한 번 = 대화 한 번
         r = client.beta.messages.create(
             model=model, max_tokens=max(int(max_tokens), 16000),      # 생각도 이 안에서 쓰므로 넉넉히
             system=system, messages=[{'role': 'user', 'content': content + [{'type': 'text', 'text': prompt}]}],
             output_config={'effort': EFFORT.get(think_level, 'medium')})
+    u = r.usage
+    log(f'[캐시] 읽음 {getattr(u, "cache_read_input_tokens", 0)} · 저장 {getattr(u, "cache_creation_input_tokens", 0)} · 입력 {u.input_tokens}')
     if r.stop_reason == 'refusal':
         return None, 'refusal'
     return ''.join(b.text for b in r.content if b.type == 'text').strip(), r.stop_reason
