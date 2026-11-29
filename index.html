@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#dff1fa">
+<meta name="color-scheme" content="light">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="톡">
+<meta name="robots" content="noindex">
+<title>톡</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="theme/icon-180.png">
+<link rel="icon" href="theme/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+
+  <!-- 설치 마법사 -->
+  <section id="setup" class="view" hidden>
+    <div class="setup-box">
+      <img class="setup-art" src="theme/hello.png" alt="">
+      <h1>처음 설정</h1>
+      <div class="step" id="stepToken">
+        <h2>1. GitHub 토큰</h2>
+        <p class="hint">GitHub → 프사 → Settings → Developer settings → Personal access tokens → Fine-grained tokens →
+          이 저장소만 · <b>Contents</b>와 <b>Actions</b>를 Read and write로 → 만들어서 복사</p>
+        <input id="tokenIn" type="password" autocomplete="off" placeholder="github_pat_…">
+        <button class="btn primary" id="tokenOk">확인</button>
+        <p class="err" id="tokenErr"></p>
+      </div>
+      <div class="step" id="stepNewKey" hidden>
+        <h2>2. 열쇠 만들기</h2>
+        <p class="hint">대화를 잠그는 열쇠예요. 아래 열쇠를 복사해서<br>
+          저장소 <b>Settings → Secrets and variables → Actions → New repository secret</b>,
+          이름 <code>VAULT_KEY</code>로 넣고, 메모장 등에 따로 보관하세요.<br><b>잃어버리면 대화를 못 엽니다.</b></p>
+        <div class="keybox" id="newKey"></div>
+        <button class="btn" id="copyNewKey">복사</button>
+        <label class="chk"><input type="checkbox" id="keySaved"> Secret에 넣고 따로 보관했어요</label>
+        <button class="btn primary" id="newKeyOk" disabled>다음</button>
+      </div>
+      <div class="step" id="stepPasteKey" hidden>
+        <h2>2. 열쇠 넣기</h2>
+        <p class="hint">이미 쓰던 열쇠가 있어요. 처음 기기에서 만든 열쇠를 붙여 넣어 주세요.</p>
+        <input id="keyIn" type="password" autocomplete="off" placeholder="열쇠">
+        <button class="btn primary" id="keyOk">확인</button>
+        <p class="err" id="keyErr"></p>
+      </div>
+    </div>
+  </section>
+
+  <!-- 채팅 -->
+  <section id="chat" class="view" hidden>
+    <header class="top">
+      <div class="who"><span class="av-wrap" id="topAv"></span><b id="topName">AI</b></div>
+      <div class="acts">
+        <button class="ic" id="btnSearch" aria-label="검색">🔍</button>
+        <button class="ic" id="btnFavs" aria-label="하트 모아 보기">♡</button>
+        <button class="ic" id="btnReload" aria-label="새로 고침">↻</button>
+      </div>
+    </header>
+    <div id="msgs" class="msgs"></div>
+    <form id="composer" class="composer">
+      <button type="button" class="plus" id="btnPhoto" aria-label="사진">＋</button>
+      <input type="file" id="photoIn" accept="image/*" hidden>
+      <textarea id="input" rows="1" placeholder="메시지 입력"></textarea>
+      <button type="submit" class="send" id="btnSend">전송</button>
+    </form>
+  </section>
+
+  <!-- 편지 -->
+  <section id="letters" class="view paper-bg" hidden>
+    <header class="top plain"><b>편지</b></header>
+    <div class="scroll" id="letterList"></div>
+  </section>
+  <section id="letterView" class="view paper-bg" hidden>
+    <header class="top plain"><button class="ic back" id="letterBack">‹</button><b id="letterTitle"></b><span></span></header>
+    <div class="scroll" id="letterBody"></div>
+  </section>
+
+  <!-- 설정 -->
+  <section id="settings" class="view paper-bg" hidden>
+    <header class="top plain"><b>설정</b></header>
+    <div class="scroll" id="setBody"></div>
+    <div class="savebar" id="saveBar" hidden>
+      <button class="btn" id="setRevert">되돌리기</button>
+      <button class="btn primary" id="setSave">저장</button>
+    </div>
+  </section>
+
+  <nav class="tabs" id="tabs" hidden>
+    <button data-tab="chat"><i class="t-chat"></i><span>채팅</span></button>
+    <button data-tab="letters"><i class="t-letter"></i><span>편지</span></button>
+    <button data-tab="settings"><i class="t-set"></i><span>설정</span></button>
+  </nav>
+</div>
+
+<!-- 겹쳐 뜨는 것들 -->
+<div id="sheet" class="sheet" hidden><div class="sheet-card"><header><b id="sheetTitle"></b><button class="ic" id="sheetClose">✕</button></header><div id="sheetBody" class="sheet-body"></div></div></div>
+<div id="modal" class="modal" hidden><div class="modal-card"><div id="modalBody"></div><div class="modal-btns" id="modalBtns"></div></div></div>
+<div id="menu" class="menu" hidden></div>
+<div id="viewer" class="viewer" hidden><img alt=""></div>
+<div id="toast" class="toast" hidden></div>
+
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

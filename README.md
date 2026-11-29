@@ -1,0 +1,29 @@
+# 톡 — 내 AI 캐릭터 메신저
+
+카카오톡 느낌(zin♥부르부르 테마)으로 내가 만든 AI 캐릭터와 대화하는 개인 웹앱.
+사이트: **https://s2ndrome.github.io/t/**
+
+- 채팅: 메시지를 보내고 4초 뒤 AI가 말풍선 여러 개로 한 번에 답장 (20초~1분)
+- 사진 보내기, 꾹 눌러 하트·수정·복사·삭제, 하트 모아 보기, 검색, `*OOC: 지시*`
+- 편지: 하루 한 통 + 답장·답글
+- 설정 (RisuAI처럼 전부 직접): 캐릭터 설명 · 상황/세계관 · 첫 메시지 · 말투 예시 · 페르소나 ·
+  메인 프롬프트 · 문체 · 형식 규칙 · 절대 규칙 · 작가 노트 · **로어북**(키워드/보조 키워드/항상/순서) ·
+  **정규식**(AI 답 찾아 바꾸기) · 모델 · 생각 단계 · temperature/top_p/top_k · 최대 토큰 · 각종 한도 · 기억
+- 캐릭터 카드 가져오기: SillyTavern/RisuAI v2·v3 JSON, PNG 카드 (내보내기도 됨)
+- `data/` 아래는 전부 AES-256-GCM 암호화 (`ENC1.`로 시작)
+
+## 설치
+
+1. 이 코드가 저장소의 **`main`** 브랜치에 있어야 해요 (AI 실행과 사이트가 `main`을 씀).
+2. **GitHub Pages**: Settings → Pages → Deploy from a branch → `main` / `(root)` → Save
+3. **Gemini 키**: https://aistudio.google.com → Get API key → 복사 →
+   Settings → Secrets and variables → Actions → New repository secret → `GEMINI_API_KEY`
+   (다른 프로젝트 키를 `GEMINI_API_KEY_2`~`_4`로 더 넣으면 한도 찼을 때 차례로 씀)
+4. **GitHub 토큰**: 프사 → Settings → Developer settings → Personal access tokens → Fine-grained tokens →
+   Only select repositories: 이 저장소 → Permissions: **Contents** · **Actions** = Read and write → 복사
+5. 사이트 열기 → 토큰 넣기 → **새 열쇠 만들기** → Secret `VAULT_KEY`로 저장 + 메모장에 따로 보관
+6. 설정 → 이름 · 캐릭터 · 모델 이름(AI Studio 모델 목록에서 복사) 저장
+7. 채팅에서 "안녕" → 1분 안에 답이 오면 성공. 안 오면 Actions 탭 → ai → 빨간 실행 → 로그 맨 아래 확인
+8. 다른 기기: 토큰 + **같은 열쇠** 넣기. 폰은 공유 → "홈 화면에 추가"
+
+토큰은 만료되면 새로 만들어 설정 → 이 기기에서 바꾸면 돼요. 열쇠를 잃어버리면 대화를 못 엽니다.
