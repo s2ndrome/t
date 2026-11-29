@@ -19,6 +19,9 @@
 3. **Gemini 키**: https://aistudio.google.com → Get API key → 복사 →
    Settings → Secrets and variables → Actions → New repository secret → `GEMINI_API_KEY`
    (다른 프로젝트 키를 `GEMINI_API_KEY_2`~`_4`로 더 넣으면 한도 찼을 때 차례로 씀)
+   **버텍스를 쓰려면** (선택, 유료·크레딧 차감): Google Cloud → IAM → 서비스 계정 → 역할 **Vertex AI User** → 키 → JSON 만들기 →
+   그 파일 내용을 **통째로** Secret `VERTEX_JSON`에 붙여넣기. 그 프로젝트에 Vertex AI API가 켜져 있어야 함.
+   모델 이름은 Vertex AI Model Garden의 ID. 둘 다 있으면 설정 → AI 옵션 → "먼저 쓸 곳"에서 순서 선택 (먼저 쓴 쪽이 안 되면 다른 쪽으로)
 4. **GitHub 토큰**: 프사 → Settings → Developer settings → Personal access tokens → Fine-grained tokens →
    Only select repositories: 이 저장소 → Permissions: **Contents** · **Actions** = Read and write → 복사
 5. 사이트 열기 → 토큰 넣기 → **새 열쇠 만들기** → Secret `VAULT_KEY`로 저장 + 메모장에 따로 보관

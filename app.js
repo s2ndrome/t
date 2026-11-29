@@ -20,7 +20,8 @@
         think: { chat: 'high', letter: 'high' },
         temperature: 0.95, top_p: 0.95, top_k: 0, max_tokens_chat: 4096, max_tokens_letter: 8192,
         max_bubbles: 4, one_sentence: false, max_chat_replies_per_day: 60, max_letter_replies: 5,
-        memory_every: 40, memory_chars: 600, history: 30, history_days: 3, lore_scan: 8, lore_budget: 4000
+        memory_every: 40, memory_chars: 600, history: 30, history_days: 3, lore_scan: 8, lore_budget: 4000,
+        provider: 'vertex', vertex_location: 'global'
     };
     var PH = {
         chat: '짧은 말풍선 1~3개. 메신저처럼 자연스럽게.',
@@ -642,7 +643,9 @@
 
         // 7. AI 옵션
         h.push('<details class="card"' + (cfgExists ? '' : ' open') + '><summary>AI 옵션<span class="sum-sub">모델 · 생각 · 샘플링 · 한도</span></summary>' +
-            '<p class="desc">Google AI Studio의 모델 목록에서 이름을 복사해 넣으세요. 한 줄에 하나, 위에서부터 시도해요.</p>' +
+            '<p class="desc">모델 이름(ID)을 복사해 넣으세요. AI Studio 키는 AI Studio 모델 목록, 버텍스는 Vertex AI Model Garden의 이름. 한 줄에 하나, 위에서부터 시도해요.</p>' +
+            '<div class="grid2">' + fld('provider', '먼저 쓸 곳', 'Secret이 둘 다 있을 때', 'sel', { options: [['vertex', '버텍스 (VERTEX_JSON)'], ['studio', 'AI Studio (GEMINI_API_KEY)']] }) +
+            fld('vertex_location', '버텍스 지역', '모르면 global', 'text', { ph: 'global' }) + '</div><br>' +
             '<div class="grid2">' + fld('models.light', '메시지용 모델', '메시지·답글·기억', 'lines', { ph: '예: gemini-2.5-flash' }) + fld('models.main', '편지용 모델', '', 'lines', { ph: '예: gemini-2.5-pro' }) + '</div><br>' +
             '<p class="desc">생각 단계: 높을수록 깊지만 느리고 무료 한도를 빨리 써요.</p>' +
             '<div class="grid2">' + fld('think.chat', '생각 (메시지)', '', 'sel', { options: THINK }) + fld('think.letter', '생각 (편지)', '', 'sel', { options: THINK }) + '</div><br>' +

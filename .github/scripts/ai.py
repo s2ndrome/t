@@ -17,6 +17,7 @@ import re
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
@@ -139,6 +140,8 @@ DEFAULTS = {
     'max_tokens_letter': 8192,
     'lore_scan': 8,
     'lore_budget': 4000,
+    'provider': 'vertex',
+    'vertex_location': 'global',
 }
 
 
@@ -265,15 +268,58 @@ SPENT = set()
 NO_THINK = set()
 
 
+VERTEX = {'first': True, 'location': 'global'}       # main() 에서 설정값으로 바꿈
+
+
+def vertex_token():
+    """Secret VERTEX_JSON (서비스 계정 JSON 키) → 1시간짜리 접속 토큰. 없거나 실패하면 None"""
+    raw = (os.environ.get('VERTEX_JSON') or '').strip()
+    if not raw:
+        return None
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import padding
+    try:
+        sa = json.loads(raw)
+        b64 = lambda b: base64.urlsafe_b64encode(b).rstrip(b'=')
+        t = int(time.time())
+        aud = sa.get('token_uri') or 'https://oauth2.googleapis.com/token'
+        head = b64(json.dumps({'alg': 'RS256', 'typ': 'JWT', 'kid': sa.get('private_key_id', '')}).encode())
+        claim = b64(json.dumps({'iss': sa['client_email'], 'scope': 'https://www.googleapis.com/auth/cloud-platform',
+                                'aud': aud, 'iat': t, 'exp': t + 3600}).encode())
+        pk = serialization.load_pem_private_key(sa['private_key'].encode(), password=None)
+        sig = b64(pk.sign(head + b'.' + claim, padding.PKCS1v15(), hashes.SHA256()))
+        req = urllib.request.Request(aud, method='POST', headers={'Content-Type': 'application/x-www-form-urlencoded'},
+                                     data=urllib.parse.urlencode({'grant_type': 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+                                                                  'assertion': (head + b'.' + claim + b'.' + sig).decode()}).encode())
+        with urllib.request.urlopen(req, timeout=30) as r:
+            return sa['project_id'], json.load(r)['access_token']
+    except Exception as e:
+        print(f'[버텍스] JSON 키로 접속하지 못했어요 ({type(e).__name__}). 키 내용·권한(Vertex AI User)을 확인해 주세요.')
+        return None
+
+
 def api_keys():
+    """[(이름, 종류, 값)] — 종류 'studio' = AI Studio 키, 'vertex' = (프로젝트, 토큰)"""
     out = []
     for n in KEY_NAMES:
         k = os.environ.get(n, '').strip()
-        if k and k not in [x for _, x in out]:
-            out.append((n, k))
+        if k and k not in [x for _, _, x in out]:
+            out.append((n, 'studio', k))
+    v = vertex_token()
+    if v:
+        out.insert(0 if VERTEX['first'] else len(out), ('VERTEX', 'vertex', v))
     if not out:
-        sys.exit('GEMINI_API_KEY 가 없어요. 저장소 Settings → Secrets and variables → Actions 에 넣어 주세요.')
+        sys.exit('GEMINI_API_KEY 나 VERTEX_JSON 이 없어요. 저장소 Settings → Secrets and variables → Actions 에 넣어 주세요.')
     return out
+
+
+def endpoint(kind, cred, model):
+    if kind == 'vertex':
+        loc = VERTEX['location'] or 'global'
+        host = 'aiplatform.googleapis.com' if loc == 'global' else f'{loc}-aiplatform.googleapis.com'
+        return (f'https://{host}/v1/projects/{cred[0]}/locations/{loc}/publishers/google/models/{model}:generateContent',
+                {'Authorization': f'Bearer {cred[1]}'})
+    return f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent', {'x-goog-api-key': cred}
 
 
 def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_level='high', images=None, top_p=None, top_k=0):
@@ -292,22 +338,21 @@ def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_
     if top_k:
         body['generationConfig']['topK'] = top_k
     errors = []
-    label = lambda m, n: f'모델{model_list.index(m) + 1} · 키{KEY_NAMES.index(n) + 1}'
+    label = lambda m, n: f'모델{model_list.index(m) + 1} · ' + ('버텍스' if n == 'VERTEX' else f'키{KEY_NAMES.index(n) + 1}')
     for model in model_list:
         skip = False
         body['generationConfig'].pop('thinkingConfig', None)
         if think_level != 'off' and model not in NO_THINK:
             body['generationConfig']['thinkingConfig'] = {'thinkingLevel': think_level}
-        for name, key in keys:
+        for name, kind, key in keys:
             if skip:
                 break
             if (name, model) in SPENT:
                 continue
             for attempt in range(3):
-                req = urllib.request.Request(
-                    f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
-                    data=json.dumps(body).encode(), method='POST',
-                    headers={'Content-Type': 'application/json', 'x-goog-api-key': key})
+                url, auth = endpoint(kind, key, model)
+                req = urllib.request.Request(url, data=json.dumps(body).encode(), method='POST',
+                                             headers=dict({'Content-Type': 'application/json'}, **auth))
                 try:
                     with urllib.request.urlopen(req, timeout=180) as r:
                         data = json.load(r)
@@ -333,7 +378,10 @@ def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_
                     if e.code == 400 and 'api key' in msg.lower():
                         SPENT.add((name, model))
                         break
-                    if e.code in (400, 404):
+                    if e.code == 404:
+                        SPENT.add((name, model))
+                        break
+                    if e.code == 400:
                         skip = True
                         break
                     if e.code == 429:
@@ -355,7 +403,7 @@ def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_
                 except Exception as e:
                     errors.append(f'{label(model, name)}: {type(e).__name__}')
                     break
-    sys.exit('AI 호출 실패 (모델N = 설정의 N번째 줄 모델, 키N = GEMINI_API_KEY_N)\n' + '\n'.join(errors) +
+    sys.exit('AI 호출 실패 (모델N = 설정의 N번째 줄 모델, 키N = GEMINI_API_KEY_N, 버텍스 = VERTEX_JSON)\n' + '\n'.join(errors) +
              '\nHTTP 404 → 모델 이름 확인 · 429 → 한도 · 400/403 → 키 확인')
 
 
@@ -638,6 +686,8 @@ def main():
         TZ = ZoneInfo(C(cfg, 'timezone'))
     except Exception:
         pass
+    VERTEX['first'] = C(cfg, 'provider') != 'studio'
+    VERTEX['location'] = str(C(cfg, 'vertex_location')).strip()
     if a.mode == 'apply':
         try:
             with open(a.patch, encoding='utf-8') as f:

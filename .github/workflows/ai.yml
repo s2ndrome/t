@@ -3,6 +3,7 @@
 #   GEMINI_API_KEY      : Google AI Studio 에서 받은 키
 #   GEMINI_API_KEY_2~_4 : (있으면) 한도 찼을 때 차례로 쓰는 서브 키
 #   VAULT_KEY           : 사이트 설정 화면에서 만든 열쇠 (데이터 암호화)
+#   VERTEX_JSON         : (선택) 버텍스 서비스 계정 JSON 키 파일 내용 통째로
 # 공개 저장소라 실행 기록은 누구나 볼 수 있음 → 요청(q)은 암호화돼서 오고, 기록에는 아무 내용도 안 찍음
 name: update
 
@@ -39,6 +40,7 @@ jobs:
           GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
           GEMINI_API_KEY_3: ${{ secrets.GEMINI_API_KEY_3 }}
           GEMINI_API_KEY_4: ${{ secrets.GEMINI_API_KEY_4 }}
+          VERTEX_JSON: ${{ secrets.VERTEX_JSON }}
           VAULT_KEY: ${{ secrets.VAULT_KEY }}
           Q: ${{ inputs.q }}
         run: python .github/scripts/ai.py run --out "$RUNNER_TEMP/patch.json"
