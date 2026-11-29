@@ -141,6 +141,8 @@ DEFAULTS = {
     'max_tokens_letter': 8192,
     'lore_scan': 8,
     'lore_budget': 4000,
+    'youtube': True,
+    'youtube_minutes': 10,
     'provider': 'vertex',
     'vertex_location': 'global',
 }
@@ -344,14 +346,14 @@ def claude(cred, model, system, prompt, images, max_tokens, think_level):
     return ''.join(b.text for b in r.content if b.type == 'text').strip(), r.stop_reason
 
 
-def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_level='high', images=None, top_p=None, top_k=0):
+def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_level='high', images=None, top_p=None, top_k=0, extra=None):
     """위 모델부터 써 봄. 한도(429)면 다음 키, 모델 이름이 틀렸거나(404) 막히면 다음 모델"""
     if os.environ.get('AI_MOCK'):       # 테스트용: 실제 호출 없이
         return os.environ['AI_MOCK'], 'mock'
     keys = api_keys()
     body = {
         'systemInstruction': {'parts': [{'text': system}]},
-        'contents': [{'role': 'user', 'parts': [{'text': prompt}] + [{'inlineData': {'mimeType': m, 'data': d}} for m, d in images or []]}],
+        'contents': [{'role': 'user', 'parts': [{'text': prompt}] + [{'inlineData': {'mimeType': m, 'data': d}} for m, d in images or []] + list(extra or [])}],
         'generationConfig': {'temperature': temperature, 'maxOutputTokens': max_tokens},
         'safetySettings': SAFETY,
     }
@@ -359,6 +361,8 @@ def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_
         body['generationConfig']['topP'] = top_p
     if top_k:
         body['generationConfig']['topK'] = top_k
+    if any('fileData' in x for x in extra or []):
+        body['generationConfig']['mediaResolution'] = 'MEDIA_RESOLUTION_LOW'    # 영상은 낮은 화질로 (한도·비용 아낌)
     errors = []
     label = lambda m, n: f'모델{model_list.index(m) + 1} · ' + ('버텍스' if n == 'VERTEX' else f'키{KEY_NAMES.index(n) + 1}')
     for model in model_list:
@@ -459,7 +463,7 @@ def load_store():
     view = []                       # AI 에게 보여 줄 땐 OOC 를 뺀 대화 (지시만 있던 메시지는 없는 걸로)
     for r in s['chat']:
         t = re.sub(r'[ \t]{2,}', ' ', OOC_RE.sub(' ', str(r.get('text') or ''))).strip()
-        if r.get('from') == 'me' and not t and not r.get('img'):
+        if r.get('from') == 'me' and not t and not r.get('img') and not r.get('audio'):
             continue
         view.append(dict(r, text=t))
     s['view'] = view
@@ -482,6 +486,8 @@ def history(store, cfg, n=None, days=None):
         t = f"[{r['at'][5:16].replace('T', ' ')}] {who(cfg, r)}: "
         if r.get('img'):
             return t + f"(사진을 보냄{' — 아래 첨부' if r.get('_new') else ''}) {r.get('text') or ''}".rstrip()
+        if r.get('audio'):
+            return t + f"(음성 메시지 {int(r.get('dur') or 0)}초{' — 아래 첨부' if r.get('_new') else ''}) {r.get('text') or ''}".rstrip()
         return t + r['text']
     return '\n'.join(line(r) for r in rows)
 
@@ -547,6 +553,34 @@ def new_photos(store, pending):
     return out[-3:]
 
 
+def new_audio(store, pending):
+    """방금 보낸 음성 메시지 (사이트가 16kHz WAV 로 바꿔서 올림) → Gemini 에 첨부할 부분"""
+    out = []
+    for r in store['view']:
+        if r.get('audio') and r['id'] in pending:
+            r['_new'] = True
+            try:
+                with open(path(r['audio']), encoding='utf-8') as f:
+                    out.append({'inlineData': {'mimeType': 'audio/wav', 'data': base64.b64encode(unseal(f.read())).decode()}})
+            except OSError:
+                log('[음성 못 읽음]')
+    return out[-2:]
+
+
+YT_RE = re.compile(r'https?://(?:www\.|m\.|music\.)?(?:youtube\.com/(?:watch\?\S*?v=|shorts/|live/)|youtu\.be/)[\w-]{6,}\S*')
+
+
+def new_videos(cfg, pending):
+    """방금 보낸 메시지 속 유튜브 링크 (마지막 하나만). 앞에서부터 설정한 분만큼만 봄"""
+    if not C(cfg, 'youtube'):
+        return []
+    urls = [u for r in pending for u in YT_RE.findall(r.get('text') or '')]
+    if not urls:
+        return []
+    return [{'fileData': {'fileUri': urls[-1], 'mimeType': 'video/*'},
+             'videoMetadata': {'endOffset': f"{int(float(C(cfg, 'youtube_minutes')) * 60)}s"}}]
+
+
 def bubble_target(cfg, pending):
     """이번 답장 말풍선 개수: 매번 최대로 꽉 채우지 않게, 내가 보낸 말 길이에 따라 무작위로 정함 (최대 개수는 상한)"""
     n = sum(len(r.get('text') or '') for r in pending) + 40 * sum(1 for r in pending if r.get('img'))
@@ -571,6 +605,8 @@ def make_chat(store, cfg):
         log('오늘 답장 한도를 넘었어요.')
         return None
     imgs = new_photos(store, {r['id'] for r in pending})
+    voice = new_audio(store, {r['id'] for r in pending})
+    video = new_videos(cfg, pending)
     u = C(cfg, 'user_name')
     target = bubble_target(cfg, pending)
     prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}. {u}이(가) 메시지를 보냈어. 이어서 답장해.\n\n") +
@@ -583,9 +619,24 @@ def make_chat(store, cfg):
               f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}")
     if imgs:
         prompt += fix_josa(f'\n- {u}이(가) 사진을 보냈어 (첨부). 사진을 직접 보고 그 내용에 맞게 반응해.')
-    prompt += note(cfg)
-    text, model = gemini(models(cfg, 'light'), system_prompt(cfg, scan_text(store, cfg)), prompt,
-                         think_level=think(cfg, 'chat'), images=imgs, **gen(cfg, 'chat'))
+    tail = ''
+    if voice:
+        tail += fix_josa(f'\n- {u}이(가) 음성 메시지를 보냈어 (첨부). 직접 듣고 말한 내용·목소리 분위기에 맞게 반응해. 첨부가 안 보이면 들은 척하지 말고 잘 안 들린다고 해.')
+    if video:
+        tail += fix_josa(f'\n- {u}이(가) 보낸 유튜브 영상을 첨부했어. 직접 보고 내용에 맞게 반응해. 첨부가 안 보이면 본 척하지 말고 아직 못 봤다고 해.')
+    sys_p = system_prompt(cfg, scan_text(store, cfg))
+    try:
+        text, model = gemini(models(cfg, 'light'), sys_p, prompt + tail + note(cfg),
+                             think_level=think(cfg, 'chat'), images=imgs, extra=voice + video, **gen(cfg, 'chat'))
+    except SystemExit:
+        if not (voice or video):
+            raise
+        log('[첨부 없이 다시]')        # 비공개 영상·형식 문제 등 → 첨부 빼고 한 번 더
+        SPENT.clear()
+        miss = '음성 메시지' if voice else '영상'
+        text, model = gemini(models(cfg, 'light'), sys_p,
+                             prompt + fix_josa(f'\n- {u}이(가) {miss}을(를) 보냈는데 열리지 않았어. 본 척·들은 척하지 말고 자연스럽게 말해.') + note(cfg),
+                             think_level=think(cfg, 'chat'), images=imgs, **gen(cfg, 'chat'))
     text = regex(cfg, text)
     at = stamp()
     patch = {'chat': [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model} for b in bubbles(cfg, text)],
@@ -649,7 +700,7 @@ def make_memory(store, cfg, extra_chat=(), letter=None, force=False):
         return None
     if not rows and not letter:
         return None
-    convo = '\n'.join(f"[{r['at'][5:16].replace('T', ' ')}] {who(cfg, r)}: {r.get('text') or '(사진)'}" for r in rows[-200:])
+    convo = '\n'.join(f"[{r['at'][5:16].replace('T', ' ')}] {who(cfg, r)}: {r.get('text') or ('(음성)' if r.get('audio') else '(사진)')}" for r in rows[-200:])
     lt = f"\n\n# 오늘 쓴 편지\n{letter[1]}" if letter else ''
     u, a = C(cfg, 'user_name'), C(cfg, 'ai_name')
     prompt = (fix_josa(f"아래는 기존 기억과 그 뒤로 나눈 대화야. {a}이(가) {u}와(과) 대화할 때 참고할 기억을 ") +

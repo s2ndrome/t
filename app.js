@@ -21,7 +21,7 @@
         temperature: 0.95, top_p: 0.95, top_k: 0, max_tokens_chat: 4096, max_tokens_letter: 8192,
         max_bubbles: 4, one_sentence: false, max_chat_replies_per_day: 60, max_letter_replies: 5,
         memory_every: 40, memory_chars: 600, history: 30, history_days: 3, lore_scan: 8, lore_budget: 4000,
-        provider: 'vertex', vertex_location: 'global'
+        provider: 'vertex', vertex_location: 'global', youtube: true, youtube_minutes: 10
     };
     var PH = {
         chat: '짧은 말풍선 1~3개. 메신저처럼 자연스럽게.',
@@ -317,7 +317,8 @@
         if (m.img) body += '<div class="pic' + (m.land ? ' land' : '') + '" data-img="' + esc(m.img) + '"><img alt=""' + (m._url ? ' src="' + m._url + '"' : '') + '></div>';
         if (!me && PHOTO_RE.test(vis)) body += '<div class="pic photo-card"><span class="cam">📷</span><span>' + esc(PHOTO_RE.exec(vis)[1]) + '</span></div>';
         else if (vis) body += '<div class="bub txt">' + linkify(vis) + '</div>';
-        if (!m.img && !vis) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
+        if (m.audio) body += '<div class="bub voice" data-audio="' + esc(m.audio) + '"' + (m._url ? ' data-url="' + m._url + '"' : '') + '><span class="pl">▶</span><span class="wave"></span><span>' + dur(m.dur) + '</span></div>';
+        if (!m.img && !m.audio && !vis) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
         var unread = me && m.at > (store.answered_upto || '') && m.at > readMark && !oocOnly(m.text);
         var meta = '<span class="meta">' + (unread ? '<span class="one">1</span>' : '') + (m.fav ? '<span class="fav">♥</span>' : '') +
             (last ? '<span>' + timeLabel(m.at) + '</span>' : '') + '</span>';
@@ -348,6 +349,7 @@
         var pic = e.target.closest('.pic[data-img]');
         if (pic && $('img', pic).src) { var v = $('#viewer'); $('img', v).src = $('img', pic).src; v.hidden = false; return; }
         if (e.target.closest('[data-retry]')) { failed = false; runChat(); return; }
+        var vb = e.target.closest('.bub.voice'); if (vb && vb.dataset.audio !== 'uploading') { playVoice(vb); return; }
         if (e.target.closest('img.av[data-ai]')) { var pv = $('#viewer'); $('img', pv).src = avURL; pv.hidden = false; return; }
         var chip = e.target.closest('.ooc');
         if (chip) { var now = Date.now(); if (now - lastTap < 400) editMsg(chip.closest('.row').dataset.id); lastTap = now; }
@@ -357,17 +359,25 @@
 
     // ---------------------------------------------------------------- 채팅: 보내기
     var input = $('#input');
-    var sendOn = function () { $('#btnSend').disabled = !input.value.trim(); };
+    var sendOn = function () { $('#btnSend').classList.toggle('mic', !input.value.trim()); };
     input.addEventListener('input', function () { autoGrow(input); sendOn(); });
     input.addEventListener('keydown', function (e) {
         if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && isPC()) { e.preventDefault(); send(); }
     });
     input.addEventListener('focus', function () { if (!isPC()) document.body.classList.add('typing'); setTimeout(scrollBottom, 250); });
     input.addEventListener('blur', function () { document.body.classList.remove('typing'); });
-    $('#composer').addEventListener('submit', function (e) { e.preventDefault(); send(); if (!isPC()) input.focus(); });
+    $('#composer').addEventListener('submit', function (e) {
+        e.preventDefault();
+        if (!input.value.trim()) return startRec();      // 비어 있으면 🎤 녹음
+        send(); if (!isPC()) input.focus();
+    });
     // 전송 버튼을 눌러도 입력창 포커스 유지 (키보드가 내려가며 화면이 밀려 탭이 빗나가는 것 방지)
     $('#btnSend').addEventListener('mousedown', function (e) { e.preventDefault(); });
-    $('#btnPhoto').onclick = function () { $('#photoIn').click(); };
+    $('#btnPhoto').onclick = function () {
+        var r = this.getBoundingClientRect();
+        menu(r.left, r.top - 110, [['🖼  사진', function () { $('#photoIn').click(); }], ['🎵  음성 파일', function () { $('#audioIn').click(); }]]);
+    };
+    $('#audioIn').onchange = function () { var f = this.files[0]; this.value = ''; if (f) sendAudio(f); };
     $('#photoIn').onchange = function () { var f = this.files[0]; this.value = ''; if (f) sendPhoto(f); };
 
     function cfgReady() {
@@ -384,6 +394,82 @@
         input.value = ''; autoGrow(input); sendOn();
         await save(m, function () { input.value = text; autoGrow(input); sendOn(); });
     }
+    // ---------------------------------------------------------------- 음성 (녹음 · 파일)
+    var MAX_SEC = 300;             // 5분까지 (AI에 한 번에 보낼 수 있는 크기)
+    function dur(sec) { sec = Math.round(sec || 0); return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0'); }
+    // 어떤 음성이든 16kHz 모노 WAV 로 (Gemini가 듣는 형식, 크기도 작음)
+    async function toWav(blob) {
+        var AC = window.AudioContext || window.webkitAudioContext, ac = new AC();
+        var src = await ac.decodeAudioData(await blob.arrayBuffer());
+        if (ac.close) ac.close();
+        var sec = Math.min(src.duration, MAX_SEC), rate = 16000, n = Math.ceil(sec * rate);
+        var off = new OfflineAudioContext(1, n, rate), node = off.createBufferSource();
+        node.buffer = src; node.connect(off.destination); node.start(0, 0, sec);
+        var pcm = (await off.startRendering()).getChannelData(0);
+        var buf = new DataView(new ArrayBuffer(44 + n * 2)), w = function (o, t) { for (var i = 0; i < t.length; i++) buf.setUint8(o + i, t.charCodeAt(i)); };
+        w(0, 'RIFF'); buf.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); buf.setUint32(16, 16, true); buf.setUint16(20, 1, true); buf.setUint16(22, 1, true);
+        buf.setUint32(24, rate, true); buf.setUint32(28, rate * 2, true); buf.setUint16(32, 2, true); buf.setUint16(34, 16, true); w(36, 'data'); buf.setUint32(40, n * 2, true);
+        for (var i = 0; i < n; i++) { var v = Math.max(-1, Math.min(1, pcm[i])); buf.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7fff, true); }
+        return { bytes: new Uint8Array(buf.buffer), dur: sec, cut: src.duration > MAX_SEC };
+    }
+    async function sendAudio(blob) {
+        var m = { id: uid('m'), from: 'me', text: '', audio: 'uploading', dur: 0, at: stamp() };
+        local.push(m); renderChat(); scrollBottom(); saving++; lastSend = Date.now();
+        try {
+            var w = await toWav(blob);
+            if (w.cut) toast('5분까지만 보내요');
+            m.dur = w.dur;
+            var up = await Core.uploadBytes(w.bytes, 'audio', 'audio/wav');
+            m.audio = up.path; m._url = up.url;
+        } catch (e) {
+            saving--; local = local.filter(function (x) { return x !== m; }); renderChat();
+            return toast(e && e.name === 'EncodingError' ? '이 음성 파일은 열 수 없어요 (mp3·m4a·wav 추천)' : errMsg(e), 3000);
+        }
+        saving--;
+        local = local.filter(function (x) { return x !== m; });
+        await save(m);
+    }
+    var rec = null, recT = null;
+    async function startRec() {
+        if (!navigator.mediaDevices || !window.MediaRecorder) return toast('이 브라우저는 녹음을 못 해요. ＋ → 음성 파일로 보내 주세요', 3000);
+        var stream;
+        try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+        catch (e) { return toast('마이크 권한을 허용해 주세요', 3000); }
+        var chunks = [], mr = new MediaRecorder(stream), t0 = Date.now();
+        rec = { mr: mr, stream: stream, send: false };
+        mr.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+        mr.onstop = function () {
+            stream.getTracks().forEach(function (t) { t.stop(); });
+            clearInterval(recT); $('#composer').classList.toggle('recording', false); $('#recBar').hidden = true;
+            var go = rec && rec.send; rec = null;
+            if (go && chunks.length) sendAudio(new Blob(chunks, { type: mr.mimeType || 'audio/webm' }));
+        };
+        mr.start();
+        $('#composer').classList.toggle('recording', true); $('#recBar').hidden = false; $('#recTime').textContent = '0:00';
+        recT = setInterval(function () {
+            var sec = (Date.now() - t0) / 1000; $('#recTime').textContent = dur(sec);
+            if (sec >= MAX_SEC && rec) { rec.send = true; rec.mr.stop(); }
+        }, 250);
+    }
+    $('#recCancel').onclick = function () { if (rec) { rec.send = false; rec.mr.stop(); } };
+    $('#recSend').onclick = function () { if (rec) { rec.send = true; rec.mr.stop(); } };
+    var player = null;
+    function stopVoice() {
+        if (player) { player.pause(); player = null; }
+        $$('.bub.voice.playing').forEach(function (b) { b.classList.toggle('playing', false); $('.pl', b).textContent = '▶'; });
+    }
+    async function playVoice(el) {
+        var was = player && player._el; stopVoice();
+        if (was === el) return;
+        try {
+            var url = el.dataset.url || await Core.mediaURL(el.dataset.audio, 'audio/wav');
+            player = new Audio(url); player._el = el;
+            el.classList.toggle('playing', true); $('.pl', el).textContent = '■';
+            player.onended = stopVoice;
+            await player.play();
+        } catch (e) { toast('재생하지 못했어요'); }
+    }
+
     async function sendPhoto(file) {
         var url = URL.createObjectURL(file);
         var m = { id: uid('m'), from: 'me', text: '', img: 'uploading', _url: url, at: stamp() };
@@ -404,10 +490,10 @@
         if (!ooc) arm();
         var row = { id: m.id, from: 'me', text: m.text, at: m.at };
         if (m.img) { row.img = m.img; row.land = !!m.land; }
+        if (m.audio) { row.audio = m.audio; row.dur = m.dur; }
         try {
             var d = await Core.modifyJSON(CHAT, STORE0(), function (d) { d.chat = d.chat || []; if (!d.chat.some(function (x) { return x.id === m.id; })) d.chat.push(row); }, '메시지');
             saving--;
-            if (m._url) Core.imageURL(m.img);   // 캐시에 이미 있음
             setStore(d); renderChat(); if (nearBottom()) scrollBottom();
             if (ooc) toast('다음 답부터 반영돼요');
             else { needReply = true; arm(); }
@@ -504,7 +590,7 @@
         $$('.bub, .pic', row).forEach(function (b) { b.classList.remove('hl'); void b.offsetWidth; b.classList.add('hl'); });
     }
     function hitHTML(m, q) {
-        var t = esc(visible(m.text) || (m.img ? '(사진)' : 'OOC'));
+        var t = esc(visible(m.text) || (m.img ? '(사진)' : m.audio ? '(음성)' : 'OOC'));
         if (q) t = t.replace(new RegExp(esc(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), function (x) { return '<mark>' + x + '</mark>'; });
         return '<div class="hit" data-jump="' + esc(m.id) + '"><div class="d">' + (m.from === 'me' ? esc(C('user_name') || '나') : esc(C('ai_name') || 'AI')) + ' · ' +
             dateLabel(m.at.slice(0, 10)) + ' ' + timeLabel(m.at) + '</div><div class="t">' + t + '</div></div>';
@@ -543,6 +629,7 @@
     function preview(m) {
         if (!m) return '대화를 시작해 보세요';
         if (m.img) return '사진을 보냈습니다.';
+        if (m.audio) return '음성메시지';
         var v = visible(m.text);
         if (PHOTO_RE.test(v)) return '사진';
         return v || 'OOC';
@@ -767,7 +854,9 @@
             fld('memory_chars', '기억 길이', '자', 'num', { min: 100, max: 5000, step: 50 }) +
             fld('history', '읽을 대화 (개)', '최근 N개', 'num', { min: 4, max: 300 }) +
             fld('history_days', '읽을 대화 (일)', '최근 N일', 'num', { min: 0.5, max: 90, step: 0.5 }) +
-            '</div>' + fld('one_sentence', '말풍선 하나에 한 문장씩 끊기', '', 'chk') + '</details>');
+            '</div>' + fld('one_sentence', '말풍선 하나에 한 문장씩 끊기', '', 'chk') +
+            fld('youtube', '유튜브 링크를 보내면 영상을 직접 보기 (Gemini만 · 한도/크레딧을 많이 씀)', '', 'chk') +
+            fld('youtube_minutes', '영상은 앞에서부터 몇 분까지 볼지', '길수록 비싸요', 'num', { min: 1, max: 60 }) + '</details>');
 
         // 8. 기억
         h.push('<details class="card"><summary>기억<span class="sum-sub">다음 정리까지 메시지 ' + left + '개</span></summary>' +

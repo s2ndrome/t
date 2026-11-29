@@ -155,6 +155,20 @@
         return { path: p, land: c.width > c.height, url: imgCache[p] };
     }
     var imgCache = {};
+    // 아무 파일(음성 등) → 암호화해서 data/<folder>/<무작위>.enc 로
+    async function uploadBytes(bytes, folder, type) {
+        var p = 'data/' + folder + '/' + Array.from(g.crypto.getRandomValues(new Uint8Array(10)), function (b) { return b.toString(16).padStart(2, '0'); }).join('') + '.enc';
+        await putText(p, await seal(bytes), null);
+        imgCache[p] = URL.createObjectURL(new Blob([bytes], { type: type || 'application/octet-stream' }));
+        return { path: p, url: imgCache[p] };
+    }
+    async function mediaURL(p, type) {   // 암호화된 파일 → 재생/표시용 주소
+        if (imgCache[p]) return imgCache[p];
+        var f = await readText(p);
+        if (!f) return '';
+        imgCache[p] = URL.createObjectURL(new Blob([await unseal(f.text)], { type: type || 'application/octet-stream' }));
+        return imgCache[p];
+    }
     async function imageURL(p) {         // 암호화된 사진 → 화면에 띄울 주소
         if (imgCache[p]) return imgCache[p];
         var f = await readText(p);
@@ -198,7 +212,7 @@
         token: token, keyText: keyText, newKey: newKey,
         seal: seal, unseal: unseal, b64: b64, unb64: unb64,
         api: api, readJSON: readJSON, modifyJSON: modifyJSON,
-        uploadImage: uploadImage, imageURL: imageURL,
+        uploadImage: uploadImage, imageURL: imageURL, uploadBytes: uploadBytes, mediaURL: mediaURL,
         runAI: runAI, reloadUntilChanged: reloadUntilChanged
     };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -260,3 +260,18 @@ details.card[open] > summary { margin-bottom: 10px; }
 .viewer img { max-width: 100vw; max-height: 100dvh; object-fit: contain; }
 .toast { position: fixed; z-index: 60; left: 50%; bottom: calc(90px + env(safe-area-inset-bottom)); transform: translateX(-50%); max-width: 88vw;
   background: rgba(60, 70, 80, .88); color: #fff; font-size: 13.5px; padding: 9px 16px; border-radius: 18px; text-align: center; white-space: pre-wrap; }
+
+/* 음성: 녹음 막대 · 말풍선 */
+.send.mic { background: rgba(255,255,255,.75); color: #5d6d78; }
+.send .i-mic { display: none; } .send.mic .i-mic { display: block; } .send.mic .i-send { display: none; }
+.composer.recording > :not(.rec) { display: none; }
+.rec { flex: 1; display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 4px 0 10px; font-size: 14px; color: #4a5560; }
+.rec-dot { width: 10px; height: 10px; border-radius: 50%; background: #ff5b4e; animation: blink 1.2s infinite; }
+.rec-hint { color: #8a98a3; font-size: 12.5px; flex: 1; }
+.rec-btn { border: 0; background: rgba(255,255,255,.8); border-radius: 16px; padding: 6px 12px; font-size: 13.5px; color: #5d6d78; }
+.rec-btn.send-it { background: #8fc3df; color: #fff; font-weight: 600; }
+.bub.voice { display: flex; align-items: center; gap: 8px; min-width: 96px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.bub.voice .pl { width: 24px; height: 24px; border-radius: 50%; background: #8fc3df; color: #fff; display: grid; place-items: center; font-size: 10px; flex: none; }
+.bub.voice .wave { flex: 1; height: 14px; min-width: 40px; background: repeating-linear-gradient(90deg, #b9d6e6 0 2px, transparent 2px 5px); border-radius: 2px;
+  -webkit-mask: linear-gradient(90deg, #000 0 100%); }
+.bub.voice.playing .pl { background: #f08a8a; }

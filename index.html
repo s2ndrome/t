@@ -73,8 +73,11 @@
     <form id="composer" class="composer glass">
       <button type="button" class="plus" id="btnPhoto" aria-label="사진"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
       <input type="file" id="photoIn" accept="image/*" hidden>
+      <input type="file" id="audioIn" accept="audio/*,.m4a,.mp3,.wav,.aac,.ogg,.flac" hidden>
+      <div class="rec" id="recBar" hidden><span class="rec-dot"></span><span id="recTime">0:00</span><span class="rec-hint">녹음 중</span>
+        <button type="button" class="rec-btn" id="recCancel">취소</button><button type="button" class="rec-btn send-it" id="recSend">보내기</button></div>
       <div class="field"><textarea id="input" rows="1" placeholder="메시지 입력"></textarea></div>
-      <button type="submit" class="send" id="btnSend" aria-label="전송" disabled><svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 19V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      <button type="submit" class="send mic" id="btnSend" aria-label="녹음 / 전송"><svg class="i-send" viewBox="0 0 24 24" width="18" height="18"><path d="M12 19V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg><svg class="i-mic" viewBox="0 0 24 24" width="19" height="19"><rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
     </form>
   </section>
 
