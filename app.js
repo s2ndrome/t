@@ -758,7 +758,7 @@
             fld('temperature', '창의성 (temperature)', '0~2', 'num', { min: 0, max: 2, step: 0.05 }) +
             fld('top_p', 'top_p', '0~1', 'num', { min: 0, max: 1, step: 0.01 }) +
             fld('top_k', 'top_k', '0 = 안 씀', 'num', { min: 0, max: 200 }) +
-            fld('max_bubbles', '말풍선 최대 개수', '1~8', 'num', { min: 1, max: 8 }) +
+            fld('max_bubbles', '말풍선 최대 개수', '상한일 뿐, 매번 이만큼 오진 않아요', 'num', { min: 1, max: 8 }) +
             fld('max_tokens_chat', '최대 출력 토큰 (메시지)', '', 'num', { min: 256, max: 65536, step: 256 }) +
             fld('max_tokens_letter', '최대 출력 토큰 (편지)', '', 'num', { min: 256, max: 65536, step: 256 }) +
             fld('max_chat_replies_per_day', '하루 답장 한도', '', 'num', { min: 1, max: 1000 }) +

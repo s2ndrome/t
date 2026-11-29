@@ -13,6 +13,7 @@ import argparse
 import base64
 import json
 import os
+import random
 import re
 import sys
 import time
@@ -546,6 +547,17 @@ def new_photos(store, pending):
     return out[-3:]
 
 
+def bubble_target(cfg, pending):
+    """이번 답장 말풍선 개수: 매번 최대로 꽉 채우지 않게, 내가 보낸 말 길이에 따라 무작위로 정함 (최대 개수는 상한)"""
+    n = sum(len(r.get('text') or '') for r in pending) + 40 * sum(1 for r in pending if r.get('img'))
+    w = ({1: 35, 2: 35, 3: 20, 4: 10} if n < 20 else
+         {1: 15, 2: 35, 3: 30, 4: 15, 5: 5} if n < 80 else
+         {2: 20, 3: 35, 4: 30, 5: 15})
+    limit = int(C(cfg, 'max_bubbles'))
+    w = {k: v for k, v in w.items() if k <= limit} or {limit: 1}
+    return random.choices(list(w), weights=list(w.values()))[0]
+
+
 def make_chat(store, cfg):
     upto = store.get('answered_upto') or ''
     pending = [r for r in store['view'] if r['from'] == 'me' and r['at'] > upto]
@@ -560,12 +572,14 @@ def make_chat(store, cfg):
         return None
     imgs = new_photos(store, {r['id'] for r in pending})
     u = C(cfg, 'user_name')
+    target = bubble_target(cfg, pending)
     prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}. {u}이(가) 메시지를 보냈어. 이어서 답장해.\n\n") +
               f"# 기억 (지금까지 알게 된 것)\n{memory(store)}\n\n"
               f"# 최근 편지\n{clip((store['letters'].get(max(store['letters'] or [''])) or {}).get('body'), 400) or '(없음)'}\n\n"
               f"# 대화 (마지막이 방금 온 메시지)\n{history(store, cfg)}\n\n"
               f"# 쓰는 법\n{names(cfg, P(cfg, 'chat', '짧은 말풍선 1~3개. 메신저처럼 자연스럽게.'))}\n"
-              f"- 말풍선마다 줄을 바꿔. 메시지 본문만, 최대 {C(cfg, 'max_bubbles')}줄.\n"
+              f"- 말풍선마다 줄을 바꿔. 메시지 본문만.\n"
+              f"- 이번 답장은 말풍선 {target}개 정도. 할 말이 적으면 더 적게 보내도 되고, 개수를 억지로 채우지 마.\n"
               f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}")
     if imgs:
         prompt += fix_josa(f'\n- {u}이(가) 사진을 보냈어 (첨부). 사진을 직접 보고 그 내용에 맞게 반응해.')
