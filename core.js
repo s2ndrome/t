@@ -112,8 +112,9 @@
         if (!f) return { data: fallback, sha: null };
         return { data: JSON.parse(td.decode(await unseal(f.text))), sha: f.sha };
     }
-    async function putText(p, text, sha, message) {
-        return api('/contents/' + enc(p), { method: 'PUT', body: Object.assign({ message: message || ('저장: ' + p), content: btoa(text), branch: BRANCH }, sha ? { sha: sha } : {}) });
+    // 커밋 메시지는 언제나 'update' (공개 기록에 무슨 일을 했는지 안 남게)
+    async function putText(p, text, sha) {
+        return api('/contents/' + enc(p), { method: 'PUT', body: Object.assign({ message: 'update', content: btoa(text), branch: BRANCH }, sha ? { sha: sha } : {}) });
     }
 
     // 고치기: 최신본을 받아서 mutate(data) 로 바꾸고 저장. 그 사이 AI가 먼저 저장했으면(409) 다시 받아서 한 번 더
@@ -124,7 +125,7 @@
                 var cur = await readJSON(p, JSON.parse(JSON.stringify(fallback)));
                 var next = mutate(cur.data) || cur.data;
                 try {
-                    await putText(p, await seal(te.encode(JSON.stringify(next, null, 1))), cur.sha, message);
+                    await putText(p, await seal(te.encode(JSON.stringify(next, null, 1))), cur.sha);
                     return next;
                 } catch (e) {
                     if (e.status !== 409 && e.status !== 422) throw e;
@@ -147,8 +148,9 @@
         c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
         var blob = await new Promise(function (r) { c.toBlob(r, 'image/jpeg', 0.85); });
         var bytes = new Uint8Array(await blob.arrayBuffer());
-        var p = 'data/images/' + (folder || 'chat') + '/' + Date.now() + '_' + Math.random().toString(36).slice(2, 7) + '.enc';
-        await putText(p, await seal(bytes), null, '사진');
+        // 파일 이름에 시각을 남기지 않음 (무작위 이름)
+        var p = 'data/images/' + (folder || 'chat') + '/' + Array.from(g.crypto.getRandomValues(new Uint8Array(10)), function (b) { return b.toString(16).padStart(2, '0'); }).join('') + '.enc';
+        await putText(p, await seal(bytes), null);
         imgCache[p] = URL.createObjectURL(blob);
         return { path: p, land: c.width > c.height, url: imgCache[p] };
     }
@@ -163,11 +165,13 @@
 
     // ---------------------------------------------------------------- AI 실행 (GitHub Actions)
     // mode: chat | letter | reply | memory. 끝날 때까지 기다림 → 'success' | 'failure' | 'timeout'
+    // 요청 내용(mode·date·force)은 암호화해서 보냄 → 공개 실행 기록엔 무슨 요청인지 안 보임
     async function runAI(mode, inputs) {
+        var q = await seal(te.encode(JSON.stringify(Object.assign({ mode: mode }, inputs || {}))));
         var wf = '/actions/workflows/' + WORKFLOW;
         var before = {};
         try { ((await api(wf + '/runs?per_page=10')).workflow_runs || []).forEach(function (r) { before[r.id] = 1; }); } catch (e) {}
-        await api(wf + '/dispatches', { method: 'POST', body: { ref: BRANCH, inputs: Object.assign({ mode: mode }, inputs || {}) } });
+        await api(wf + '/dispatches', { method: 'POST', body: { ref: BRANCH, inputs: { q: q } } });
         for (var i = 0; i < 40; i++) {                         // 최대 약 6분
             await new Promise(function (r) { setTimeout(r, i < 3 ? 5000 : 9000); });
             var run = null;

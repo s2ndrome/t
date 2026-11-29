@@ -413,7 +413,7 @@
             try { setStore(await Core.reloadUntilChanged(CHAT, STORE0(), old)); } catch (e) {}
         } else {
             failed = true;
-            if (res !== 'error') toast('답장을 못 받았어요. GitHub → Actions → ai 기록을 확인해 주세요', 3500);
+            if (res !== 'error') toast('답장을 못 받았어요. GitHub → Actions → update 기록을 확인해 주세요', 3500);
         }
         running = false;
         if (again) { again = false; return runChat(); }
@@ -499,7 +499,7 @@
         var old = store.updated_at, res;
         try { res = await Core.runAI('letter', Object.assign({ date: day }, force ? { force: 'true' } : {})); } catch (e) { res = 'error'; fail(e); }
         if (res === 'success') { try { setStore(await Core.reloadUntilChanged(CHAT, STORE0(), old)); } catch (e) {} }
-        else if (res !== 'error') toast('편지를 못 받았어요. GitHub → Actions → ai 기록을 확인해 주세요', 3500);
+        else if (res !== 'error') toast('편지를 못 받았어요. GitHub → Actions → update 기록을 확인해 주세요', 3500);
         letterBusy = false;
         if (tab === 'letters') renderLetters(); if (tab === 'letterView' && openLetter) renderLetter(openLetter);
     }
@@ -535,7 +535,7 @@
         var old = store.updated_at, res;
         try { res = await Core.runAI('reply', { date: day }); } catch (e) { res = 'error'; fail(e); }
         if (res === 'success') { try { setStore(await Core.reloadUntilChanged(CHAT, STORE0(), old)); } catch (e) {} }
-        else if (res !== 'error') toast('답글을 못 받았어요. GitHub → Actions → ai 기록을 확인해 주세요', 3500);
+        else if (res !== 'error') toast('답글을 못 받았어요. GitHub → Actions → update 기록을 확인해 주세요', 3500);
         replyBusy = false;
         if (tab === 'letterView' && openLetter === day) renderLetter(day);
     }

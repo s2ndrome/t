@@ -30,6 +30,12 @@ ARCHIVE = 'data/archive/'
 KEEP_DAYS = 90
 TXT = 'ENC1.'
 
+
+def log(msg):
+    """공개 저장소의 Actions 기록은 누구나 봄 → 평소엔 아무것도 안 찍음 (AI_DEBUG=1 일 때만)"""
+    if os.environ.get('AI_DEBUG'):
+        print(msg)
+
 # ---------------------------------------------------------------- 암호화 (core.js 와 같은 방식)
 #   파일 내용 = "ENC1." + base64( iv 12바이트 + AES-256-GCM 암호문 )
 
@@ -242,7 +248,7 @@ def regex(cfg, text):
         try:
             text = re.sub(r['find'], rp, text, flags=fl)
         except re.error:
-            print('[정규식 오류 건너뜀]')
+            log('[정규식 오류 건너뜀]')
     return text
 
 
@@ -286,6 +292,7 @@ def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_
     if top_k:
         body['generationConfig']['topK'] = top_k
     errors = []
+    label = lambda m, n: f'모델{model_list.index(m) + 1} · 키{KEY_NAMES.index(n) + 1}'
     for model in model_list:
         skip = False
         body['generationConfig'].pop('thinkingConfig', None)
@@ -307,14 +314,18 @@ def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_
                     cand = (data.get('candidates') or [{}])[0]
                     text = ''.join(p.get('text', '') for p in (cand.get('content') or {}).get('parts') or [] if not p.get('thought')).strip()
                     if text:
-                        print(f'[모델] {model} · {name}')
+                        log(f'[모델] {model} · {name}')
                         return text, model
-                    errors.append(f'{model} · {name}: 빈 응답 ({cand.get("finishReason") or data.get("promptFeedback")})')
+                    errors.append(f'{label(model, name)}: 빈 응답 ({cand.get("finishReason") or (data.get("promptFeedback") or {}).get("blockReason") or "?"})')
                     skip = True
                     break
                 except urllib.error.HTTPError as e:
                     msg = e.read().decode(errors='replace')[:300]
-                    errors.append(f'{model} · {name}: HTTP {e.code} {msg}')
+                    try:
+                        short = json.loads(msg)['error'].get('status', '')
+                    except Exception:
+                        short = ''
+                    errors.append(f'{label(model, name)}: HTTP {e.code} {short}'.rstrip())
                     if e.code == 400 and 'thinkingConfig' in body['generationConfig'] and 'think' in msg.lower():
                         del body['generationConfig']['thinkingConfig']      # 이 모델은 thinkingLevel 을 모름 → 빼고 다시
                         NO_THINK.add(model)
@@ -330,7 +341,7 @@ def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_
                             time.sleep(20)          # 분당 한도 → 잠깐 쉬고 한 번 더
                             continue
                         SPENT.add((name, model))
-                        print(f'[한도] {name} · {model} → 다음 키')
+                        log(f'[한도] {name} · {model} → 다음 키')
                         break
                     if e.code in (500, 503) and attempt == 0:
                         time.sleep(8)
@@ -342,9 +353,10 @@ def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_
                         SPENT.add((name, model))
                     break
                 except Exception as e:
-                    errors.append(f'{model} · {name}: {type(e).__name__}')
+                    errors.append(f'{label(model, name)}: {type(e).__name__}')
                     break
-    sys.exit('AI 호출 실패\n' + '\n'.join(errors))
+    sys.exit('AI 호출 실패 (모델N = 설정의 N번째 줄 모델, 키N = GEMINI_API_KEY_N)\n' + '\n'.join(errors) +
+             '\nHTTP 404 → 모델 이름 확인 · 429 → 한도 · 400/403 → 키 확인')
 
 
 # ---------------------------------------------------------------- 저장소 읽기
@@ -442,7 +454,7 @@ def new_photos(store, pending):
                 with open(path(r['img']), encoding='utf-8') as f:
                     out.append(('image/jpeg', base64.b64encode(unseal(f.read())).decode()))
             except OSError:
-                print('[사진 못 읽음]')
+                log('[사진 못 읽음]')
     return out[-3:]
 
 
@@ -450,13 +462,13 @@ def make_chat(store, cfg):
     upto = store.get('answered_upto') or ''
     pending = [r for r in store['view'] if r['from'] == 'me' and r['at'] > upto]
     if not pending:
-        print('답할 메시지가 없어요.')
+        log('답할 메시지가 없어요.')
         return None
     t = now()
     day = t.strftime('%Y-%m-%d')
     today = len({r['at'] for r in store['chat'] if r['from'] == 'ai' and r['at'][:10] == day})
     if today >= int(C(cfg, 'max_chat_replies_per_day')):
-        print('오늘 답장 한도를 넘었어요.')
+        log('오늘 답장 한도를 넘었어요.')
         return None
     imgs = new_photos(store, {r['id'] for r in pending})
     u = C(cfg, 'user_name')
@@ -485,7 +497,7 @@ def make_chat(store, cfg):
 # ---------------------------------------------------------------- 편지 · 답글
 def make_letter(store, cfg, day, force):
     if day in store['letters'] and not force:
-        print('오늘 편지는 이미 있어요.')
+        log('오늘 편지는 이미 있어요.')
         return None
     u = C(cfg, 'user_name')
     prev = sorted(k for k in store['letters'] if k < day)[-1:]
@@ -511,10 +523,10 @@ def make_reply(store, cfg, day):
         sys.exit('그 날 편지가 없어요.')
     reps = lt.get('replies') or []
     if not reps or reps[-1]['from'] != 'me':
-        print('답할 답장이 없어요.')
+        log('답할 답장이 없어요.')
         return None
     if sum(1 for r in reps if r['from'] == 'ai') >= int(C(cfg, 'max_letter_replies')):
-        print('이 편지에는 답글을 더 달지 않아요.')
+        log('이 편지에는 답글을 더 달지 않아요.')
         return None
     thread = '\n'.join(f"{who(cfg, r)}: {r['text']}" for r in reps)
     prompt = (fix_josa(f"{date_label(day)}에 네가 쓴 편지와, {C(cfg, 'user_name')}이(가) 거기에 단 답장이야. 마지막 답장에 답글을 써.\n\n") +
@@ -547,7 +559,7 @@ def make_memory(store, cfg, extra_chat=(), letter=None, force=False):
     try:
         summary, _ = gemini(models(cfg, 'light'), '너는 대화 기록을 간결하게 정리하는 비서야.', prompt, temperature=0.3, think_level='low')
     except SystemExit:
-        print('[기억 정리 건너뜀]')
+        log('[기억 정리 건너뜀]')
         return None
     last = max([r['at'] for r in rows] or [upto])
     return {'summary': summary.strip(), 'upto': last, 'at': stamp()}
@@ -607,12 +619,20 @@ def apply(store, patch):
 def main():
     global TZ
     ap = argparse.ArgumentParser()
-    ap.add_argument('mode', choices=['chat', 'letter', 'reply', 'memory', 'apply'])
+    ap.add_argument('mode', choices=['run', 'chat', 'letter', 'reply', 'memory', 'apply'])
     ap.add_argument('patch', nargs='?')
     ap.add_argument('--date', default='')
     ap.add_argument('--force', action='store_true')
     ap.add_argument('--out')
     a = ap.parse_args()
+    if a.mode == 'run':             # 사이트가 보낸 요청 (암호화돼 있어서 기록엔 무슨 요청인지 안 보임)
+        try:
+            q = json.loads(unseal(os.environ.get('Q') or ''))
+        except Exception:
+            sys.exit('요청을 풀지 못했어요. 사이트의 열쇠와 Secret VAULT_KEY 가 같은지 확인해 주세요.')
+        a.mode = q.get('mode') if q.get('mode') in ('chat', 'letter', 'reply', 'memory') else 'chat'
+        a.date = str(q.get('date') or '')
+        a.force = str(q.get('force')).lower() == 'true'
     cfg = load(CONFIG, None) or {}
     try:
         TZ = ZoneInfo(C(cfg, 'timezone'))
@@ -623,10 +643,10 @@ def main():
             with open(a.patch, encoding='utf-8') as f:
                 patch = json.load(f)
         except (OSError, TypeError):
-            print('덧붙일 결과가 없어요.')
+            log('덧붙일 결과가 없어요.')
             return
         write(STORE, apply(load_store(), patch))
-        print('저장했어요.')
+        log('저장했어요.')
         return
     if not cfg:
         sys.exit(f'{CONFIG} 를 읽지 못했어요. 사이트 설정에서 먼저 저장해 주세요.')
@@ -642,7 +662,7 @@ def main():
         patch = {'memory': mem} if mem else None
     if patch and a.out:
         write_plain(a.out, patch)
-        print('만들었어요.')
+        log('만들었어요.')
 
 
 if __name__ == '__main__':
