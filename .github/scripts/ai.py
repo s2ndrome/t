@@ -141,6 +141,7 @@ DEFAULTS = {
     'max_tokens_letter': 8192,
     'lore_scan': 8,
     'lore_budget': 4000,
+    'short_style': 'some',
     'nudge': False,
     'nudge_hours': 6,
     'nudge_quiet': '0-8',
@@ -596,6 +597,26 @@ def bubble_target(cfg, pending):
     return random.choices(list(w), weights=list(w.values()))[0]
 
 
+def reply_style(cfg, pending, target):
+    """이번 답장 말투: 단답 / 잘게 끊어 보내기 / 보통 → 쓰는 법에 넣을 한 줄"""
+    lv = str(C(cfg, 'short_style'))
+    n = sum(len(r.get('text') or '') for r in pending)
+    p_short, p_chop = {'off': (0, 0), 'often': (.25, .35)}.get(lv, (.13, .2))
+    if n < 15:                      # 짧게 보냈으면 단답이 더 잘 나옴
+        p_short *= 1.6
+    limit = int(C(cfg, 'max_bubbles'))
+    x = random.random()
+    if x < p_short:
+        k = random.choice([1, 1, 2])
+        return (f"- 이번엔 단답으로 보내. 말풍선 {k}개, 각각 한두 단어 (예: 응 / ㅇㅇ / 왜 / 몰라 / 아 진짜?). 설명은 붙이지 마. "
+                "단, 꼭 길게 답해야 하는 질문이면 짧은 한 문장까지는 괜찮아.\n")
+    if x < p_short + p_chop and limit >= 3:
+        k = min(limit, random.choice([3, 4, 4, 5]))
+        return (f"- 이번엔 진짜 카톡처럼 잘게 끊어서 보내. 한 문장을 여러 말풍선으로 쪼개도 돼 (예: 어 / 아니 / 그게 아니라 / 나 진짜 몰랐어). "
+                f"말풍선 {k}개 정도, 하나하나는 한두 단어에서 짧은 한 문장까지. 마침표는 거의 안 찍어.\n")
+    return f"- 이번 답장은 말풍선 {target}개 정도. 할 말이 적으면 더 적게 보내도 되고, 개수를 억지로 채우지 마.\n"
+
+
 def unread_block(cfg, pending):
     """여러 개 보냈으면: 아직 답 안 한 메시지를 따로 모아 보여 주고 전부 읽고 답하게"""
     if len(pending) < 2:
@@ -637,7 +658,7 @@ def make_chat(store, cfg):
               f"{unread_block(cfg, pending)}"
               f"# 쓰는 법\n{names(cfg, P(cfg, 'chat', '짧은 말풍선 1~3개. 메신저처럼 자연스럽게.'))}\n"
               f"- 말풍선마다 줄을 바꿔. 메시지 본문만.\n"
-              f"- 이번 답장은 말풍선 {target}개 정도. 할 말이 적으면 더 적게 보내도 되고, 개수를 억지로 채우지 마.\n"
+              f"{reply_style(cfg, pending, target)}"
               f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}")
     if imgs:
         prompt += fix_josa(f'\n- {u}이(가) 사진을 보냈어 (첨부). 사진을 직접 보고 그 내용에 맞게 반응해.')
