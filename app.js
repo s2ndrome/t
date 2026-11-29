@@ -37,7 +37,7 @@
     var local = [];               // 아직 저장 안 끝난 내 메시지
     var shown = 200;
     var running = false, again = false, needReply = false, saving = 0, lastSend = 0, lastType = 0, timer = null, failed = false, restarting = false;
-    var WAIT = 5000;               // 마지막으로 보내거나 입력한 뒤 이만큼 조용하면 AI 출발
+    var WAIT = 5000, autoRetried = false, retryLater = false;               // 마지막으로 보내거나 입력한 뒤 이만큼 조용하면 AI 출발
     var letterBusy = false, openLetter = null;
     var hidden = {}, revealing = false, readMark = '';   // 하나씩 보여 주기 · 읽음 표시
     var draft = null, orig = null;
@@ -501,7 +501,7 @@
             saving--;
             setStore(d); renderChat(); if (nearBottom()) scrollBottom();
             if (ooc) toast('다음 답부터 반영돼요');
-            else { needReply = true; arm(); }
+            else { needReply = true; autoRetried = false; arm(); }
         } catch (e) {
             saving--;
             local = local.filter(function (x) { return x.id !== m.id; }); renderChat();
@@ -544,11 +544,19 @@
             } catch (e) {}
         } else if (restarting && again) {
             // 일부러 취소함 → 아래에서 전부 모아 다시
+        } else if (res !== 'error' && !autoRetried) {
+            autoRetried = true; retryLater = true;         // 한도(429) 등 잠깐 문제일 수 있으니 40초 뒤 한 번 더
         } else {
             failed = true;
             if (res !== 'error') toast('답장을 못 받았어요. GitHub → Actions → update 기록을 확인해 주세요', 3500);
         }
+        if (res === 'success') autoRetried = false;
         running = false; restarting = false;
+        if (retryLater) {
+            retryLater = false; running = true; renderChat();            // "입력 중" 그대로 두고
+            await sleep(40000); running = false;
+            return runChat();
+        }
         await reveal(fresh);
         if (again) { again = false; return runChat(); }
         if (tab === 'chat') { var nb = nearBottom(); renderChat(); if (nb || res === 'success') scrollBottom(); }
@@ -864,7 +872,7 @@
         h.push('<details class="card"' + (cfgExists ? '' : ' open') + '><summary>AI 옵션<span class="sum-sub">모델 · 생각 · 샘플링 · 한도</span></summary>' +
             '<p class="desc">모델 이름(ID)을 복사해 넣으세요. AI Studio 키는 AI Studio 모델 목록, 버텍스는 Vertex AI Model Garden의 ID (Claude도 됨: claude-opus-5-5). 한 줄에 하나, 위에서부터 시도해요. Claude엔 창의성·top_p·top_k가 적용되지 않아요.</p>' +
             '<div class="grid2">' + fld('provider', '먼저 쓸 곳', 'Secret이 둘 다 있을 때', 'sel', { options: [['vertex', '버텍스 (VERTEX_JSON)'], ['studio', 'AI Studio (GEMINI_API_KEY)']] }) +
-            fld('vertex_location', '버텍스 지역', '모르면 global', 'text', { ph: 'global' }) + '</div><br>' +
+            fld('vertex_location', '버텍스 지역', '쉼표로 여러 개: 한도(429) 걸리면 다음 지역. 예: global, us-central1', 'text', { ph: 'global, us-central1' }) + '</div><br>' +
             '<div class="grid2">' + fld('models.light', '메시지용 모델', '메시지·답글·기억', 'lines', { ph: '예: gemini-2.5-flash' }) + fld('models.main', '편지용 모델', '', 'lines', { ph: '예: gemini-2.5-pro' }) + '</div><br>' +
             '<p class="desc">생각 단계: 높을수록 깊지만 느리고 무료 한도를 빨리 써요.</p>' +
             '<div class="grid2">' + fld('think.chat', '생각 (메시지)', '', 'sel', { options: THINK }) + fld('think.letter', '생각 (편지)', '', 'sel', { options: THINK }) + '</div><br>' +

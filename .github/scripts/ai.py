@@ -326,7 +326,9 @@ def api_keys():
             out.append((n, 'studio', k))
     v = vertex_token()
     if v:
-        out.insert(0 if VERTEX['first'] else len(out), ('VERTEX', 'vertex', v))
+        locs = [x.strip() for x in str(VERTEX['location'] or 'global').replace('，', ',').split(',') if x.strip()] or ['global']
+        vs = [(f'VERTEX@{loc}', 'vertex', (v[0], v[1], loc)) for loc in dict.fromkeys(locs)]
+        out = vs + out if VERTEX['first'] else out + vs
     if not out:
         sys.exit('GEMINI_API_KEY 나 VERTEX_JSON 이 없어요. 저장소 Settings → Secrets and variables → Actions 에 넣어 주세요.')
     return out
@@ -334,7 +336,7 @@ def api_keys():
 
 def endpoint(kind, cred, model):
     if kind == 'vertex':
-        loc = VERTEX['location'] or 'global'
+        loc = cred[2] if len(cred) > 2 else 'global'
         host = 'aiplatform.googleapis.com' if loc == 'global' else f'{loc}-aiplatform.googleapis.com'
         return (f'https://{host}/v1/projects/{cred[0]}/locations/{loc}/publishers/google/models/{model}:generateContent',
                 {'Authorization': f'Bearer {cred[1]}'})
@@ -349,8 +351,8 @@ def claude(cred, model, system, prompt, images, max_tokens, think_level):
     from anthropic import AnthropicVertex, BetaFallbackState, BetaRefusalFallbackMiddleware
     # Opus 5.5 가 안전 이유로 거절하면 Opus 5 로 자동 재시도 (버텍스에서는 SDK 미들웨어로)
     mw = [BetaRefusalFallbackMiddleware([{'model': 'claude-opus-5'}])] if model == 'claude-opus-5-5' else []
-    client = AnthropicVertex(region=VERTEX['location'] or 'global', project_id=cred[0], access_token=cred[1],
-                             middleware=mw, timeout=300)
+    client = AnthropicVertex(region=cred[2] if len(cred) > 2 else 'global', project_id=cred[0], access_token=cred[1],
+                             middleware=mw, timeout=300, max_retries=4)        # 한도(429)면 SDK가 기다렸다 다시
     content = [{'type': 'image', 'source': {'type': 'base64', 'media_type': m, 'data': d}} for m, d in images or []]
     if isinstance(system, SysPrompt):   # 매번 같은 앞부분 끝에 캐시 표시 (5분 유지, 읽을 때마다 연장)
         system = [{'type': 'text', 'text': system.stable, 'cache_control': {'type': 'ephemeral'}}] + \
@@ -385,7 +387,7 @@ def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_
     if any('fileData' in x for x in extra or []):
         body['generationConfig']['mediaResolution'] = 'MEDIA_RESOLUTION_LOW'    # 영상은 낮은 화질로 (한도·비용 아낌)
     errors = []
-    label = lambda m, n: f'모델{model_list.index(m) + 1} · ' + ('버텍스' if n == 'VERTEX' else f'키{KEY_NAMES.index(n) + 1}')
+    label = lambda m, n: f'모델{model_list.index(m) + 1} · ' + (f'버텍스({n[7:]})' if n.startswith('VERTEX') else f'키{KEY_NAMES.index(n) + 1}')
     for model in model_list:
         skip = False
         body['generationConfig'].pop('thinkingConfig', None)
@@ -415,7 +417,7 @@ def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_
                 except anthropic.APIConnectionError as e:
                     errors.append(f'{label(model, name)}: {type(e).__name__}')
                 continue
-            for attempt in range(3):
+            for attempt in range(4):
                 url, auth = endpoint(kind, key, model)
                 req = urllib.request.Request(url, data=json.dumps(body).encode(), method='POST',
                                              headers=dict({'Content-Type': 'application/json'}, **auth))
@@ -451,8 +453,8 @@ def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_
                         skip = True
                         break
                     if e.code == 429:
-                        if attempt == 0 and 'per day' not in msg.lower() and 'PerDay' not in msg:
-                            time.sleep(20)          # 분당 한도 → 잠깐 쉬고 한 번 더
+                        if attempt < 2 and 'per day' not in msg.lower() and 'PerDay' not in msg:
+                            time.sleep(15 * (attempt + 1) + random.random() * 5)   # 분당 한도 → 15초, 30초 쉬고 다시
                             continue
                         SPENT.add((name, model))
                         log(f'[한도] {name} · {model} → 다음 키')
