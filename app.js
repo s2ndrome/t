@@ -643,7 +643,7 @@
 
         // 7. AI 옵션
         h.push('<details class="card"' + (cfgExists ? '' : ' open') + '><summary>AI 옵션<span class="sum-sub">모델 · 생각 · 샘플링 · 한도</span></summary>' +
-            '<p class="desc">모델 이름(ID)을 복사해 넣으세요. AI Studio 키는 AI Studio 모델 목록, 버텍스는 Vertex AI Model Garden의 이름. 한 줄에 하나, 위에서부터 시도해요.</p>' +
+            '<p class="desc">모델 이름(ID)을 복사해 넣으세요. AI Studio 키는 AI Studio 모델 목록, 버텍스는 Vertex AI Model Garden의 ID (Claude도 됨: claude-opus-5-5). 한 줄에 하나, 위에서부터 시도해요. Claude엔 창의성·top_p·top_k가 적용되지 않아요.</p>' +
             '<div class="grid2">' + fld('provider', '먼저 쓸 곳', 'Secret이 둘 다 있을 때', 'sel', { options: [['vertex', '버텍스 (VERTEX_JSON)'], ['studio', 'AI Studio (GEMINI_API_KEY)']] }) +
             fld('vertex_location', '버텍스 지역', '모르면 global', 'text', { ph: 'global' }) + '</div><br>' +
             '<div class="grid2">' + fld('models.light', '메시지용 모델', '메시지·답글·기억', 'lines', { ph: '예: gemini-2.5-flash' }) + fld('models.main', '편지용 모델', '', 'lines', { ph: '예: gemini-2.5-pro' }) + '</div><br>' +

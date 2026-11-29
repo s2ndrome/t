@@ -322,6 +322,27 @@ def endpoint(kind, cred, model):
     return f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent', {'x-goog-api-key': cred}
 
 
+EFFORT = {'off': 'low', 'low': 'low', 'medium': 'medium', 'high': 'high'}
+
+
+def claude(cred, model, system, prompt, images, max_tokens, think_level):
+    """버텍스의 Claude (모델 이름이 claude- 로 시작할 때). 샘플링(temperature 등)은 최신 Claude가 안 받아서 보내지 않음"""
+    from anthropic import AnthropicVertex, BetaFallbackState, BetaRefusalFallbackMiddleware
+    # Opus 5.5 가 안전 이유로 거절하면 Opus 5 로 자동 재시도 (버텍스에서는 SDK 미들웨어로)
+    mw = [BetaRefusalFallbackMiddleware([{'model': 'claude-opus-5'}])] if model == 'claude-opus-5-5' else []
+    client = AnthropicVertex(region=VERTEX['location'] or 'global', project_id=cred[0], access_token=cred[1],
+                             middleware=mw, timeout=300)
+    content = [{'type': 'image', 'source': {'type': 'base64', 'media_type': m, 'data': d}} for m, d in images or []]
+    with BetaFallbackState():       # 요청 한 번 = 대화 한 번
+        r = client.beta.messages.create(
+            model=model, max_tokens=max(int(max_tokens), 16000),      # 생각도 이 안에서 쓰므로 넉넉히
+            system=system, messages=[{'role': 'user', 'content': content + [{'type': 'text', 'text': prompt}]}],
+            output_config={'effort': EFFORT.get(think_level, 'medium')})
+    if r.stop_reason == 'refusal':
+        return None, 'refusal'
+    return ''.join(b.text for b in r.content if b.type == 'text').strip(), r.stop_reason
+
+
 def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_level='high', images=None, top_p=None, top_k=0):
     """위 모델부터 써 봄. 한도(429)면 다음 키, 모델 이름이 틀렸거나(404) 막히면 다음 모델"""
     if os.environ.get('AI_MOCK'):       # 테스트용: 실제 호출 없이
@@ -348,6 +369,25 @@ def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_
             if skip:
                 break
             if (name, model) in SPENT:
+                continue
+            if model.startswith('claude'):
+                if kind != 'vertex':
+                    continue
+                import anthropic
+                try:
+                    text, why = claude(key, model, system, prompt, images, max_tokens, think_level)
+                    if text:
+                        log(f'[모델] {model} · {name}')
+                        return text, model
+                    errors.append(f'{label(model, name)}: 빈 응답 ({why})')
+                except (anthropic.NotFoundError, anthropic.RateLimitError, anthropic.AuthenticationError,
+                        anthropic.PermissionDeniedError) as e:
+                    errors.append(f'{label(model, name)}: HTTP {e.status_code}')
+                    SPENT.add((name, model))
+                except anthropic.APIStatusError as e:
+                    errors.append(f'{label(model, name)}: HTTP {e.status_code}')
+                except anthropic.APIConnectionError as e:
+                    errors.append(f'{label(model, name)}: {type(e).__name__}')
                 continue
             for attempt in range(3):
                 url, auth = endpoint(kind, key, model)
