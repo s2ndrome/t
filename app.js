@@ -14,14 +14,15 @@
     var DEF = {
         ai_name: '', user_name: '', ai_photo: '', timezone: deviceTZ(),
         prompt: { main: '', character: '', scenario: '', first: '', user: '', style: '', examples: '', rules: '', format: '', note: '',
-                  chat: '', letter: '', reply: '', photo: '' },
+                  chat: '', letter: '', reply: '', photo: '', nudge: '' },
         lorebook: [], regex: [],
         models: { main: [], light: [] },
         think: { chat: 'high', letter: 'high' },
         temperature: 0.95, top_p: 0.95, top_k: 0, max_tokens_chat: 4096, max_tokens_letter: 8192,
         max_bubbles: 4, one_sentence: false, max_chat_replies_per_day: 60, max_letter_replies: 5,
         memory_every: 40, memory_chars: 600, history: 30, history_days: 3, lore_scan: 8, lore_budget: 4000,
-        provider: 'vertex', vertex_location: 'global', youtube: true, youtube_minutes: 10
+        provider: 'vertex', vertex_location: 'global', youtube: true, youtube_minutes: 10,
+        nudge: false, nudge_hours: 6, nudge_quiet: '0-8', nudge_max: 2
     };
     var PH = {
         chat: '짧은 말풍선 1~3개. 메신저처럼 자연스럽게.',
@@ -833,6 +834,15 @@
             '<p class="desc">AI 답을 저장하기 전에 찾아 바꿔요. 바꿀 말에 <code>$1</code> 사용 가능, 플래그는 i · s · m.</p>' +
             '<div id="rxList"></div><button class="btn small" id="rxAdd">＋ 규칙 추가</button></details>');
 
+        // 먼저 연락하기
+        h.push('<details class="card"><summary>먼저 연락하기<span class="sum-sub">' + (draft.nudge ? '켜짐' : '꺼짐') + '</span></summary>' +
+            '<p class="desc">한동안 연락이 없으면 {ai}이(가) 먼저 메시지를 보내요. 한 시간마다 확인하고, 조건이 맞아도 매번 바로 보내진 않아요 (자연스럽게). 알림을 켜 두면 폰으로 와요.</p>' +
+            fld('nudge', '먼저 연락하기 켜기', '', 'chk') +
+            '<div class="grid2">' + fld('nudge_hours', '연락 없는 시간', '이 시간이 지나면', 'num', { min: 1, max: 72, step: 0.5 }) +
+            fld('nudge_max', '하루 최대', '번', 'num', { min: 1, max: 10 }) + '</div><br>' +
+            fld('nudge_quiet', '방해 금지 시간', '이 시간엔 안 보냄. 예: 0-8 (자정~아침 8시), 23-7', 'text', { ph: '0-8' }) +
+            fld('prompt.nudge', '먼저 보낼 때 쓰는 법', '', 'area', { ph: '{user}이(가) 한동안 연락이 없어서 {ai}이(가) 먼저 메시지를 보내는 상황이야. 안부, 하던 이야기, 갑자기 생각난 것 등...' }) + '</details>');
+
         // 7. AI 옵션
         h.push('<details class="card"' + (cfgExists ? '' : ' open') + '><summary>AI 옵션<span class="sum-sub">모델 · 생각 · 샘플링 · 한도</span></summary>' +
             '<p class="desc">모델 이름(ID)을 복사해 넣으세요. AI Studio 키는 AI Studio 모델 목록, 버텍스는 Vertex AI Model Garden의 ID (Claude도 됨: claude-opus-5-5). 한 줄에 하나, 위에서부터 시도해요. Claude엔 창의성·top_p·top_k가 적용되지 않아요.</p>' +
@@ -874,6 +884,11 @@
         // 10. 이 기기
         h.push('<details class="card"><summary>이 기기</summary>' +
             '<p class="desc">저장소: <b>' + esc(Core.repo()) + '</b> · <a href="https://github.com/' + esc(Core.repo()) + '/actions" target="_blank" rel="noopener">Actions 기록 열기</a></p>' +
+            '<div class="fld"><div class="lbl">답장 알림 <span class="cnt" id="pushState">확인 중…</span></div>' +
+            '<p class="desc">아이폰은 사파리 공유 → <b>홈 화면에 추가</b>한 앱에서 켜야 해요 (iOS 16.4 이상).</p>' +
+            '<label class="chk"><input type="checkbox" id="pushPreview"' + (pushPrev() ? ' checked' : '') + '> 알림에 메시지 내용 보이기</label>' +
+            '<div class="btns"><button class="btn small primary" id="pushOn">알림 켜기</button><button class="btn small" id="pushTest">테스트 알림</button>' +
+            '<button class="btn small danger" id="pushOff">끄기</button></div></div>' +
             '<div class="fld"><label for="fsSel">대화 글자 크기</label><select id="fsSel">' + FS.map(function (f) { return '<option value="' + f[0] + '"' + (chatFS() === f[0] ? ' selected' : '') + '>' + f[1] + '</option>'; }).join('') + '</select></div>' +
             '<div class="fld"><div class="lbl">GitHub 토큰</div><div class="btns"><button class="btn small" id="tokChange">바꾸기</button><button class="btn small danger" id="tokClear">지우기</button></div></div>' +
             '<div class="fld"><div class="lbl">열쇠</div><div class="keybox" id="keyShow" style="font-size:13px">••••••••  (누르면 보여요)</div>' +
@@ -1022,6 +1037,15 @@
         };
         $('#keyShow').onclick = function () { this.textContent = Core.keyText(); };
         $('#fsSel').onchange = function (e) { e.stopPropagation(); chatFS(this.value); toast('글자 크기를 바꿨어요'); };
+        $('#pushOn').onclick = function () { pushOn(); };
+        $('#pushOff').onclick = function () { pushOff(); };
+        $('#pushTest').onclick = async function () {
+            var b = this; b.disabled = true; toast('보내는 중… (30초쯤)');
+            try { var r = await Core.runAI('ping'); if (r !== 'success') toast('실패했어요. Actions 기록을 확인해 주세요', 3000); } catch (e) { fail(e); }
+            b.disabled = false;
+        };
+        $('#pushPreview').onchange = function (e) { e.stopPropagation(); pushPrev(this.checked ? '1' : '0'); if (pushReady()) pushOn(true); };
+        pushStatus();
         $('#keyCopy').onclick = function () { copy(Core.keyText()); };
         $('#keyChange').onclick = async function () {
             var k = await modal('<p><b>열쇠 바꾸기</b></p><p class="desc">다른 기기에서 쓰는 열쇠를 넣을 때만 쓰세요. 틀리면 대화를 못 열어요.</p><input type="password" id="newKeyIn" style="width:100%;border:1px solid #c9dfeb;border-radius:10px;padding:8px">',
@@ -1116,6 +1140,62 @@
         var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = (draft.ai_name || 'character') + '.json'; a.click();
         setTimeout(function () { URL.revokeObjectURL(a.href); }, 2000);
     }
+
+    // ---------------------------------------------------------------- 답장 알림 (웹 푸시)
+    var PUSH = 'data/push.json';
+    var b64u = function (u8) { return Core.b64(u8).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+    function pushPrev(v) { try { if (v) localStorage.setItem('push_preview', v); return localStorage.getItem('push_preview') !== '0'; } catch (e) { return true; } }
+    function devId() { try { var d = localStorage.getItem('dev_id'); if (!d) { d = uid('d'); localStorage.setItem('dev_id', d); } return d; } catch (e) { return 'd'; } }
+    var pushReady = function () { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; };
+    async function pushStatus() {
+        var el = $('#pushState'); if (!el) return;
+        if (!pushReady()) { el.textContent = /iPhone|iPad/.test(navigator.userAgent) ? '홈 화면 앱에서만 돼요' : '이 브라우저는 안 돼요'; return; }
+        var sub = null; try { sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); } catch (e) {}
+        el.textContent = Notification.permission === 'denied' ? '차단됨 (기기 설정에서 허용)' : sub ? '켜짐' : '꺼짐';
+    }
+    async function pushOn(quiet) {
+        if (!pushReady()) return toast(/iPhone|iPad/.test(navigator.userAgent) ? '사파리 공유 → 홈 화면에 추가한 앱에서 켜 주세요' : '이 브라우저는 알림을 못 받아요', 3500);
+        var perm = await Notification.requestPermission();          // 버튼 누른 직후에 바로 물어야 함 (아이폰)
+        if (perm !== 'granted') return toast('알림을 허용해 주세요', 3000);
+        try {
+            var reg = await navigator.serviceWorker.ready;
+            var cur = (await Core.readJSON(PUSH, { subs: [] })).data || { subs: [] };
+            var v = cur.vapid;
+            if (!v) {                                                   // 처음 한 번: 알림용 열쇠 만들기 (암호화돼서 저장)
+                var kp = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign']);
+                var nv = { d: (await crypto.subtle.exportKey('jwk', kp.privateKey)).d, pub: b64u(new Uint8Array(await crypto.subtle.exportKey('raw', kp.publicKey))) };
+                v = (await Core.modifyJSON(PUSH, { subs: [] }, function (d) { if (!d.vapid) d.vapid = nv; })).vapid;
+            }
+            var old = await reg.pushManager.getSubscription();
+            if (old) await old.unsubscribe();
+            var sub = (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: Core.unb64(v.pub) })).toJSON();
+            var me = { id: devId(), endpoint: sub.endpoint, keys: sub.keys, preview: pushPrev(), label: /iPhone|iPad/.test(navigator.userAgent) ? 'iPhone' : /Android/.test(navigator.userAgent) ? 'Android' : 'PC', at: stamp() };
+            await Core.modifyJSON(PUSH, { subs: [] }, function (d) {
+                d.subs = (d.subs || []).filter(function (x) { return x.id !== me.id && x.endpoint !== me.endpoint; }).concat([me]);
+            });
+            if (!quiet) toast('알림을 켰어요. 테스트 알림을 눌러 확인해 보세요', 3000);
+        } catch (e) { toast('알림을 켜지 못했어요: ' + ((e && e.message) || ''), 3500); }
+        pushStatus();
+    }
+    async function pushOff() {
+        try {
+            var reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription();
+            if (sub) await sub.unsubscribe();
+            var id = devId();
+            await Core.modifyJSON(PUSH, { subs: [] }, function (d) { d.subs = (d.subs || []).filter(function (x) { return x.id !== id; }); });
+            toast('이 기기 알림을 껐어요');
+        } catch (e) { fail(e); }
+        pushStatus();
+    }
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+    function clearBadge() {
+        if (navigator.clearAppBadge) navigator.clearAppBadge().catch(function () {});
+        if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistration().then(function (r) {
+            if (r && r.getNotifications) r.getNotifications().then(function (ns) { ns.forEach(function (n) { n.close(); }); });
+        }).catch(function () {});
+    }
+    clearBadge();
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') clearBadge(); });
 
     // ---------------------------------------------------------------- 시작
     if (!Core.token() || !Core.keyText()) startSetup(); else enter();

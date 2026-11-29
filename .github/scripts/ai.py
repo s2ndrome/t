@@ -141,6 +141,10 @@ DEFAULTS = {
     'max_tokens_letter': 8192,
     'lore_scan': 8,
     'lore_budget': 4000,
+    'nudge': False,
+    'nudge_hours': 6,
+    'nudge_quiet': '0-8',
+    'nudge_max': 2,
     'youtube': True,
     'youtube_minutes': 10,
     'provider': 'vertex',
@@ -647,6 +651,95 @@ def make_chat(store, cfg):
     return patch
 
 
+# ---------------------------------------------------------------- 먼저 연락하기 (한 시간마다 자동 실행 → 오래 연락 없으면)
+NUDGE_RULE = ('{user}이(가) 한동안 연락이 없어서 {ai}이(가) 먼저 메시지를 보내는 상황이야. '
+              '안부, 하던 이야기, 갑자기 생각난 것, 지금 하고 있는 일 등 그 시간과 둘의 관계에 자연스러운 걸로. '
+              '서운한 티를 내도 되지만 집착하거나 같은 말을 되풀이하지는 마.')
+
+
+def quiet_now(cfg, t):
+    try:
+        a, b = [int(x) for x in str(C(cfg, 'nudge_quiet')).replace('~', '-').split('-')[:2]]
+    except ValueError:
+        return False
+    h = t.hour
+    return (a <= h < b) if a < b else (h >= a or h < b) if a != b else False
+
+
+def make_nudge(store, cfg):
+    if not C(cfg, 'nudge'):
+        return None
+    t = now()
+    view = store['view']
+    if not view or quiet_now(cfg, t):
+        return None
+    last = max(r['at'] for r in view)
+    gap = (t - datetime.fromisoformat(last)).total_seconds() / 3600
+    hours = float(C(cfg, 'nudge_hours'))
+    day = t.strftime('%Y-%m-%d')
+    sent_today = len({r['at'] for r in store['chat'] if r.get('nudge') and r['at'][:10] == day})
+    if gap < hours or sent_today >= int(C(cfg, 'nudge_max')):
+        return None
+    last_row = max(view, key=lambda r: r['at'])
+    if last_row.get('nudge') and gap < hours * 2:          # 먼저 보낸 걸 아직 안 읽었으면 더 기다림
+        return None
+    if random.random() < 0.5:                              # 매시간 딱 맞춰 오지 않게
+        log('[이번엔 쉬어 감]')
+        return None
+    u = C(cfg, 'user_name')
+    prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}. {u}에게서 {int(gap)}시간째 연락이 없어. 네가 먼저 메시지를 보내.\n\n") +
+              f"# 기억\n{memory(store)}\n\n# 마지막 대화\n{history(store, cfg)}\n\n"
+              f"# 쓰는 법\n{names(cfg, P(cfg, 'nudge', NUDGE_RULE))}\n"
+              f"- 말풍선마다 줄을 바꿔. 메시지 본문만. 이번엔 말풍선 {random.choice([1, 1, 2, 2, 3])}개 정도.\n"
+              f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}" + note(cfg))
+    text, model = gemini(models(cfg, 'light'), system_prompt(cfg, scan_text(store, cfg)), prompt,
+                         think_level=think(cfg, 'chat'), **gen(cfg, 'chat'))
+    at = stamp()
+    return {'chat': [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model, 'nudge': True}
+                     for b in bubbles(cfg, regex(cfg, text))]}
+
+
+# ---------------------------------------------------------------- 알림 (웹 푸시: 저장이 끝난 뒤 등록된 기기로)
+PUSH = 'data/push.json'
+
+
+def notify(patch):
+    data = load(PUSH, None) or {}
+    subs, v = data.get('subs') or [], data.get('vapid') or {}
+    if not subs or not v.get('d'):
+        return
+    cfg = load(CONFIG, None) or {}
+    if patch.get('ping'):
+        body, tag = '🔔 알림이 잘 와요', 'ping'
+    elif patch.get('chat'):
+        body = '\n'.join('사진' if PHOTO.fullmatch(r['text']) else r['text'] for r in patch['chat'])
+        tag = 'chat'
+    elif patch.get('letter'):
+        body, tag = '✉ 오늘의 편지가 도착했어요', 'letter'
+    elif patch.get('reply'):
+        body, tag = '✉ 편지에 답글이 왔어요', 'letter'
+    else:
+        return
+    from cryptography.hazmat.primitives import serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+    from py_vapid import Vapid
+    from pywebpush import webpush
+    d = base64.urlsafe_b64decode(v['d'] + '=' * (-len(v['d']) % 4))
+    pem = ec.derive_private_key(int.from_bytes(d, 'big'), ec.SECP256R1()).private_bytes(
+        serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
+    vapid = Vapid.from_pem(pem)
+    owner = (os.environ.get('GITHUB_REPOSITORY') or '').split('/')[0]
+    n = len(patch.get('chat') or []) or 1
+    for sub in subs:
+        msg = body if sub.get('preview', True) else '새 메시지가 왔어요'
+        payload = json.dumps({'title': C(cfg, 'ai_name'), 'body': clip(msg, 180), 'tag': tag, 'url': './', 'badge': n}, ensure_ascii=False)
+        try:
+            webpush({'endpoint': sub['endpoint'], 'keys': sub['keys']}, payload, vapid_private_key=vapid,
+                    vapid_claims={'sub': f'https://{owner}.github.io' if owner else 'https://github.com'}, ttl=86400, timeout=20)
+        except Exception as e:
+            print(f'[알림 실패] {type(e).__name__}')       # 내용·주소는 찍지 않음
+
+
 # ---------------------------------------------------------------- 편지 · 답글
 def make_letter(store, cfg, day, force):
     if day in store['letters'] and not force:
@@ -772,18 +865,20 @@ def apply(store, patch):
 def main():
     global TZ
     ap = argparse.ArgumentParser()
-    ap.add_argument('mode', choices=['run', 'chat', 'letter', 'reply', 'memory', 'apply'])
+    ap.add_argument('mode', choices=['run', 'chat', 'letter', 'reply', 'memory', 'nudge', 'ping', 'apply', 'notify'])
     ap.add_argument('patch', nargs='?')
     ap.add_argument('--date', default='')
     ap.add_argument('--force', action='store_true')
     ap.add_argument('--out')
     a = ap.parse_args()
+    if a.mode == 'run' and not (os.environ.get('Q') or '').strip():
+        a.mode = 'nudge'            # 한 시간마다 자동 실행 (요청 없음) → 먼저 연락할지 확인
     if a.mode == 'run':             # 사이트가 보낸 요청 (암호화돼 있어서 기록엔 무슨 요청인지 안 보임)
         try:
             q = json.loads(unseal(os.environ.get('Q') or ''))
         except Exception:
             sys.exit('요청을 풀지 못했어요. 사이트의 열쇠와 Secret VAULT_KEY 가 같은지 확인해 주세요.')
-        a.mode = q.get('mode') if q.get('mode') in ('chat', 'letter', 'reply', 'memory') else 'chat'
+        a.mode = q.get('mode') if q.get('mode') in ('chat', 'letter', 'reply', 'memory', 'ping') else 'chat'
         a.date = str(q.get('date') or '')
         a.force = str(q.get('force')).lower() == 'true'
     cfg = load(CONFIG, None) or {}
@@ -793,12 +888,17 @@ def main():
         pass
     VERTEX['first'] = C(cfg, 'provider') != 'studio'
     VERTEX['location'] = str(C(cfg, 'vertex_location')).strip()
-    if a.mode == 'apply':
+    if a.mode in ('apply', 'notify'):
         try:
             with open(a.patch, encoding='utf-8') as f:
                 patch = json.load(f)
         except (OSError, TypeError):
             log('덧붙일 결과가 없어요.')
+            return
+        if a.mode == 'notify':
+            notify(patch)
+            return
+        if patch.get('ping'):
             return
         write(STORE, apply(load_store(), patch))
         log('저장했어요.')
@@ -812,6 +912,10 @@ def main():
         patch = make_letter(store, cfg, a.date or letter_day(), a.force)
     elif a.mode == 'reply':
         patch = make_reply(store, cfg, a.date or letter_day())
+    elif a.mode == 'nudge':
+        patch = make_nudge(store, cfg)
+    elif a.mode == 'ping':
+        patch = {'ping': True}
     else:
         mem = make_memory(store, cfg, force=True)
         patch = {'memory': mem} if mem else None
