@@ -649,6 +649,41 @@ TALK_SENSE = ('# 대화 감각 (사람끼리 카톡하듯이)\n'
               '- 완벽하게 다듬은 문장 말고 진짜 말하듯이. 줄임말, ㅋㅋ, 말끝 흐리기, 혼잣말 같은 것도 캐릭터에 맞으면 써.\n')
 
 
+# ---------------------------------------------------------------- 생각·계획이 답장에 섞여 나오는 것 막기
+REPLY_RULE = ('- 생각·계획·규칙 정리·초안은 겉으로 쓰지 마. 실제로 보낼 메시지만 <reply>와 </reply> 사이에 써 '
+              '(태그 밖의 글은 전송되지 않아).\n')
+LEAK_RE = re.compile(r'(응답\s*구성|초안\s*[:：]|[컨콘]텐츠\s*규칙|캐릭터성\s*유지|^\s*-?\s*상황\s*[:：]|^\s*규칙\s*[:：]|'
+                     r'^\s*(?:Draft|Response|Plan|Reasoning)\s*:|^\s*OK\.\s*$|말풍선\s*\d+\s*개)', re.M | re.I)
+
+
+def take_reply(text):
+    """<reply>…</reply> 안만 꺼냄 → (답, 생각이 섞였는지)"""
+    found = re.findall(r'<reply>\s*([\s\S]*?)\s*(?:</reply>|$)', text or '', re.I)
+    r = (found[-1] if found else text or '').replace('</reply>', '').strip()
+    return r, bool(LEAK_RE.search(r)) or (not found and len(r) > 600)
+
+
+def salvage(text):
+    """마지막 수단: 'OK.'·'초안:' 같은 표시 뒤쪽만 남김"""
+    for mark in ('OK.', '초안:', '초안 :', 'Draft:'):
+        if mark in text:
+            text = text.rsplit(mark, 1)[1]
+    lines = [l for l in text.split('\n') if l.strip() and not LEAK_RE.search(l)]
+    return '\n'.join(lines).strip() or '…'
+
+
+def talk(call):
+    """call(덧붙일 지시) → (글, 모델). 생각이 섞여 나오면 한 번 더 쓰게 함"""
+    text, model = call('')
+    r, bad = take_reply(text)
+    if r and not bad:
+        return r, model
+    log('[생각이 섞여 나옴 → 다시]')
+    text, model = call('\n- 방금 답에는 생각·계획·초안이 섞여 나왔어. 이번엔 그런 것 없이 실제로 보낼 메시지만 <reply>와 </reply> 사이에 써.')
+    r2, bad2 = take_reply(text)
+    return (r2 if r2 and not bad2 else salvage(r2 or r)), model
+
+
 def chat_turns(store, cfg, n, pending=()):
     """최근 대화 → [(역할, 글)] 주고받기 형식. 내 말은 user, 캐릭터 말은 model. 연속된 같은 사람 말은 한 차례로(줄바꿈 = 말풍선).
     아직 답 안 한 내 메시지(pending)는 시각과 상관없이 항상 맨 끝 내 차례로 — AI가 답을 쓰는 사이에 보낸 것도 '네 답 뒤에 온 말'로"""
@@ -721,6 +756,7 @@ def make_chat(store, cfg):
               f"{names(cfg, TALK_SENSE)}\n"
               f"# 쓰는 법\n{names(cfg, P(cfg, 'chat', '짧은 말풍선 1~3개. 메신저처럼 자연스럽게.'))}\n"
               f"- 말풍선마다 줄을 바꿔. 메시지 본문만 (이름표·시각 표시 없이).\n"
+              f"{REPLY_RULE}"
               f"{reply_style(cfg, pending, target)}"
               f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}")
     if imgs:
@@ -733,18 +769,22 @@ def make_chat(store, cfg):
     base = system_prompt(cfg, scan_text(store, cfg))
     mk = lambda extra_text: SysPrompt(base.stable, '\n\n'.join(x for x in (base.rest, extra_text) if x))
     sys_p = mk(prompt + tail + note(cfg))
-    try:
-        text, model = gemini(models(cfg, 'light'), sys_p, None, turns=turns,
-                             think_level=think(cfg, 'chat'), images=imgs, extra=voice + video, **gen(cfg, 'chat'))
-    except SystemExit:
-        if not (voice or video):
-            raise
-        log('[첨부 없이 다시]')        # 비공개 영상·형식 문제 등 → 첨부 빼고 한 번 더
-        SPENT.clear()
-        miss = '음성 메시지' if voice else '영상'
-        text, model = gemini(models(cfg, 'light'),
-                             mk(prompt + fix_josa(f'\n- {u}이(가) {miss}을(를) 보냈는데 열리지 않았어. 본 척·들은 척하지 말고 자연스럽게 말해.') + note(cfg)),
-                             None, turns=turns, think_level=think(cfg, 'chat'), images=imgs, **gen(cfg, 'chat'))
+    media = [voice + video]
+
+    def once(more):
+        if media[0]:
+            try:
+                return gemini(models(cfg, 'light'), mk(prompt + tail + more + note(cfg)), None, turns=turns,
+                              think_level=think(cfg, 'chat'), images=imgs, extra=media[0], **gen(cfg, 'chat'))
+            except SystemExit:
+                log('[첨부 없이 다시]')        # 비공개 영상·형식 문제 등 → 첨부 빼고 한 번 더
+                SPENT.clear()
+                media[0] = []
+        miss = ('음성 메시지' if voice else '영상') if (voice or video) else ''
+        lost = fix_josa(f'\n- {u}이(가) {miss}을(를) 보냈는데 열리지 않았어. 본 척·들은 척하지 말고 자연스럽게 말해.') if miss else ''
+        return gemini(models(cfg, 'light'), mk(prompt + lost + more + note(cfg)), None, turns=turns,
+                      think_level=think(cfg, 'chat'), images=imgs, **gen(cfg, 'chat'))
+    text, model = talk(once)
     text = regex(cfg, text)
     at = stamp()
     patch = {'chat': [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model} for b in bubbles(cfg, text)],
@@ -795,9 +835,10 @@ def make_nudge(store, cfg):
               f"# 기억\n{memory(store)}\n\n# 마지막 대화\n{history(store, cfg)}\n\n"
               f"# 쓰는 법\n{names(cfg, P(cfg, 'nudge', NUDGE_RULE))}\n"
               f"- 말풍선마다 줄을 바꿔. 메시지 본문만. 이번엔 말풍선 {random.choice([1, 1, 2, 2, 3])}개 정도.\n"
+              f"{REPLY_RULE}"
               f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}" + note(cfg))
-    text, model = gemini(models(cfg, 'light'), system_prompt(cfg, scan_text(store, cfg)), prompt,
-                         think_level=think(cfg, 'chat'), **gen(cfg, 'chat'))
+    sp = system_prompt(cfg, scan_text(store, cfg))
+    text, model = talk(lambda more: gemini(models(cfg, 'light'), sp, prompt + more, think_level=think(cfg, 'chat'), **gen(cfg, 'chat')))
     at = stamp()
     return {'chat': [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model, 'nudge': True}
                      for b in bubbles(cfg, regex(cfg, text))]}
@@ -881,9 +922,9 @@ def make_reply(store, cfg, day):
     thread = '\n'.join(f"{who(cfg, r)}: {r['text']}" for r in reps)
     prompt = (fix_josa(f"{date_label(day)}에 네가 쓴 편지와, {C(cfg, 'user_name')}이(가) 거기에 단 답장이야. 마지막 답장에 답글을 써.\n\n") +
               f"# 네 편지\n{lt['body']}\n\n# 답장\n{thread}\n\n"
-              f"# 쓰는 법\n{names(cfg, P(cfg, 'reply', '짧은 추신. 2~5문장.'))}\n- 본문만." + note(cfg))
-    text, model = gemini(models(cfg, 'light'), system_prompt(cfg, lt['body'] + '\n' + thread), prompt,
-                         think_level=think(cfg, 'letter'), **gen(cfg, 'chat'))
+              f"# 쓰는 법\n{names(cfg, P(cfg, 'reply', '짧은 추신. 2~5문장.'))}\n- 본문만.\n{REPLY_RULE}" + note(cfg))
+    sp = system_prompt(cfg, lt['body'] + '\n' + thread)
+    text, model = talk(lambda more: gemini(models(cfg, 'light'), sp, prompt + more, think_level=think(cfg, 'letter'), **gen(cfg, 'chat')))
     text = regex(cfg, re.sub(r'\*[^*\n]+\*', '', text)).strip()
     return {'reply': {'date': day, 'item': {'id': new_id('r'), 'from': 'ai', 'text': text, 'at': stamp(), 'model': model}}}
 

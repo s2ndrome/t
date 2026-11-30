@@ -325,7 +325,7 @@
         var meta = '<span class="meta">' + (unread ? '<span class="one">1</span>' : '') + (m.fav ? '<span class="fav">♥</span>' : '') +
             (last ? '<span>' + timeLabel(m.at) + '</span>' : '') + '</span>';
         if (retry) meta = '<button class="retry" data-retry title="다시 요청">↻</button>' + meta;
-        var cls = 'row ' + (me ? 'me' : 'ai') + (first ? ' first' : '');
+        var cls = 'row ' + (me ? 'me' : 'ai') + (first ? ' first' : '') + (picked && picked[m.id] ? ' picked' : '');
         var parts = body.split(/(?=<div class="(?:pic|bub)|<span class="ooc)/);  // 사진 + 글이면 줄 두 개
         var lines = parts.map(function (p, i) { return '<div class="line">' + p + (i === parts.length - 1 ? meta : '') + '</div>'; }).join('');
         if (me) return '<div class="' + cls + '" data-id="' + esc(m.id) + '"><div class="col">' + lines + '</div></div>';
@@ -348,6 +348,11 @@
     // 사진 크게 보기 · OOC 두 번 누르기 · 다시 요청
     var lastTap = 0;
     $('#msgs').addEventListener('click', function (e) {
+        if (selecting) {                                   // 선택 모드: 누르는 말풍선마다 고르기/빼기
+            var row = e.target.closest('.row[data-id]'); if (!row) return;
+            var rid = row.dataset.id; if (picked[rid]) delete picked[rid]; else picked[rid] = 1;
+            row.classList.toggle('picked', !!picked[rid]); selCount(); return;
+        }
         var pic = e.target.closest('.pic[data-img]');
         if (pic && $('img', pic).src) { var v = $('#viewer'); $('img', v).src = $('img', pic).src; v.hidden = false; return; }
         if (e.target.closest('[data-retry]')) { failed = false; runChat(); return; }
@@ -584,13 +589,49 @@
     longPress($('#msgs'), '.bub, .pic, .ooc', function (el, x, y) {
         var id = el.closest('.row').dataset.id, m = store.chat.find(function (r) { return r.id === id; });
         if (!m) return;
-        menu(x, y, [
+        if (selecting) return;
+        var group = store.chat.filter(function (r) { return r.from === m.from && r.at === m.at; });   // 같은 답장 한 번에 온 말풍선들
+        var items = [
             [m.fav ? '♥ 하트 빼기' : '♡ 하트', function () { change(id, function (r) { if (r.fav) delete r.fav; else r.fav = true; }); }],
             ['수정', function () { editMsg(id); }],
             ['복사', function () { copy(visible(m.text) || m.text || ''); }],
             ['삭제', function () { confirmBox('이 말풍선을 지울까요?', '삭제', true).then(function (ok) { if (ok) change(id, null); }); }]
-        ]);
+        ];
+        if (m.from === 'ai' && group.length > 1) items.push(['답장 통째로 삭제 (' + group.length + '개)', function () {
+            confirmBox('이 답장의 말풍선 ' + group.length + '개를 모두 지울까요?', '삭제', true).then(function (ok) {
+                if (ok) removeIds(group.map(function (r) { return r.id; }));
+            });
+        }]);
+        items.push(['여러 개 선택', function () { startSelect(id); }]);
+        menu(x, y, items);
     });
+
+    // ---------------------------------------------------------------- 여러 개 골라서 삭제
+    var selecting = false, picked = {};
+    function selCount() { var n = Object.keys(picked).length; $('#selN').textContent = n + '개 선택'; $('#selDel').disabled = !n; }
+    function startSelect(first) {
+        selecting = true; picked = {}; if (first) picked[first] = 1;
+        document.body.classList.add('selecting'); $('#selBar').hidden = false; $('#composer').hidden = true;
+        renderChat(true); selCount();
+    }
+    function endSelect() {
+        selecting = false; picked = {};
+        document.body.classList.remove('selecting'); $('#selBar').hidden = true; $('#composer').hidden = false;
+        renderChat(true);
+    }
+    $('#selCancel').onclick = endSelect;
+    $('#selDel').onclick = async function () {
+        var ids = Object.keys(picked); if (!ids.length) return;
+        if (!(await confirmBox('고른 말풍선 ' + ids.length + '개를 지울까요?', '삭제', true))) return;
+        endSelect(); removeIds(ids);
+    };
+    async function removeIds(ids) {
+        var del = {}; ids.forEach(function (i) { del[i] = 1; });
+        var apply = function (d) { d.chat = (d.chat || []).filter(function (r) { return !del[r.id]; }); };
+        apply(store); renderChat(true);
+        try { setStore(await Core.modifyJSON(CHAT, STORE0(), apply, '삭제')); renderChat(true); toast(ids.length + '개 지웠어요'); }
+        catch (e) { fail(e); reload(true); }
+    }
     async function editMsg(id) {
         var m = store.chat.find(function (r) { return r.id === id; }); if (!m) return;
         var t = await editBox('말풍선 수정', m.text || ''); if (t === null) return;
@@ -668,7 +709,7 @@
         $('#openRoom').onclick = function () { show('chat'); };
         badge();
     }
-    $('#roomBack').onclick = function () { show('rooms'); };
+    $('#roomBack').onclick = function () { if (selecting) endSelect(); show('rooms'); };
     $('#roomsReload').onclick = function () { reload(); toast('새로 고침'); };
 
     // 채팅방 서랍 (≡)
