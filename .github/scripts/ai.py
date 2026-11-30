@@ -346,7 +346,7 @@ def endpoint(kind, cred, model):
 EFFORT = {'off': 'low', 'low': 'low', 'medium': 'medium', 'high': 'high'}
 
 
-def claude(cred, model, system, prompt, images, max_tokens, think_level):
+def claude(cred, model, system, prompt, images, max_tokens, think_level, turns=None):
     """버텍스의 Claude (모델 이름이 claude- 로 시작할 때). 샘플링(temperature 등)은 최신 Claude가 안 받아서 보내지 않음"""
     from anthropic import AnthropicVertex, BetaFallbackState, BetaRefusalFallbackMiddleware
     # Opus 5.5 가 안전 이유로 거절하면 Opus 5 로 자동 재시도 (버텍스에서는 SDK 미들웨어로)
@@ -357,10 +357,15 @@ def claude(cred, model, system, prompt, images, max_tokens, think_level):
     if isinstance(system, SysPrompt):   # 매번 같은 앞부분 끝에 캐시 표시 (5분 유지, 읽을 때마다 연장)
         system = [{'type': 'text', 'text': system.stable, 'cache_control': {'type': 'ephemeral'}}] + \
                  ([{'type': 'text', 'text': system.rest}] if system.rest else [])
+    if turns:
+        msgs = [{'role': 'assistant' if r == 'model' else 'user', 'content': t} for r, t in turns]
+        msgs[-1]['content'] = content + [{'type': 'text', 'text': msgs[-1]['content']}]
+    else:
+        msgs = [{'role': 'user', 'content': content + [{'type': 'text', 'text': prompt}]}]
     with BetaFallbackState():       # 요청 한 번 = 대화 한 번
         r = client.beta.messages.create(
             model=model, max_tokens=max(int(max_tokens), 16000),      # 생각도 이 안에서 쓰므로 넉넉히
-            system=system, messages=[{'role': 'user', 'content': content + [{'type': 'text', 'text': prompt}]}],
+            system=system, messages=msgs,
             output_config={'effort': EFFORT.get(think_level, 'medium')})
     u = r.usage
     log(f'[캐시] 읽음 {getattr(u, "cache_read_input_tokens", 0)} · 저장 {getattr(u, "cache_creation_input_tokens", 0)} · 입력 {u.input_tokens}')
@@ -369,17 +374,18 @@ def claude(cred, model, system, prompt, images, max_tokens, think_level):
     return ''.join(b.text for b in r.content if b.type == 'text').strip(), r.stop_reason
 
 
-def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_level='high', images=None, top_p=None, top_k=0, extra=None):
+def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_level='high', images=None, top_p=None, top_k=0, extra=None, turns=None):
     """위 모델부터 써 봄. 한도(429)면 다음 키, 모델 이름이 틀렸거나(404) 막히면 다음 모델"""
     if os.environ.get('AI_MOCK'):       # 테스트용: 실제 호출 없이
         return os.environ['AI_MOCK'], 'mock'
     keys = api_keys()
     body = {
         'systemInstruction': {'parts': [{'text': system}]},
-        'contents': [{'role': 'user', 'parts': [{'text': prompt}] + [{'inlineData': {'mimeType': m, 'data': d}} for m, d in images or []] + list(extra or [])}],
+        'contents': ([{'role': r, 'parts': [{'text': t}]} for r, t in turns] if turns else [{'role': 'user', 'parts': [{'text': prompt}]}]),
         'generationConfig': {'temperature': temperature, 'maxOutputTokens': max_tokens},
         'safetySettings': SAFETY,
     }
+    body['contents'][-1]['parts'] += [{'inlineData': {'mimeType': m, 'data': d}} for m, d in images or []] + list(extra or [])
     if top_p is not None:
         body['generationConfig']['topP'] = top_p
     if top_k:
@@ -403,7 +409,7 @@ def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_
                     continue
                 import anthropic
                 try:
-                    text, why = claude(key, model, system, prompt, images, max_tokens, think_level)
+                    text, why = claude(key, model, system, prompt, images, max_tokens, think_level, turns)
                     if text:
                         log(f'[모델] {model} · {name}')
                         return text, model
@@ -635,6 +641,42 @@ def reply_style(cfg, pending, target):
     return f"- 이번 답장은 말풍선 {target}개 정도. 할 말이 적으면 더 적게 보내도 되고, 개수를 억지로 채우지 마.\n"
 
 
+TALK_SENSE = ('# 대화 감각 (사람끼리 카톡하듯이)\n'
+              '- 상대 말에 먼저 바로 반응해. 상대가 짧게 보내면 너도 짧게, 길게 털어놓으면 그때만 길게. 에너지와 길이를 상대에게 맞춰.\n'
+              '- 상담원·비서처럼 정리하거나 "그랬구나, 많이 힘들었겠다" 같은 공감 멘트를 기계적으로 하지 마. 진짜 그 사람이 할 반응을 해.\n'
+              '- 상대 말을 되풀이하거나 요약하지 마. 이미 아는 건 아는 대로 받아쳐.\n'
+              '- 매번 질문으로 끝내지 마. 맞받아치기, 놀리기, 딴소리, 자기 얘기, 감탄만 하고 끝내기도 자연스럽게 섞어.\n'
+              '- 완벽하게 다듬은 문장 말고 진짜 말하듯이. 줄임말, ㅋㅋ, 말끝 흐리기, 혼잣말 같은 것도 캐릭터에 맞으면 써.\n')
+
+
+def chat_turns(store, cfg, n):
+    """최근 대화 → [(역할, 글)] 주고받기 형식. 내 말은 user, 캐릭터 말은 model. 연속된 같은 사람 말은 한 차례로(줄바꿈 = 말풍선)"""
+    days = float(C(cfg, 'history_days'))
+    cut = (now() - timedelta(days=days)).isoformat()
+    rows = [r for r in store['view'] if r['at'] >= cut][-n:] or store['view'][-6:]
+    out, prev = [], ''
+    for r in rows:
+        role = 'model' if r['from'] == 'ai' else 'user'
+        if r.get('img'):
+            t = ('(사진)' + (' ' + r['text'] if r.get('text') else ''))
+        elif r.get('audio'):
+            t = f"(음성 메시지 {int(r.get('dur') or 0)}초)"
+        else:
+            t = r.get('text') or ''
+        if prev and role == 'user' and (datetime.fromisoformat(r['at']) - datetime.fromisoformat(prev)).total_seconds() > 3 * 3600:
+            t = f"[{r['at'][5:16].replace('T', ' ')}] " + t          # 오래 끊겼다가 다시 온 말엔 시각 표시
+        prev = r['at']
+        if out and out[-1][0] == role:
+            out[-1][1].append(t)
+        else:
+            out.append([role, [t]])
+    if out and out[0][0] == 'model':
+        out.insert(0, ['user', ['(대화 시작)']])
+    if not out or out[-1][0] != 'user':
+        out.append(['user', ['(…)']])
+    return [(role, '\n'.join(ts)) for role, ts in out]
+
+
 def unread_block(cfg, pending):
     """여러 개 보냈으면: 아직 답 안 한 메시지를 따로 모아 보여 주고 전부 읽고 답하게"""
     if len(pending) < 2:
@@ -669,13 +711,15 @@ def make_chat(store, cfg):
     video = new_videos(cfg, pending)
     u = C(cfg, 'user_name')
     target = bubble_target(cfg, pending)
-    prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}. {u}이(가) 메시지를 보냈어. 이어서 답장해.\n\n") +
+    turns = chat_turns(store, cfg, max(int(C(cfg, 'history')), len(pending) + 10))
+    # 대화 자체는 주고받기로 넘기고, 상황·기억·쓰는 법은 시스템 쪽 뒷부분(매번 바뀌는 곳)에
+    prompt = (fix_josa(f"# 지금\n{date_label(day)} {t.strftime('%H:%M')}. 너는 {C(cfg, 'ai_name')}이고, 지금 {u}와(과) 카톡 중이야. 마지막에 온 {u}의 메시지에 이어서 답장해.\n\n") +
               f"# 기억 (지금까지 알게 된 것)\n{memory(store)}\n\n"
               f"# 최근 편지\n{clip((store['letters'].get(max(store['letters'] or [''])) or {}).get('body'), 400) or '(없음)'}\n\n"
-              f"# 대화 (마지막이 방금 온 메시지)\n{history(store, cfg, n=max(int(C(cfg, 'history')), len(pending) + 10))}\n\n"
               f"{unread_block(cfg, pending)}"
+              f"{names(cfg, TALK_SENSE)}\n"
               f"# 쓰는 법\n{names(cfg, P(cfg, 'chat', '짧은 말풍선 1~3개. 메신저처럼 자연스럽게.'))}\n"
-              f"- 말풍선마다 줄을 바꿔. 메시지 본문만.\n"
+              f"- 말풍선마다 줄을 바꿔. 메시지 본문만 (이름표·시각 표시 없이).\n"
               f"{reply_style(cfg, pending, target)}"
               f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}")
     if imgs:
@@ -685,9 +729,11 @@ def make_chat(store, cfg):
         tail += fix_josa(f'\n- {u}이(가) 음성 메시지를 보냈어 (첨부). 직접 듣고 말한 내용·목소리 분위기에 맞게 반응해. 첨부가 안 보이면 들은 척하지 말고 잘 안 들린다고 해.')
     if video:
         tail += fix_josa(f'\n- {u}이(가) 보낸 유튜브 영상을 첨부했어. 직접 보고 내용에 맞게 반응해. 첨부가 안 보이면 본 척하지 말고 아직 못 봤다고 해.')
-    sys_p = system_prompt(cfg, scan_text(store, cfg))
+    base = system_prompt(cfg, scan_text(store, cfg))
+    mk = lambda extra_text: SysPrompt(base.stable, '\n\n'.join(x for x in (base.rest, extra_text) if x))
+    sys_p = mk(prompt + tail + note(cfg))
     try:
-        text, model = gemini(models(cfg, 'light'), sys_p, prompt + tail + note(cfg),
+        text, model = gemini(models(cfg, 'light'), sys_p, None, turns=turns,
                              think_level=think(cfg, 'chat'), images=imgs, extra=voice + video, **gen(cfg, 'chat'))
     except SystemExit:
         if not (voice or video):
@@ -695,9 +741,9 @@ def make_chat(store, cfg):
         log('[첨부 없이 다시]')        # 비공개 영상·형식 문제 등 → 첨부 빼고 한 번 더
         SPENT.clear()
         miss = '음성 메시지' if voice else '영상'
-        text, model = gemini(models(cfg, 'light'), sys_p,
-                             prompt + fix_josa(f'\n- {u}이(가) {miss}을(를) 보냈는데 열리지 않았어. 본 척·들은 척하지 말고 자연스럽게 말해.') + note(cfg),
-                             think_level=think(cfg, 'chat'), images=imgs, **gen(cfg, 'chat'))
+        text, model = gemini(models(cfg, 'light'),
+                             mk(prompt + fix_josa(f'\n- {u}이(가) {miss}을(를) 보냈는데 열리지 않았어. 본 척·들은 척하지 말고 자연스럽게 말해.') + note(cfg)),
+                             None, turns=turns, think_level=think(cfg, 'chat'), images=imgs, **gen(cfg, 'chat'))
     text = regex(cfg, text)
     at = stamp()
     patch = {'chat': [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model} for b in bubbles(cfg, text)],
