@@ -558,7 +558,7 @@
             return runChat();
         }
         await reveal(fresh);
-        if (again) { again = false; return runChat(); }
+        if (again) { again = false; needReply = true; lastSend = Math.max(lastSend, Date.now() - WAIT + 2500); arm(); }
         if (tab === 'chat') { var nb = nearBottom(); renderChat(); if (nb || res === 'success') scrollBottom(); }
         else if (tab === 'rooms') renderRooms();
     }

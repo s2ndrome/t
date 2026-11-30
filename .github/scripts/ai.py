@@ -649,11 +649,14 @@ TALK_SENSE = ('# 대화 감각 (사람끼리 카톡하듯이)\n'
               '- 완벽하게 다듬은 문장 말고 진짜 말하듯이. 줄임말, ㅋㅋ, 말끝 흐리기, 혼잣말 같은 것도 캐릭터에 맞으면 써.\n')
 
 
-def chat_turns(store, cfg, n):
-    """최근 대화 → [(역할, 글)] 주고받기 형식. 내 말은 user, 캐릭터 말은 model. 연속된 같은 사람 말은 한 차례로(줄바꿈 = 말풍선)"""
+def chat_turns(store, cfg, n, pending=()):
+    """최근 대화 → [(역할, 글)] 주고받기 형식. 내 말은 user, 캐릭터 말은 model. 연속된 같은 사람 말은 한 차례로(줄바꿈 = 말풍선).
+    아직 답 안 한 내 메시지(pending)는 시각과 상관없이 항상 맨 끝 내 차례로 — AI가 답을 쓰는 사이에 보낸 것도 '네 답 뒤에 온 말'로"""
     days = float(C(cfg, 'history_days'))
     cut = (now() - timedelta(days=days)).isoformat()
-    rows = [r for r in store['view'] if r['at'] >= cut][-n:] or store['view'][-6:]
+    ids = {r['id'] for r in pending}
+    rest = [r for r in store['view'] if r['id'] not in ids]
+    rows = ([r for r in rest if r['at'] >= cut][-n:] or rest[-6:]) + sorted(pending, key=lambda r: r['at'])
     out, prev = [], ''
     for r in rows:
         role = 'model' if r['from'] == 'ai' else 'user'
@@ -663,7 +666,7 @@ def chat_turns(store, cfg, n):
             t = f"(음성 메시지 {int(r.get('dur') or 0)}초)"
         else:
             t = r.get('text') or ''
-        if prev and role == 'user' and (datetime.fromisoformat(r['at']) - datetime.fromisoformat(prev)).total_seconds() > 3 * 3600:
+        if prev and role == 'user' and r['at'] > prev and (datetime.fromisoformat(r['at']) - datetime.fromisoformat(prev)).total_seconds() > 3 * 3600:
             t = f"[{r['at'][5:16].replace('T', ' ')}] " + t          # 오래 끊겼다가 다시 온 말엔 시각 표시
         prev = r['at']
         if out and out[-1][0] == role:
@@ -672,8 +675,6 @@ def chat_turns(store, cfg, n):
             out.append([role, [t]])
     if out and out[0][0] == 'model':
         out.insert(0, ['user', ['(대화 시작)']])
-    if not out or out[-1][0] != 'user':
-        out.append(['user', ['(…)']])
     return [(role, '\n'.join(ts)) for role, ts in out]
 
 
@@ -711,7 +712,7 @@ def make_chat(store, cfg):
     video = new_videos(cfg, pending)
     u = C(cfg, 'user_name')
     target = bubble_target(cfg, pending)
-    turns = chat_turns(store, cfg, max(int(C(cfg, 'history')), len(pending) + 10))
+    turns = chat_turns(store, cfg, int(C(cfg, 'history')), pending)
     # 대화 자체는 주고받기로 넘기고, 상황·기억·쓰는 법은 시스템 쪽 뒷부분(매번 바뀌는 곳)에
     prompt = (fix_josa(f"# 지금\n{date_label(day)} {t.strftime('%H:%M')}. 너는 {C(cfg, 'ai_name')}이고, 지금 {u}와(과) 카톡 중이야. 마지막에 온 {u}의 메시지에 이어서 답장해.\n\n") +
               f"# 기억 (지금까지 알게 된 것)\n{memory(store)}\n\n"
