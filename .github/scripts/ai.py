@@ -156,6 +156,8 @@ DEFAULTS = {
     'call_ai': 'some',
     'call_provider': 'auto',
     'call_location': 'us-central1',
+    'eleven_agent': '',
+    'call_face': 'same',
     'nudge_per_day': 3,
     'youtube': True,
     'youtube_minutes': 10,
@@ -1199,7 +1201,7 @@ RETIRED_LIVE = {'gemini-2.5-flash-native-audio-preview-09-2025', 'gemini-2.5-fla
                 'gemini-3.1-flash-live-preview', 'gemini-live-2.5-flash-preview', 'gemini-2.0-flash-live-001'}
 
 
-def make_call(cfg):
+def make_call(cfg, kind='voice'):
     """브라우저가 Gemini Live(실시간 음성)에 직접 붙을 수 있게, AI Studio 키로 1회용 임시 키를 만들어 암호화해 둠. 진짜 키는 브라우저에 안 감"""
     t = datetime.now(timezone.utc)
     model = str(C(cfg, 'call_model')).strip()
@@ -1207,6 +1209,26 @@ def make_call(cfg):
         model = DEFAULTS['call_model']                     # 종료된 미리보기 모델 → 현재 모델로
     info = {'model': model, 'voice': str(C(cfg, 'call_voice')), 'at': stamp(), 'exp': (t + timedelta(minutes=10)).isoformat()}
     prov = str(C(cfg, 'call_provider'))
+    if kind == 'face' and str(C(cfg, 'call_face')) == 'google':
+        prov = 'vertex' if (os.environ.get('VERTEX_JSON') or '').strip() else 'studio'   # 페이스톡은 화면을 볼 수 있는 구글로
+    eleven_key = (os.environ.get('ELEVENLABS_API_KEY') or '').strip()
+    if prov == 'eleven' or (prov == 'auto' and eleven_key and str(C(cfg, 'eleven_agent')).strip()):
+        # ElevenLabs: 에이전트의 15분짜리 1회용 연결 주소 (API 키는 브라우저로 안 감)
+        agent = str(C(cfg, 'eleven_agent')).strip()
+        if not agent:
+            sys.exit('설정 → 보이스톡에 ElevenLabs 에이전트 ID를 넣어 주세요.')
+        if os.environ.get('AI_MOCK'):
+            return {'call_token': dict(info, provider='eleven', signed_url='wss://mock.elevenlabs/convai?agent_id=' + agent)}
+        if not eleven_key:
+            sys.exit('ElevenLabs로 통화하려면 Secret ELEVENLABS_API_KEY 가 필요해요.')
+        req = urllib.request.Request('https://api.elevenlabs.io/v1/convai/conversation/get-signed-url?agent_id=' + urllib.parse.quote(agent),
+                                     headers={'xi-api-key': eleven_key})
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                url = json.load(r)['signed_url']
+        except urllib.error.HTTPError as e:
+            sys.exit(f'ElevenLabs 연결 주소를 못 받았어요: HTTP {e.code} (키 권한 · 에이전트 ID 확인)')
+        return {'call_token': dict(info, provider='eleven', signed_url=url)}
     if prov == 'vertex' or (prov == 'auto' and (os.environ.get('VERTEX_JSON') or '').strip()):
         # 버텍스(구글 클라우드 크레딧): 서비스 계정으로 1시간짜리 접속 토큰을 만들어 넘김
         v = ('mock-project', 'mock-vertex-token') if os.environ.get('AI_MOCK') else vertex_token()
@@ -1361,7 +1383,7 @@ def main():
     elif a.mode == 'rp':
         patch = make_rp(store, cfg, a.action)
     elif a.mode == 'call':
-        patch = make_call(cfg)
+        patch = make_call(cfg, a.action)
     else:
         patch = make_memory(store, cfg, force=True)
     if patch and a.out:

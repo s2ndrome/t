@@ -25,7 +25,8 @@
         provider: 'vertex', vertex_location: 'global', youtube: true, youtube_minutes: 10,
         nudge: false, nudge_hours: 6, nudge_quiet: '0-8', nudge_max: 2, nudge_mode: 'gap', nudge_per_day: 3, short_style: 'some',
         short_every: 10, short_count: 12, short_chars: 150, web_search: false, safety: 'off',
-        call_model: 'gemini-3.8-live', call_voice: 'Charon', call_ai: 'some', call_note: '', call_captions: true, call_provider: 'auto', call_location: 'us-central1',
+        call_model: 'gemini-3.8-live', call_voice: 'Charon', call_ai: 'some', call_note: '', call_captions: true, call_provider: 'auto', call_location: 'us-central1', eleven_agent: '', eleven_voice: '', call_face: 'same',
+        call_first_out: '응, 여보세요?', call_first_in: '어, 받았네.',
         rp: { style: '', user_note: '', note: '', first: '', format: '', models: [], think: '', history: 20, kakao: 15, cmds: '',
               len_on: true, len_min: 700, len_max: 1200, max_tokens: 8192, web: false }
     };
@@ -1044,14 +1045,14 @@
         handledCalls[m.id] = 1;
         newCall(CALL_RE.exec(visible(m.text))[1] === '페이스톡' ? 'face' : 'voice', 'in', m);
         callUI('incoming'); ring(true);
-        call.tokenP = getToken();                          // 울리는 동안 미리 연결 준비
+        call.tokenP = getToken(call.kind);                 // 울리는 동안 미리 연결 준비
         call.missT = setTimeout(function () { if (call && call.phase === 'incoming') declineCall('missed'); }, 45000);
     }
     async function startCall(kind) {
         if (call) return;
         newCall(kind, 'out');
         callUI('dialing'); ring(true);
-        call.tokenP = getToken();
+        call.tokenP = getToken(kind);
         await connectCall();
     }
     async function acceptCall() {
@@ -1069,8 +1070,8 @@
         fn(store); renderChat(true);
         try { setStore(await Core.modifyJSON(CHAT, STORE0(), fn, '통화')); } catch (e) {}
     }
-    async function getToken() {   // Actions가 1회용 임시 키를 만들어 data/call.json 에 암호화해 둠
-        var since = stamp(), old = store.updated_at, res = await Core.runAI('call');
+    async function getToken(kind) {   // Actions가 1회용 임시 키(또는 ElevenLabs 연결 주소)를 만들어 data/call.json 에 암호화해 둠
+        var since = stamp(), old = store.updated_at, res = await Core.runAI('call', { action: kind || 'voice' });
         if (res !== 'success') throw new Error('통화 연결 준비 실패 (AI Studio 키 GEMINI_API_KEY가 있는지 확인)');
         for (var i = 0; i < 8; i++) {
             var t = (await Core.readJSON('data/call.json', null)).data;
@@ -1090,6 +1091,7 @@
             return;
         }
         if (call !== c) return;
+        if (tok.provider === 'eleven') return connectEleven(c, tok);
         var vx = tok.provider === 'vertex', loc = tok.location || 'us-central1';
         var model = String(tok.model).replace(/^models\//, '');
         var ws = c.ws = new WebSocket(vx
@@ -1116,11 +1118,41 @@
         ws.onclose = function (ev) { if (call === c) { if (!c.t0) toast('연결이 끊겼어요 (' + (ev.reason || ev.code) + ')', 3500); endCall(); } };
         ws.onerror = function () {};
     }
+    // ElevenLabs 에이전트 (WebSocket): 캐릭터 설정을 통화 시작 때 덮어써서 넣음
+    function connectEleven(c, tok) {
+        c.eleven = true;
+        if (c.kind === 'face') toast('ElevenLabs 통화는 카메라 화면을 못 봐요 (목소리만)', 3000);
+        var ws = c.ws = new WebSocket(tok.signed_url);
+        ws.onopen = function () {
+            var first = names(C(c.dir === 'in' ? 'call_first_in' : 'call_first_out') || '');
+            var o = { agent: { prompt: { prompt: callPrompt(c.kind === 'face' ? 'voice' : c.kind) }, first_message: first, language: 'ko' } };
+            if (C('eleven_voice')) o.tts = { voice_id: C('eleven_voice') };
+            ws.send(JSON.stringify({ type: 'conversation_initiation_client_data', conversation_config_override: o }));
+        };
+        ws.onmessage = function (ev) {
+            var m; try { m = JSON.parse(ev.data); } catch (e) { return; }
+            if (call !== c) return;
+            if (m.type === 'conversation_initiation_metadata') {
+                var md = m.conversation_initiation_metadata_event || {};
+                c.outRate = +((/pcm_(\d+)/.exec(md.agent_output_audio_format || '') || [])[1] || 16000);
+                c.inRate = +((/pcm_(\d+)/.exec(md.user_input_audio_format || '') || [])[1] || 16000);
+                return onConnected(c);
+            }
+            if (m.type === 'ping') return ws.send(JSON.stringify({ type: 'pong', event_id: (m.ping_event || {}).event_id }));
+            if (m.type === 'audio' && m.audio_event) return playPcm(c, m.audio_event.audio_base_64, 'audio/pcm;rate=' + (c.outRate || 16000));
+            if (m.type === 'interruption') return stopPlay(c);
+            if (m.type === 'user_transcript') addLine(c, 'me', ' ' + ((m.user_transcription_event || {}).user_transcript || ''));
+            if (m.type === 'agent_response') addLine(c, 'ai', ' ' + ((m.agent_response_event || {}).agent_response || ''));
+        };
+        ws.onclose = function (ev) { if (call === c) { toast(c.t0 ? '통화가 끝났어요' : '연결이 끊겼어요 (' + (ev.reason || ev.code) + ')', 3500); endCall(); } };
+        ws.onerror = function () {};
+    }
     function onConnected(c) {
         ring(false); c.t0 = Date.now(); callUI('on');
         c.timer = setInterval(function () { $('#callState').textContent = dur((Date.now() - c.t0) / 1000); }, 500);
         $('#callState').textContent = '0:00';
         startMic(c);
+        if (c.eleven) return;                             // ElevenLabs: 첫 인사는 에이전트가 (first_message)
         if (c.kind === 'face') c.camT = setInterval(function () { sendFrame(c); }, 1000);
         var u = C('user_name') || '나';
         c.ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: c.dir === 'in'
@@ -1162,11 +1194,11 @@
         var src = c.inCtx.createMediaStreamSource(c.mic), rate = c.inCtx.sampleRate, buf = [];
         var onFrame = function (f) {
             if (!call || call !== c || c.muted || !c.ws || c.ws.readyState !== 1) return;
-            var ratio = rate / 16000, n = Math.floor(f.length / ratio);
+            var target = c.inRate || 16000, ratio = rate / target, n = Math.floor(f.length / ratio);
             for (var i = 0; i < n; i++) { var v = Math.max(-1, Math.min(1, f[Math.floor(i * ratio)])); buf.push(v < 0 ? v * 0x8000 : v * 0x7fff); }
-            if (buf.length >= 1600) {
-                var pcm = new Int16Array(buf); buf = [];
-                c.ws.send(JSON.stringify({ realtimeInput: { audio: { data: Core.b64(new Uint8Array(pcm.buffer)), mimeType: 'audio/pcm;rate=16000' } } }));
+            if (buf.length >= target / 10) {
+                var pcm = new Int16Array(buf); buf = [], b = Core.b64(new Uint8Array(pcm.buffer));
+                c.ws.send(JSON.stringify(c.eleven ? { user_audio_chunk: b } : { realtimeInput: { audio: { data: b, mimeType: 'audio/pcm;rate=16000' } } }));
             }
         };
         try {
@@ -1428,7 +1460,11 @@
         h.push('<details class="card"><summary>보이스톡 · 페이스톡<span class="sum-sub">실시간 통화</span></summary>' +
             '<p class="desc">통화는 구글 Gemini Live(실시간 음성)에 브라우저가 직접 연결돼요. 걸 때마다 Actions가 1회용 임시 키를 만들어서 연결까지 20~40초 걸려요. ' +
             '버텍스(VERTEX_JSON · 구글 클라우드 크레딧) 또는 AI Studio 키(GEMINI_API_KEY) 중 하나로 연결해요.</p>' +
-            fld('call_provider', '통화에 쓸 곳', '', 'sel', { options: [['auto', '자동 (버텍스가 있으면 버텍스)'], ['vertex', '버텍스 (클라우드 크레딧)'], ['studio', 'AI Studio 키']] }) +
+            fld('call_provider', '통화에 쓸 곳', '자동: ElevenLabs(에이전트 ID가 있으면) → 버텍스 → AI Studio', 'sel', { options: [['auto', '자동'], ['eleven', 'ElevenLabs (가장 자연스러운 목소리)'], ['vertex', '버텍스 (클라우드 크레딧)'], ['studio', 'AI Studio 키']] }) +
+            fld('eleven_agent', 'ElevenLabs 에이전트 ID', 'ElevenLabs → Agents → 만든 에이전트의 ID (agent_…). Secret ELEVENLABS_API_KEY 도 필요해요', 'text', { ph: 'agent_…' }) +
+            fld('eleven_voice', 'ElevenLabs 목소리 ID (선택)', '비우면 에이전트에서 고른 목소리. 여기서 바꾸려면 에이전트 Security → Overrides 에서 Voice 를 켜야 해요', 'text') +
+            '<div class="grid2">' + fld('call_first_out', '내가 걸었을 때 첫마디', '', 'text') + fld('call_first_in', '캐릭터가 걸었을 때 첫마디', '', 'text') + '</div><br>' +
+            fld('call_face', '페이스톡', 'ElevenLabs는 카메라를 못 봐요. 화면을 보게 하려면 페이스톡만 구글로', 'sel', { options: [['same', '보이스톡과 같게'], ['google', '페이스톡은 구글 (화면 보기)']] }) +
             fld('call_location', '버텍스 통화 지역', '안 되면 global 이나 다른 지역으로', 'text', { ph: 'us-central1' }) +
             fld('call_model', '통화 모델', 'AI Studio의 Live(실시간) 모델 이름', 'text', { ph: DEF.call_model }) +
             fld('call_voice', '목소리', '위쪽이 낮은 목소리예요. 이름만 보고 고르기 어려우면 몇 개 바꿔 가며 걸어 보세요. 톤·속도는 통화 노트로 더 조절돼요.', 'sel', { options: VOICES.concat(VOICES.some(function (v) { return v[0] === draft.call_voice; }) || !draft.call_voice ? [] : [[draft.call_voice, draft.call_voice]]) }) +
