@@ -1414,13 +1414,18 @@
             fld('rp.models', '행동용 모델', '비우면 메시지용 모델. 긴 글이라 좋은 모델 추천 (한 줄에 하나)', 'lines', { ph: '예: gemini-4-carbon' }) + '</details>');
 
         // 보이스톡 · 페이스톡
-        var VOICES = [['Charon', 'Charon (차분 · 낮은 남성)'], ['Orus', 'Orus (단단한 남성)'], ['Fenrir', 'Fenrir (들뜬 남성)'], ['Puck', 'Puck (밝은 남성)'],
-                      ['Kore', 'Kore (단단한 여성)'], ['Aoede', 'Aoede (산뜻한 여성)'], ['Leda', 'Leda (어린 여성)'], ['Zephyr', 'Zephyr (밝은 여성)']];
+        var VOICES = [['Algieba', 'Algieba · 매끄럽고 부드러운 저음 (추천)'], ['Enceladus', 'Enceladus · 숨결 섞인 낮은 목소리 (추천)'], ['Charon', 'Charon · 차분한 중저음'],
+                      ['Umbriel', 'Umbriel · 느긋하고 편안한 저음'], ['Iapetus', 'Iapetus · 또렷한 중저음'], ['Algenib', 'Algenib · 살짝 거친 허스키'],
+                      ['Orus', 'Orus · 단단한 목소리'], ['Alnilam', 'Alnilam · 단단하고 힘 있는'], ['Schedar', 'Schedar · 고른 톤'], ['Sadaltager', 'Sadaltager · 지적인 톤'],
+                      ['Zubenelgenubi', 'Zubenelgenubi · 캐주얼'], ['Achird', 'Achird · 친근한'], ['Rasalgethi', 'Rasalgethi · 설명하는 톤'], ['Fenrir', 'Fenrir · 들뜬'], ['Puck', 'Puck · 밝은'],
+                      ['Sulafat', 'Sulafat · 따뜻한'], ['Gacrux', 'Gacrux · 성숙한'], ['Vindemiatrix', 'Vindemiatrix · 다정한'], ['Achernar', 'Achernar · 부드러운'], ['Despina', 'Despina · 매끄러운'],
+                      ['Kore', 'Kore · 단단한'], ['Aoede', 'Aoede · 산뜻한'], ['Leda', 'Leda · 어린'], ['Zephyr', 'Zephyr · 밝은'], ['Callirrhoe', 'Callirrhoe · 편안한'],
+                      ['Autonoe', 'Autonoe · 밝은'], ['Erinome', 'Erinome · 또렷한'], ['Laomedeia', 'Laomedeia · 경쾌한'], ['Pulcherrima', 'Pulcherrima · 적극적인'], ['Sadachbia', 'Sadachbia · 생기 있는']];
         h.push('<details class="card"><summary>보이스톡 · 페이스톡<span class="sum-sub">실시간 통화</span></summary>' +
             '<p class="desc">통화는 구글 Gemini Live(실시간 음성)에 브라우저가 직접 연결돼요. 걸 때마다 Actions가 1회용 임시 키를 만들어서 연결까지 20~40초 걸려요. ' +
             '<b>AI Studio 키(Secret GEMINI_API_KEY)</b>가 꼭 있어야 해요 (버텍스로는 안 돼요).</p>' +
             fld('call_model', '통화 모델', 'AI Studio의 Live(실시간) 모델 이름', 'text', { ph: DEF.call_model }) +
-            fld('call_voice', '목소리', '', 'sel', { options: VOICES.concat(VOICES.some(function (v) { return v[0] === draft.call_voice; }) || !draft.call_voice ? [] : [[draft.call_voice, draft.call_voice]]) }) +
+            fld('call_voice', '목소리', '위쪽이 낮은 목소리예요. 이름만 보고 고르기 어려우면 몇 개 바꿔 가며 걸어 보세요. 톤·속도는 통화 노트로 더 조절돼요.', 'sel', { options: VOICES.concat(VOICES.some(function (v) { return v[0] === draft.call_voice; }) || !draft.call_voice ? [] : [[draft.call_voice, draft.call_voice]]) }) +
             fld('call_ai', '캐릭터가 먼저 전화 걸기', '카톡·먼저 연락하기 중에 가끔 [보이스톡]/[페이스톡]을 걸어요', 'sel', { options: [['off', '끄기'], ['some', '가끔']] }) +
             fld('call_captions', '통화 중 자막 보이기', '', 'chk') +
             fld('call_note', '통화 노트', '통화할 때만 쓰는 지시 (예: 목소리 톤, 말 빠르기, 부르는 호칭)', 'area') + '</details>');
