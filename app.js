@@ -1495,7 +1495,7 @@
             '<div class="btns"><button class="btn small primary" id="pushOn">알림 켜기</button><button class="btn small" id="pushTest">테스트 알림</button>' +
             '<button class="btn small danger" id="pushOff">끄기</button></div></div>' +
             '<div class="fld"><label for="fsSel">대화 글자 크기</label><select id="fsSel">' + FS.map(function (f) { return '<option value="' + f[0] + '"' + (chatFS() === f[0] ? ' selected' : '') + '>' + f[1] + '</option>'; }).join('') + '</select></div>' +
-            '<div class="fld"><div class="lbl">GitHub 토큰</div><div class="btns"><button class="btn small" id="tokChange">바꾸기</button><button class="btn small danger" id="tokClear">지우기</button></div></div>' +
+            '<div class="fld"><div class="lbl">GitHub 토큰</div><p class="desc">먼저 연락하기용 Cloud Scheduler의 Authorization 값에는 <b>Bearer + 이 토큰</b>을 넣으면 돼요.</p><div class="btns"><button class="btn small" id="tokCopy">복사</button><button class="btn small" id="tokChange">바꾸기</button><button class="btn small danger" id="tokClear">지우기</button></div></div>' +
             '<div class="fld"><div class="lbl">열쇠</div><div class="keybox" id="keyShow" style="font-size:13px">••••••••  (누르면 보여요)</div>' +
             '<div class="btns" style="margin-top:8px"><button class="btn small" id="keyCopy">복사</button><button class="btn small danger" id="keyChange">바꾸기</button></div></div>' +
             '</details>');
@@ -1646,6 +1646,7 @@
             var old = Core.token(); Core.token(t);
             try { await Core.api(''); toast('토큰을 바꿨어요'); } catch (e) { Core.token(old); toast('이 토큰으로는 저장소에 접근할 수 없어요', 3000); }
         };
+        $('#tokCopy').onclick = function () { copy(Core.token()); };
         $('#tokClear').onclick = async function () {
             if (await confirmBox('이 기기에서 토큰을 지울까요?', '지우기', true)) { Core.token(''); draft = null; startSetup(); }
         };
