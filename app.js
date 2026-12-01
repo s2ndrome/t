@@ -1197,8 +1197,8 @@
             var target = c.inRate || 16000, ratio = rate / target, n = Math.floor(f.length / ratio);
             for (var i = 0; i < n; i++) { var v = Math.max(-1, Math.min(1, f[Math.floor(i * ratio)])); buf.push(v < 0 ? v * 0x8000 : v * 0x7fff); }
             if (buf.length >= target / 10) {
-                var pcm = new Int16Array(buf); buf = [], b = Core.b64(new Uint8Array(pcm.buffer));
-                c.ws.send(JSON.stringify(c.eleven ? { user_audio_chunk: b } : { realtimeInput: { audio: { data: b, mimeType: 'audio/pcm;rate=16000' } } }));
+                var pcm = new Int16Array(buf), b = Core.b64(new Uint8Array(pcm.buffer)); buf = [];
+                c.ws.send(JSON.stringify(c.eleven ? { user_audio_chunk: b } : { realtimeInput: { audio: { data: b, mimeType: 'audio/pcm;rate=' + target } } }));
             }
         };
         try {
