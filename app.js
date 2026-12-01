@@ -23,7 +23,7 @@
         memory_every: 40, memory_chars: 600, history: 30, history_days: 3, lore_scan: 8, lore_budget: 4000,
         provider: 'vertex', vertex_location: 'global', youtube: true, youtube_minutes: 10,
         nudge: false, nudge_hours: 6, nudge_quiet: '0-8', nudge_max: 2, short_style: 'some',
-        short_every: 10, short_count: 12, short_chars: 150, web_search: false,
+        short_every: 10, short_count: 12, short_chars: 150, web_search: false, safety: 'off',
         rp: { style: '', user_note: '', note: '', first: '', format: '', models: [], think: '', history: 20, kakao: 15, cmds: '',
               len_on: true, len_min: 700, len_max: 1200, max_tokens: 8192, web: false }
     };
@@ -1173,6 +1173,8 @@
             '</div>' + fld('short_style', '단답 · 잘게 끊어 보내기 섞기', '응 / ㅇㅇ 같은 단답이나 어 / 아니 / 그게 아니라 처럼 끊어 보내는 답장을 가끔 섞어요', 'sel', { options: [['off', '끄기'], ['some', '가끔'], ['often', '자주']] }) +
             fld('one_sentence', '말풍선 하나에 한 문장씩 끊기', '', 'chk') +
             fld('web_search', '웹 검색 (Gemini만 · 최신 정보를 찾아서 답에 반영)', '', 'chk') +
+            fld('safety', '안전 필터 (Gemini)', '구글이 공식으로 조절하게 해 주는 필터예요. 꺼도 모델 자체의 이용 정책은 그대로 적용돼요. Claude에는 해당 없음.', 'sel',
+                { options: [['off', '끄기 (기본)'], ['high', '높은 위험만 막기'], ['medium', '보통 이상 막기']] }) +
             fld('youtube', '유튜브 링크를 보내면 영상을 직접 보기 (Gemini만 · 한도/크레딧을 많이 씀)', '', 'chk') +
             fld('youtube_minutes', '영상은 앞에서부터 몇 분까지 볼지', '길수록 비싸요', 'num', { min: 1, max: 60 }) + '</details>');
 

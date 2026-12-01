@@ -285,7 +285,9 @@ def gen(cfg, kind):
 
 # ---------------------------------------------------------------- Gemini 호출 (모델 차례로 · 키 차례로)
 KEY_NAMES = ['GEMINI_API_KEY', 'GEMINI_API_KEY_2', 'GEMINI_API_KEY_3', 'GEMINI_API_KEY_4']
-SAFETY = [{'category': c, 'threshold': 'BLOCK_ONLY_HIGH'} for c in (
+# Gemini 안전 필터 (구글이 공식으로 조절하게 해 주는 설정). 설정 → AI 옵션 '안전 필터' (기본: 끄기)
+SAFETY_LEVEL = {'off': 'OFF', 'high': 'BLOCK_ONLY_HIGH', 'medium': 'BLOCK_MEDIUM_AND_ABOVE'}
+SAFETY = [{'category': c, 'threshold': 'OFF'} for c in (
     'HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH', 'HARM_CATEGORY_DANGEROUS_CONTENT', 'HARM_CATEGORY_SEXUALLY_EXPLICIT')]
 SPENT = set()
 NO_THINK = set()
@@ -441,7 +443,10 @@ def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_
                     if text:
                         log(f'[모델] {model} · {name}')
                         return text, model
-                    errors.append(f'{label(model, name)}: 빈 응답 ({cand.get("finishReason") or (data.get("promptFeedback") or {}).get("blockReason") or "?"})')
+                    why = cand.get("finishReason") or (data.get("promptFeedback") or {}).get("blockReason") or "?"
+                    if why in ('SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII', 'OTHER'):
+                        why += ' — 모델 안전 정책에 막힘'
+                    errors.append(f'{label(model, name)}: 빈 응답 ({why})')
                     skip = True
                     break
                 except urllib.error.HTTPError as e:
@@ -454,6 +459,10 @@ def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_
                     if e.code == 400 and 'thinkingConfig' in body['generationConfig'] and 'think' in msg.lower():
                         del body['generationConfig']['thinkingConfig']      # 이 모델은 thinkingLevel 을 모름 → 빼고 다시
                         NO_THINK.add(model)
+                        continue
+                    if e.code == 400 and 'threshold' in msg.lower() and body['safetySettings'][0]['threshold'] == 'OFF':
+                        for x in body['safetySettings']:        # 'OFF' 를 모르는 곳 → 같은 뜻의 BLOCK_NONE 으로 다시
+                            x['threshold'] = 'BLOCK_NONE'
                         continue
                     if e.code == 400 and 'api key' in msg.lower():
                         SPENT.add((name, model))
@@ -1187,6 +1196,9 @@ def main():
     cfg = load(CONFIG, None) or {}
     try:
         TZ = ZoneInfo(C(cfg, 'timezone'))
+        lvl = SAFETY_LEVEL.get(str(cfg.get('safety') or 'off'), 'OFF')
+        for x in SAFETY:
+            x['threshold'] = lvl
     except Exception:
         pass
     VERTEX['first'] = C(cfg, 'provider') != 'studio'
