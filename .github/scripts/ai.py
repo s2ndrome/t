@@ -142,6 +142,10 @@ DEFAULTS = {
     'lore_scan': 8,
     'lore_budget': 4000,
     'short_style': 'some',
+    'short_every': 10,
+    'short_count': 12,
+    'short_chars': 150,
+    'web_search': False,
     'nudge': False,
     'nudge_hours': 6,
     'nudge_quiet': '0-8',
@@ -374,7 +378,7 @@ def claude(cred, model, system, prompt, images, max_tokens, think_level, turns=N
     return ''.join(b.text for b in r.content if b.type == 'text').strip(), r.stop_reason
 
 
-def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_level='high', images=None, top_p=None, top_k=0, extra=None, turns=None):
+def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_level='high', images=None, top_p=None, top_k=0, extra=None, turns=None, web=False):
     """위 모델부터 써 봄. 한도(429)면 다음 키, 모델 이름이 틀렸거나(404) 막히면 다음 모델"""
     if os.environ.get('AI_MOCK'):       # 테스트용: 실제 호출 없이
         return os.environ['AI_MOCK'], 'mock'
@@ -390,6 +394,8 @@ def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_
         body['generationConfig']['topP'] = top_p
     if top_k:
         body['generationConfig']['topK'] = top_k
+    if web:
+        body['tools'] = [{'googleSearch': {}}]        # 웹 검색 (Gemini만. Claude는 무시)
     if any('fileData' in x for x in extra or []):
         body['generationConfig']['mediaResolution'] = 'MEDIA_RESOLUTION_LOW'    # 영상은 낮은 화질로 (한도·비용 아낌)
     errors = []
@@ -487,6 +493,7 @@ def load_store():
     s.setdefault('chat', [])
     s.setdefault('letters', {})
     s.setdefault('memory', {'summary': '', 'upto': ''})
+    s.setdefault('rp', [])
     OOC[:] = [m.strip() for r in s['chat'] if r.get('from') == 'me'
               for m in OOC_RE.findall(str(r.get('text') or '')) if m.strip()]
     view = []                       # AI 에게 보여 줄 땐 OOC 를 뺀 대화 (지시만 있던 메시지는 없는 걸로)
@@ -522,7 +529,16 @@ def history(store, cfg, n=None, days=None):
 
 
 def memory(store):
-    return store['memory'].get('summary') or '(아직 없음)'
+    """장기 기억 + 단기 기억(최근 구간 요약들)"""
+    long = (store['memory'].get('summary') or '').strip()
+    short = store.get('short') or []
+    if not long and not short:
+        return '(아직 없음)'
+    out = f"## 장기 기억\n{long or '(아직 없음)'}"
+    if short:
+        out += '\n\n## 최근에 있었던 일 (단기 기억, 오래된 순)\n' + '\n'.join(
+            f"- [{b.get('from', '')[5:10]}~{b.get('upto', '')[5:10]}] {b.get('summary', '')}" for b in short)
+    return out
 
 
 # ---------------------------------------------------------------- 답을 말풍선으로
@@ -656,11 +672,11 @@ LEAK_RE = re.compile(r'(응답\s*구성|초안\s*[:：]|[컨콘]텐츠\s*규칙|
                      r'^\s*(?:Draft|Response|Plan|Reasoning)\s*:|^\s*OK\.\s*$|말풍선\s*\d+\s*개)', re.M | re.I)
 
 
-def take_reply(text):
+def take_reply(text, long_ok=False):
     """<reply>…</reply> 안만 꺼냄 → (답, 생각이 섞였는지)"""
     found = re.findall(r'<reply>\s*([\s\S]*?)\s*(?:</reply>|$)', text or '', re.I)
     r = (found[-1] if found else text or '').replace('</reply>', '').strip()
-    return r, bool(LEAK_RE.search(r)) or (not found and len(r) > 600)
+    return r, bool(LEAK_RE.search(r)) or (not found and not long_ok and len(r) > 600)
 
 
 def salvage(text):
@@ -672,15 +688,15 @@ def salvage(text):
     return '\n'.join(lines).strip() or '…'
 
 
-def talk(call):
+def talk(call, long_ok=False):
     """call(덧붙일 지시) → (글, 모델). 생각이 섞여 나오면 한 번 더 쓰게 함"""
     text, model = call('')
-    r, bad = take_reply(text)
+    r, bad = take_reply(text, long_ok)
     if r and not bad:
         return r, model
     log('[생각이 섞여 나옴 → 다시]')
     text, model = call('\n- 방금 답에는 생각·계획·초안이 섞여 나왔어. 이번엔 그런 것 없이 실제로 보낼 메시지만 <reply>와 </reply> 사이에 써.')
-    r2, bad2 = take_reply(text)
+    r2, bad2 = take_reply(text, long_ok)
     return (r2 if r2 and not bad2 else salvage(r2 or r)), model
 
 
@@ -752,6 +768,7 @@ def make_chat(store, cfg):
     prompt = (fix_josa(f"# 지금\n{date_label(day)} {t.strftime('%H:%M')}. 너는 {C(cfg, 'ai_name')}이고, 지금 {u}와(과) 카톡 중이야. 마지막에 온 {u}의 메시지에 이어서 답장해.\n\n") +
               f"# 기억 (지금까지 알게 된 것)\n{memory(store)}\n\n"
               f"# 최근 편지\n{clip((store['letters'].get(max(store['letters'] or [''])) or {}).get('body'), 400) or '(없음)'}\n\n"
+              f"{recent_rp(store, cfg)}"
               f"{unread_block(cfg, pending)}"
               f"{names(cfg, TALK_SENSE)}\n"
               f"# 쓰는 법\n{names(cfg, P(cfg, 'chat', '짧은 말풍선 1~3개. 메신저처럼 자연스럽게.'))}\n"
@@ -774,7 +791,7 @@ def make_chat(store, cfg):
     def once(more):
         if media[0]:
             try:
-                return gemini(models(cfg, 'light'), mk(prompt + tail + more + note(cfg)), None, turns=turns,
+                return gemini(models(cfg, 'light'), mk(prompt + tail + more + note(cfg)), None, turns=turns, web=bool(C(cfg, 'web_search')),
                               think_level=think(cfg, 'chat'), images=imgs, extra=media[0], **gen(cfg, 'chat'))
             except SystemExit:
                 log('[첨부 없이 다시]')        # 비공개 영상·형식 문제 등 → 첨부 빼고 한 번 더
@@ -782,7 +799,7 @@ def make_chat(store, cfg):
                 media[0] = []
         miss = ('음성 메시지' if voice else '영상') if (voice or video) else ''
         lost = fix_josa(f'\n- {u}이(가) {miss}을(를) 보냈는데 열리지 않았어. 본 척·들은 척하지 말고 자연스럽게 말해.') if miss else ''
-        return gemini(models(cfg, 'light'), mk(prompt + lost + more + note(cfg)), None, turns=turns,
+        return gemini(models(cfg, 'light'), mk(prompt + lost + more + note(cfg)), None, turns=turns, web=bool(C(cfg, 'web_search')),
                       think_level=think(cfg, 'chat'), images=imgs, **gen(cfg, 'chat'))
     text, model = talk(once)
     text = regex(cfg, text)
@@ -791,7 +808,92 @@ def make_chat(store, cfg):
              'answered_upto': max(r['at'] for r in pending)}
     mem = make_memory(store, cfg, extra_chat=patch['chat'])
     if mem:
-        patch['memory'] = mem
+        patch.update(mem)
+    return patch
+
+
+# ---------------------------------------------------------------- 행동: 직접 만나서 (롤플레이 채팅). 카톡과 캐릭터·기억·상황을 함께 씀
+RP_LEN = {'short': '300~600자', 'mid': '700~1200자', 'long': '1500~2500자'}
+RP_FORMAT = ('- 지금은 카톡이 아니라 {ai}와(과) {user}이(가) 직접 만나 같은 공간에 있는 장면이야.\n'
+             '- 행동·표정·분위기·주변 묘사는 *별표* 안에 3인칭 지문으로, {ai}의 말은 별표 밖에 그대로 써.\n'
+             '- {user}의 말·행동·생각은 대신 쓰지 마. {user}이(가) 방금 한 행동에 {ai}이(가) 반응하고, {user}이(가) 다음에 뭔가 할 수 있는 지점에서 멈춰.\n'
+             '- 지난 장면과 같은 표현·같은 묘사를 되풀이하지 마.')
+
+
+def RPC(cfg, k, d=''):
+    return str(((cfg.get('rp') or {}).get(k)) or d).strip()
+
+
+def recent_rp(store, cfg, n=3):
+    """카톡에서: 최근에 직접 만났던 장면 (며칠 안이면)"""
+    cut = (now() - timedelta(days=float(C(cfg, 'history_days')))).isoformat()
+    rows = [r for r in store.get('rp') or [] if r['at'] >= cut][-n:]
+    if not rows:
+        return ''
+    body = '\n'.join(f"{who(cfg, r)}: {clip(r.get('text'), 300)}" for r in rows)
+    return f"# 최근에 직접 만났을 때 (카톡 말고 실제로 있었던 일)\n{body}\n\n"
+
+
+def rp_turns(store, cfg):
+    n = int(RPC(cfg, 'history', 20) or 20)
+    rows = (store.get('rp') or [])[-n:]
+    out = []
+    for r in rows:
+        role = 'model' if r['from'] == 'ai' else 'user'
+        if out and out[-1][0] == role:
+            out[-1][1].append(r.get('text') or '')
+        else:
+            out.append([role, [r.get('text') or '']])
+    if out and out[0][0] == 'model':
+        out.insert(0, ['user', ['(장면 시작)']])
+    return [(role, '\n\n'.join(ts)) for role, ts in out]
+
+
+def rp_length(cfg):
+    r = cfg.get('rp') or {}
+    if r.get('len_on') is False:
+        return ''
+    if r.get('len_min') or r.get('len_max'):
+        return f"- 분량: {int(r.get('len_min') or 0)}~{int(r.get('len_max') or 0)}자 안팎으로 맞춰.\n"
+    return f"- 분량: {RP_LEN.get(RPC(cfg, 'length', 'mid'), RP_LEN['mid'])} 안팎.\n"
+
+
+def make_rp(store, cfg, action='reply'):
+    rows = store.get('rp') or []
+    if action == 'reply' and (not rows or rows[-1]['from'] != 'me'):
+        log('답할 행동이 없어요.')
+        return None
+    t = now()
+    u, a = C(cfg, 'user_name'), C(cfg, 'ai_name')
+    kakao = '\n'.join(f"{who(cfg, r)}: {clip(r.get('text') or ('(사진)' if r.get('img') else '(음성)'), 200)}"
+                      for r in store['view'][-int(RPC(cfg, 'kakao', 15) or 15):])
+    ctx = (fix_josa(f"# 지금\n{date_label(t.strftime('%Y-%m-%d'))} {t.strftime('%H:%M')}. 너는 {a}. {u}와(과) 직접 만나 함께 있는 장면을 이어서 써.\n\n") +
+           f"# 기억 (지금까지 알게 된 것)\n{memory(store)}\n\n"
+           f"# 최근 카톡 (만나기 전까지 나눈 대화 — 이어지는 상황)\n{kakao or '(없음)'}\n\n"
+           f"# 장면 쓰는 법\n{names(cfg, RPC(cfg, 'format', RP_FORMAT))}\n"
+           + rp_length(cfg)
+           + (f"\n# 출력 문체\n{names(cfg, RPC(cfg, 'style'))}\n" if RPC(cfg, 'style') else '')
+           + (f"\n# 유저노트 ({u}이(가) 적어 둔 설정·상황 — 꼭 반영)\n{names(cfg, RPC(cfg, 'user_note'))}\n" if RPC(cfg, 'user_note') else '')
+           + ('\n- 방금 네가 쓴 장면에서 끊긴 데부터 자연스럽게 이어서 더 써. 앞 내용을 되풀이하지 마.\n' if action == 'continue' else '')
+           + "- 생각·계획·초안은 쓰지 말고, 장면 본문만 <reply>와 </reply> 사이에 써.\n"
+           + (f"\n# 작가 노트 (이번 장면에 꼭 반영)\n{names(cfg, RPC(cfg, 'note'))}" if RPC(cfg, 'note') else ''))
+    base = system_prompt(cfg, '\n'.join(r.get('text') or '' for r in rows[-4:]))
+    sp = SysPrompt(base.stable, '\n\n'.join(x for x in (base.rest, fix_josa(ctx)) if x))
+    turns = rp_turns(store, cfg) or [('user', '(장면 시작)')]
+    if turns[-1][0] != 'user':
+        turns.append(('user', '(계속)' if action == 'continue' else '(…)'))
+    rm = [x.strip() for x in ((cfg.get('rp') or {}).get('models') or []) if x and x.strip()]
+    level = RPC(cfg, 'think', '') or think(cfg, 'chat')
+    g = gen(cfg, 'chat')
+    g['max_tokens'] = int(RPC(cfg, 'max_tokens', 8192) or 8192)
+    web = bool((cfg.get('rp') or {}).get('web'))
+    text, model = talk(lambda more: gemini(rm or models(cfg, 'light'), sp, None, turns=turns[:-1] + [(turns[-1][0], turns[-1][1] + more)],
+                                           think_level=level, web=web, **g), long_ok=True)
+    text = regex(cfg, text).strip()
+    patch = {'rp': [{'id': new_id('p'), 'from': 'ai', 'text': text, 'at': stamp(), 'model': model}]}
+    mem = make_memory(store, cfg, extra_chat=[dict(patch['rp'][0], text='(만나서) ' + clip(text, 600))])
+    if mem:
+        patch.update(mem)
     return patch
 
 
@@ -863,6 +965,8 @@ def notify(patch):
         body, tag = '✉ 오늘의 편지가 도착했어요', 'letter'
     elif patch.get('reply'):
         body, tag = '✉ 편지에 답글이 왔어요', 'letter'
+    elif patch.get('rp'):
+        body, tag = clip(re.sub(r'\*[^*]*\*', '', patch['rp'][0]['text']).strip() or '…', 80), 'rp'
     else:
         return
     from cryptography.hazmat.primitives import serialization
@@ -904,7 +1008,7 @@ def make_letter(store, cfg, day, force):
     patch = {'letter': {'date': day, 'body': body, 'at': stamp(), 'model': model, 'replies': []}, 'force': force}
     mem = make_memory(store, cfg, letter=(day, body))
     if mem:
-        patch['memory'] = mem
+        patch.update(mem)
     return patch
 
 
@@ -931,29 +1035,53 @@ def make_reply(store, cfg, day):
 
 # ---------------------------------------------------------------- 기억 (메시지 N개마다 · 편지 쓸 때 · 버튼)
 def make_memory(store, cfg, extra_chat=(), letter=None, force=False):
+    """단기 기억: N턴마다 그 구간을 (턴당 글자 수 × 턴) 정도로 요약해 하나 추가.
+    단기 기억이 활성화 개수를 넘으면 오래된 것들을 장기 기억에 합침. 반환: {'short': 새 목록, 'memory': 새 장기 기억(있으면)}"""
     m = store['memory']
-    upto = m.get('upto') or ''
+    short = list(store.get('short') or [])
+    upto = max([m.get('upto') or ''] + [b.get('upto') or '' for b in short])
     rows = [r for r in store['view'] if r['at'] > upto] + list(extra_chat)
-    if not force and len(rows) < int(C(cfg, 'memory_every')) and not letter:
+    rows += [dict(r, text='(만나서) ' + clip(r.get('text'), 600)) for r in store.get('rp') or [] if r['at'] > upto]
+    rows.sort(key=lambda r: r['at'])
+    turns = len({r['at'] for r in rows if r['from'] == 'ai'})
+    if not force and not letter and turns < int(C(cfg, 'short_every')):
         return None
-    if not rows and not letter:
-        return None
-    convo = '\n'.join(f"[{r['at'][5:16].replace('T', ' ')}] {who(cfg, r)}: {r.get('text') or ('(음성)' if r.get('audio') else '(사진)')}" for r in rows[-200:])
-    lt = f"\n\n# 오늘 쓴 편지\n{letter[1]}" if letter else ''
+    out = {}
     u, a = C(cfg, 'user_name'), C(cfg, 'ai_name')
-    prompt = (fix_josa(f"아래는 기존 기억과 그 뒤로 나눈 대화야. {a}이(가) {u}와(과) 대화할 때 참고할 기억을 ") +
-              f"{C(cfg, 'memory_chars')}자 안쪽으로 다시 정리해 줘.\n"
-              f"- {u}에 대해 새로 알게 된 사실, 요즘 상태, 약속·앞으로 있을 일(날짜 포함), 둘 사이에 있었던 중요한 일 위주.\n"
-              "- 오래되고 덜 중요한 건 과감히 빼. 기존 기억에 사람이 직접 고친 내용은 존중해.\n"
-              "- 짧은 문장 목록으로, 대화에 실제로 나온 것만. 지어내지 마.\n\n"
-              f"# 기존 기억\n{m.get('summary') or '(없음)'}\n\n# 새 대화\n{convo or '(없음)'}{lt}")
-    try:
-        summary, _ = gemini(models(cfg, 'light'), '너는 대화 기록을 간결하게 정리하는 비서야.', prompt, temperature=0.3, think_level='low')
-    except SystemExit:
-        log('[기억 정리 건너뜀]')
-        return None
-    last = max([r['at'] for r in rows] or [upto])
-    return {'summary': summary.strip(), 'upto': last, 'at': stamp()}
+    mdl = models(cfg, 'light')
+    if rows or letter:
+        convo = '\n'.join(f"[{r['at'][5:16].replace('T', ' ')}] {who(cfg, r)}: {r.get('text') or ('(음성)' if r.get('audio') else '(사진)')}" for r in rows[-300:])
+        lt = f"\n\n# 이 날 쓴 편지\n{letter[1]}" if letter else ''
+        size = min(3000, max(150, int(C(cfg, 'short_chars')) * max(turns, 1)))
+        prompt = (fix_josa(f"아래는 {a}와(과) {u}이(가) 나눈 대화의 한 구간이야. 이 구간에 있었던 일을 {size}자 안쪽으로 요약해 줘.\n") +
+                  f"- 무슨 일이 있었는지, {u}에 대해 새로 알게 된 것, 약속·앞으로 있을 일(날짜 포함), 감정·관계의 변화 위주.\n"
+                  "- 짧은 문장 목록으로, 대화에 실제로 나온 것만. 지어내지 마.\n\n"
+                  f"# 대화\n{convo or '(없음)'}{lt}")
+        try:
+            summary, _ = gemini(mdl, '너는 대화 기록을 간결하게 정리하는 비서야.', prompt, temperature=0.3, think_level='low')
+        except SystemExit:
+            log('[기억 정리 건너뜀]')
+            return None
+        short.append({'id': new_id('s'), 'summary': summary.strip(), 'from': rows[0]['at'] if rows else stamp(),
+                      'upto': max([r['at'] for r in rows] or [upto or stamp()]), 'at': stamp()})
+    keep = max(1, int(C(cfg, 'short_count')))
+    over = short[:-keep] if len(short) > keep else []
+    if over or (force and not rows and short):
+        over = over or short[:]                      # '지금 다시 정리'인데 새 대화가 없으면: 단기 기억을 전부 장기 기억으로
+        merged = '\n'.join(f"- [{b['from'][5:10]}~{b['upto'][5:10]}] {b['summary']}" for b in over)
+        prompt = (fix_josa(f"{a}이(가) {u}와(과) 대화할 때 참고할 장기 기억을 {C(cfg, 'memory_chars')}자 안쪽으로 다시 정리해 줘.\n") +
+                  f"- 기존 장기 기억에 아래 지난 일들을 합쳐. {u}에 대한 사실, 관계, 약속, 중요한 사건 위주로.\n"
+                  "- 오래되고 덜 중요한 건 과감히 빼. 기존 기억에 사람이 직접 고친 내용은 존중해. 지어내지 마.\n\n"
+                  f"# 기존 장기 기억\n{m.get('summary') or '(없음)'}\n\n# 합칠 지난 일들\n{merged}")
+        try:
+            summary, _ = gemini(mdl, '너는 대화 기록을 간결하게 정리하는 비서야.', prompt, temperature=0.3, think_level='low')
+            out['memory'] = {'summary': summary.strip(), 'upto': over[-1]['upto'], 'at': stamp()}
+            ids = {b['id'] for b in over}
+            short = [b for b in short if b['id'] not in ids]
+        except SystemExit:
+            log('[장기 기억 합치기 건너뜀]')
+    out['short'] = short
+    return out
 
 
 # ---------------------------------------------------------------- 결과 덧붙이기
@@ -987,6 +1115,11 @@ def apply(store, patch):
     lt = patch.get('letter')
     if lt and (lt['date'] not in store['letters'] or patch.get('force')):
         store['letters'][lt['date']] = lt
+    have = {x.get('id') for x in store.setdefault('rp', [])}
+    for r in patch.get('rp') or []:
+        if r['id'] not in have:
+            store['rp'].append(r)
+    store['rp'] = store['rp'][-1000:]
     rp = patch.get('reply')
     if rp and rp['date'] in store['letters']:
         reps = store['letters'][rp['date']].setdefault('replies', [])
@@ -1000,6 +1133,8 @@ def apply(store, patch):
                 log.append(old)
             store['memory_log'] = log[-40:]
         store['memory'] = patch['memory']
+    if 'short' in patch:
+        store['short'] = patch['short']
     archive(store['chat'])                       # 지난달까지 대화는 월별 기록으로 (지워지기 전에)
     cut = (now() - timedelta(days=KEEP_DAYS)).strftime('%Y-%m-%d')
     store['chat'] = sorted((r for r in store['chat'] if r['at'][:10] >= cut), key=lambda r: r['at'])
@@ -1010,7 +1145,8 @@ def apply(store, patch):
 def main():
     global TZ
     ap = argparse.ArgumentParser()
-    ap.add_argument('mode', choices=['run', 'chat', 'letter', 'reply', 'memory', 'nudge', 'ping', 'apply', 'notify'])
+    ap.add_argument('mode', choices=['run', 'chat', 'letter', 'reply', 'memory', 'nudge', 'ping', 'rp', 'apply', 'notify'])
+    ap.add_argument('--action', default='reply')
     ap.add_argument('patch', nargs='?')
     ap.add_argument('--date', default='')
     ap.add_argument('--force', action='store_true')
@@ -1023,7 +1159,8 @@ def main():
             q = json.loads(unseal(os.environ.get('Q') or ''))
         except Exception:
             sys.exit('요청을 풀지 못했어요. 사이트의 열쇠와 Secret VAULT_KEY 가 같은지 확인해 주세요.')
-        a.mode = q.get('mode') if q.get('mode') in ('chat', 'letter', 'reply', 'memory', 'ping') else 'chat'
+        a.mode = q.get('mode') if q.get('mode') in ('chat', 'letter', 'reply', 'memory', 'ping', 'rp') else 'chat'
+        a.action = str(q.get('action') or 'reply')
         a.date = str(q.get('date') or '')
         a.force = str(q.get('force')).lower() == 'true'
     cfg = load(CONFIG, None) or {}
@@ -1061,9 +1198,10 @@ def main():
         patch = make_nudge(store, cfg)
     elif a.mode == 'ping':
         patch = {'ping': True}
+    elif a.mode == 'rp':
+        patch = make_rp(store, cfg, a.action)
     else:
-        mem = make_memory(store, cfg, force=True)
-        patch = {'memory': mem} if mem else None
+        patch = make_memory(store, cfg, force=True)
     if patch and a.out:
         write_plain(a.out, patch)
         log('만들었어요.')

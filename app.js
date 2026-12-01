@@ -22,7 +22,10 @@
         max_bubbles: 4, one_sentence: false, max_chat_replies_per_day: 60, max_letter_replies: 5,
         memory_every: 40, memory_chars: 600, history: 30, history_days: 3, lore_scan: 8, lore_budget: 4000,
         provider: 'vertex', vertex_location: 'global', youtube: true, youtube_minutes: 10,
-        nudge: false, nudge_hours: 6, nudge_quiet: '0-8', nudge_max: 2, short_style: 'some'
+        nudge: false, nudge_hours: 6, nudge_quiet: '0-8', nudge_max: 2, short_style: 'some',
+        short_every: 10, short_count: 12, short_chars: 150, web_search: false,
+        rp: { style: '', user_note: '', note: '', first: '', format: '', models: [], think: '', history: 20, kakao: 15,
+              len_on: true, len_min: 700, len_max: 1200, max_tokens: 8192, web: false }
     };
     var PH = {
         chat: '짧은 말풍선 1~3개. 메신저처럼 자연스럽게.',
@@ -170,7 +173,7 @@
     var tab = 'chat';
     function show(name) {
         tab = name;
-        ['setup', 'rooms', 'chat', 'letters', 'letterView', 'settings'].forEach(function (v) { $('#' + v).hidden = true; });
+        ['setup', 'rooms', 'chat', 'rp', 'letters', 'letterView', 'settings'].forEach(function (v) { $('#' + v).hidden = true; });
         $('#tabs').hidden = name === 'setup' || name === 'chat';     // 채팅방은 카톡처럼 전체 화면
         var on = name === 'letterView' ? 'letters' : name === 'rooms' ? 'chat' : name;
         $$('#tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === on); });
@@ -178,6 +181,7 @@
         $('#drawer').hidden = true;
         if (name === 'chat') { renderChat(); scrollBottom(); }
         if (name === 'rooms') renderRooms();
+        if (name === 'rp') { renderRp(); rpBottom(); rpFirst(); }
         if (name === 'letters') renderLetters();
         if (name === 'settings') renderSettings();
     }
@@ -247,7 +251,7 @@
         try {
             var r = await Core.readJSON(CHAT, STORE0()); setStore(r.data);
             var c = await Core.readJSON(CONFIG, null); if (!draft) { cfg = c.data || {}; cfgExists = !!c.data; }
-            if (tab === 'chat') renderChat(); else if (tab === 'rooms') renderRooms(); else if (tab === 'letters') renderLetters(); else if (tab === 'letterView' && openLetter) renderLetter(openLetter);
+            if (tab === 'chat') renderChat(); else if (tab === 'rooms') renderRooms(); else if (tab === 'rp') renderRp(); else if (tab === 'letters') renderLetters(); else if (tab === 'letterView' && openLetter) renderLetter(openLetter);
             header(); firstMessage();
         } catch (e) { if (!quiet) fail(e); }
     }
@@ -721,6 +725,7 @@
         $('#drawerCard').innerHTML = '<div class="drawer-head"><img class="av" src="' + esc(avURL) + '" alt=""><b>' + esc(C('ai_name') || 'AI') + '</b></div>' +
             '<button data-d="favs"><span>♡</span>하트 모아 보기</button><button data-d="photos"><span>🖼</span>사진</button>' +
             '<button data-d="search"><span>🔍</span>대화 검색</button><button data-d="letters"><span>✉</span>편지함</button>' +
+            '<button data-d="chatset"><span>🎛</span>채팅 설정 (모델 · 토큰 · 기억)</button>' +
             '<button data-d="reload"><span>↻</span>새로 고침</button><button data-d="settings"><span>⚙</span>설정</button>';
         $('#drawer').hidden = false;
     };
@@ -735,11 +740,196 @@
         else if (d === 'letters') show('letters');
         else if (d === 'reload') { reload(); toast('새로 고침'); }
         else if (d === 'settings') show('settings');
+        else if (d === 'chatset') chatSettings('chat');
     };
     function showPhotos() {
         var pics = store.chat.filter(function (m) { return m.img; }).reverse();
         var b = sheet('사진', pics.length ? '<div class="pgrid">' + pics.map(function (m) { return '<div class="pic" data-img="' + esc(m.img) + '" data-jump="' + esc(m.id) + '"><img alt=""></div>'; }).join('') + '</div>' : '<p class="muted">보낸 사진이 없어요.</p>');
         $$('.pic[data-img]', b).forEach(fetchImg);
+    }
+
+    // ---------------------------------------------------------------- 행동 (직접 만나서 · 롤플레이)
+    var rpBusy = false;
+    function rpFormat(t) {   // *지문*은 회색, 나머지는 대사
+        return esc(t).replace(/\*([^*]+)\*/g, '<em class="act">$1</em>');
+    }
+    function renderRp() {
+        var rows = store.rp || [], box = $('#rpList');
+        var html = rows.map(function (r, i) {
+            var me = r.from === 'me';
+            return '<div class="rp-msg ' + (me ? 'me' : 'ai') + '" data-rp="' + esc(r.id) + '">' +
+                (me ? '' : '<div class="rp-who"><img class="av" data-ai src="' + esc(avURL) + '" alt="">' + esc(C('ai_name') || 'AI') + '</div>') +
+                '<div class="rp-body">' + rpFormat(r.text || '') + '<span class="tm">' + timeLabel(r.at) + '</span></div></div>';
+        }).join('');
+        if (rpBusy) html += '<div class="rp-msg ai"><div class="rp-who"><img class="av" data-ai src="' + esc(avURL) + '" alt="">' + esc(C('ai_name') || 'AI') +
+            '</div><div class="rp-body"><span class="rp-typing"><i></i><i></i><i></i></span></div></div>';
+        if (!rows.length && !rpBusy) html = '<p class="muted">직접 만나서 하는 대화예요. *행동*과 대사를 써서 장면을 시작해 보세요.<br>설정 → 행동에서 유저노트·문체·첫 장면을 정할 수 있어요.</p>';
+        box.innerHTML = html;
+        var last = rows[rows.length - 1];
+        $('#rpRegen').disabled = rpBusy || !last || last.from !== 'ai';
+        $('#rpCont').disabled = rpBusy || !last || last.from !== 'ai';
+        $('#rpSend').disabled = rpBusy;
+    }
+    function rpBottom() { var b = $('#rpList'); requestAnimationFrame(function () { b.scrollTop = b.scrollHeight; }); }
+    var rpIn = $('#rpIn');
+    rpIn.addEventListener('input', function () { autoGrow(rpIn); });
+    rpIn.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229 && isPC()) { e.preventDefault(); rpSend(); } });
+    $('#rpSend').addEventListener('mousedown', function (e) { e.preventDefault(); });
+    $('#rpForm').addEventListener('submit', function (e) { e.preventDefault(); rpSend(); });
+    async function rpSend() {
+        var text = rpIn.value.trim(); if (!text || rpBusy) return;
+        if (!cfgReady()) return;
+        var r = { id: uid('p'), from: 'me', text: text, at: stamp() };
+        rpIn.value = ''; autoGrow(rpIn);
+        store.rp = (store.rp || []).concat([r]); renderRp(); rpBottom();
+        try { setStore(await Core.modifyJSON(CHAT, STORE0(), function (d) { d.rp = d.rp || []; if (!d.rp.some(function (x) { return x.id === r.id; })) d.rp.push(r); }, '행동')); }
+        catch (e) { store.rp = store.rp.filter(function (x) { return x.id !== r.id; }); rpIn.value = text; renderRp(); return fail(e); }
+        runRp('reply');
+    }
+    async function runRp(action) {
+        if (rpBusy) return;
+        rpBusy = true; renderRp(); rpBottom();
+        var old = store.updated_at, before = {}, res, fresh = [];
+        (store.rp || []).forEach(function (x) { before[x.id] = 1; });
+        for (var tries = 0; tries < 2; tries++) {      // 실패(한도 등)면 40초 뒤 한 번 더
+            try { res = await Core.runAI('rp', { action: action }); } catch (e) { res = 'error'; fail(e); break; }
+            if (res === 'success') {
+                try { setStore(await Core.reloadUntilChanged(CHAT, STORE0(), old)); } catch (e) {}
+                fresh = (store.rp || []).filter(function (x) { return x.from === 'ai' && !before[x.id]; });
+                if (fresh.length) break;
+            }
+            if (tries === 0) await sleep(40000);
+        }
+        rpBusy = false;
+        if (res !== 'error' && !fresh.length) toast('장면을 못 받았어요. 잠시 뒤 ↻ 다시 생성을 눌러 주세요', 3500);
+        if (tab === 'rp') { renderRp(); rpBottom(); }
+    }
+    $('#rpCont').onclick = function () { runRp('continue'); };
+    $('#rpRegen').onclick = async function () {
+        var rows = store.rp || [], last = rows[rows.length - 1];
+        if (!last || last.from !== 'ai' || rpBusy) return;
+        if (!(await confirmBox('마지막 장면을 지우고 다시 쓸까요?', '다시 생성'))) return;
+        await rpRemove([last.id]);
+        if ((store.rp || []).length && store.rp[store.rp.length - 1].from === 'me') runRp('reply'); else runRp('continue');
+    };
+    async function rpRemove(ids) {
+        var del = {}; ids.forEach(function (i) { del[i] = 1; });
+        var apply = function (d) { d.rp = (d.rp || []).filter(function (x) { return !del[x.id]; }); };
+        apply(store); renderRp();
+        try { setStore(await Core.modifyJSON(CHAT, STORE0(), apply, '행동 삭제')); renderRp(); } catch (e) { fail(e); reload(true); }
+    }
+    longPress($('#rpList'), '.rp-msg', function (el, x, y) {
+        var id = el.dataset.rp, r = (store.rp || []).find(function (v) { return v.id === id; }); if (!r) return;
+        menu(x, y, [
+            ['수정', async function () {
+                var t = await editBox('수정', r.text || ''); if (t === null) return;
+                var apply = function (d) { (d.rp || []).forEach(function (v) { if (v.id === id) v.text = t; }); };
+                apply(store); renderRp();
+                try { setStore(await Core.modifyJSON(CHAT, STORE0(), apply, '행동 수정')); } catch (e) { fail(e); }
+            }],
+            ['복사', function () { copy(r.text || ''); }],
+            ['삭제', function () { confirmBox('이 장면을 지울까요?', '삭제', true).then(function (ok) { if (ok) rpRemove([id]); }); }],
+            ['여기부터 아래 전부 삭제', function () {
+                var rows = store.rp || [], i = rows.findIndex(function (v) { return v.id === id; });
+                var ids = rows.slice(i).map(function (v) { return v.id; });
+                confirmBox('이 장면부터 아래 ' + ids.length + '개를 지울까요?', '삭제', true).then(function (ok) { if (ok) rpRemove(ids); });
+            }]
+        ]);
+    });
+    $('#rpMenu').onclick = function () {
+        var r = this.getBoundingClientRect();
+        menu(r.left - 120, r.bottom + 4, [
+            ['장면 새로 시작', function () {
+                confirmBox('행동 기록을 전부 지우고 새로 시작할까요? (카톡과 기억은 그대로예요)', '새로 시작', true).then(async function (ok) {
+                    if (!ok) return;
+                    try { setStore(await Core.modifyJSON(CHAT, STORE0(), function (d) { d.rp = []; }, '행동 새로')); } catch (e) { return fail(e); }
+                    renderRp(); rpFirst();
+                });
+            }],
+            ['채팅 설정 (모델 · 토큰 · 기억)', function () { chatSettings('rp'); }],
+            ['행동 설정 (문체 · 유저노트)', function () { show('settings'); }],
+            ['새로 고침', function () { reload(); }]
+        ]);
+    };
+    var rpFirstBusy = false;
+    async function rpFirst() {   // 첫 장면: 비어 있으면 설정의 첫 장면을 넣음
+        var f = cfg && cfg.rp && String(cfg.rp.first || '').trim();
+        if (!f || rpFirstBusy || (store.rp || []).length) return;
+        rpFirstBusy = true;
+        var row = { id: uid('p'), from: 'ai', text: names(f), at: stamp(), first: true };
+        try { setStore(await Core.modifyJSON(CHAT, STORE0(), function (d) { if (!(d.rp || []).length) d.rp = [row]; }, '첫 장면')); if (tab === 'rp') renderRp(); } catch (e) {}
+        rpFirstBusy = false;
+    }
+
+    // ---------------------------------------------------------------- 채팅 설정 (케이브덕 종량제 설정처럼: 모델 · 토큰 · 추론 · 길이 · 기억)
+    var MODELS = [['gemini-4-carbon', 'Gemini 4 Carbon'], ['gemini-4-argon', 'Gemini 4 Argon'], ['gemini-4-neon', 'Gemini 4 Neon'],
+                  ['gemini-4-hydrogen', 'Gemini 4 Hydrogen'], ['claude-opus-5-5', 'Claude Opus 5.5']];
+    var TOK = [1024, 2048, 4096, 8192, 16384, 32768, 65536], THINKS = ['off', 'low', 'medium', 'high'], THINK_KO = ['끄기', '낮음', '보통', '높음'];
+    var csQueue = {}, csTimer = null;
+    function csSet(path, v) {           // 바로 저장 (0.6초 모아서)
+        cfg = cfg || {}; setP(cfg, path, v); csQueue[path] = v; draft = null;
+        clearTimeout(csTimer);
+        csTimer = setTimeout(async function () {
+            var q = csQueue; csQueue = {};
+            try { cfg = await Core.modifyJSON(CONFIG, {}, function (d) { Object.keys(q).forEach(function (k) { setP(d, k, q[k]); }); }, '설정'); cfgExists = true; toast('저장했어요', 1200); }
+            catch (e) { fail(e); }
+        }, 600);
+    }
+    function cv(path, dflt) { var v = getP(cfg || {}, path); return v === undefined || v === null || v === '' ? dflt : v; }
+    function chatSettings(mode) {
+        var rp = mode === 'rp', light = (cv('models.light', []) || []).slice(), rpm = (cv('rp.models', []) || []).slice();
+        var cur = rp ? (rpm[0] || light[0] || '') : (light[0] || '');
+        var opts = MODELS.slice(); if (cur && !MODELS.some(function (m) { return m[0] === cur; })) opts.push([cur, cur + ' (직접 넣은 모델)']);
+        var tk = rp ? 'rp.max_tokens' : 'max_tokens_chat', thk = rp ? 'rp.think' : 'think.chat';
+        var tVal = +cv(tk, rp ? 8192 : 4096), tIdx = Math.max(0, TOK.findIndex(function (x) { return x >= tVal; })); if (tIdx < 0) tIdx = TOK.length - 1;
+        var thVal = cv(thk, '') || cv('think.chat', 'high'), thIdx = Math.max(0, THINKS.indexOf(thVal));
+        var row = function (label, val, desc, input, id) {
+            return '<div class="cs-row"><div class="cs-head"><b>' + label + '</b><span class="cs-val" id="' + id + '">' + val + '</span></div>' +
+                (desc ? '<p class="desc">' + desc + '</p>' : '') + input + '</div>';
+        };
+        var range = function (id, min, max, step, v) { return '<input type="range" class="cs-range" id="' + id + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + v + '">'; };
+        var h = '<p class="desc">' + (rp ? '행동(직접 만나서)' : '카톡') + ' 대화에 쓰는 설정이에요. 바꾸면 바로 저장돼요. 사용한 토큰만큼 크레딧이 들어요.</p>' +
+            '<div class="cs-row"><div class="cs-head"><b>모델</b></div><select id="csModel" class="cs-select">' +
+            opts.map(function (m) { return '<option value="' + esc(m[0]) + '"' + (m[0] === cur ? ' selected' : '') + '>' + esc(m[1]) + '</option>'; }).join('') +
+            '</select><p class="desc">고른 모델이 먼저, 원래 넣어 둔 모델들은 안 될 때 예비로 써요. 이름이 틀리면 설정 → AI 옵션에서 고쳐 주세요.</p></div>' +
+            row('최대 토큰', tIdx === TOK.length - 1 ? '제한 없음' : TOK[tIdx].toLocaleString(), 'AI 응답의 상한선 (생각 + 출력). 너무 낮으면 답이 잘려요.', range('csTok', 0, TOK.length - 1, 1, tIdx), 'csTokV') +
+            row('추론 길이', THINK_KO[thIdx], '높을수록 깊게 생각하지만 느리고 비싸요. 카톡은 낮음이 자연스러워요.', range('csThink', 0, 3, 1, thIdx), 'csThinkV') +
+            (rp ? '<div class="cs-row"><div class="cs-head"><b>출력 길이 지침</b><input type="checkbox" id="csLenOn"' + (cv('rp.len_on', true) ? ' checked' : '') + '></div>' +
+                '<p class="desc">답의 목표 글자 수 범위예요.</p><div class="cs-len"><input type="number" id="csLenMin" value="' + cv('rp.len_min', 700) + '" step="50"> ~ ' +
+                '<input type="number" id="csLenMax" value="' + cv('rp.len_max', 1200) + '" step="50"> <span class="desc">(단위: 글자)</span></div></div>'
+                : row('단답 · 끊어 보내기', { off: '끄기', some: '가끔', often: '자주' }[cv('short_style', 'some')] || '가끔', '', '<select id="csShort" class="cs-select"><option value="off">끄기</option><option value="some">가끔</option><option value="often">자주</option></select>', 'csShortV') +
+                  row('말풍선 최대 개수', cv('max_bubbles', 4), '상한일 뿐 매번 이만큼 오진 않아요.', range('csBub', 1, 8, 1, cv('max_bubbles', 4)), 'csBubV')) +
+            '<div class="cs-row"><div class="cs-head"><b>웹 검색</b><input type="checkbox" id="csWeb"' + (cv(rp ? 'rp.web' : 'web_search', false) ? ' checked' : '') + '></div><p class="desc">최신 정보를 검색해서 답에 반영 (Gemini만)</p></div>' +
+            '<h4 class="cs-sub">단기 기억 설정</h4>' +
+            row('최근 대화 기억', cv(rp ? 'rp.history' : 'history', rp ? 20 : 30) + (rp ? '턴' : '개'), '답할 때 최근 대화 원문을 요약 없이 얼마나 볼지', range('csHist', 4, rp ? 60 : 100, 1, cv(rp ? 'rp.history' : 'history', rp ? 20 : 30)), 'csHistV') +
+            row('단기 기억 생성 주기', cv('short_every', 10) + '턴', '몇 턴마다 단기 기억을 만들지. 작을수록 자주, 클수록 한 번에 길게 요약해요.', range('csEvery', 2, 40, 1, cv('short_every', 10)), 'csEveryV') +
+            row('단기 기억 활성화 개수', cv('short_count', 12) + '개', '넘어가는 오래된 단기 기억은 요약되어 장기 기억으로 넘어가요.', range('csCount', 1, 40, 1, cv('short_count', 12)), 'csCountV') +
+            row('대화 당 요약 글자 수', cv('short_chars', 150) + '자 / 턴', '각 턴을 몇 자로 요약할지 (대략)', range('csChars', 50, 400, 10, cv('short_chars', 150)), 'csCharsV') +
+            row('로어북 주입 한도', (+cv('lore_budget', 4000)).toLocaleString() + '자', '조건이 맞는 로어북을 최대 몇 자까지 넣을지. 늘리면 설정을 더 반영하지만 비용이 늘어요.', range('csLore', 1000, 20000, 500, cv('lore_budget', 4000)), 'csLoreV');
+        var b = sheet('채팅 설정 · ' + (rp ? '행동' : '카톡'), h);
+        var on = function (id, fn) { var el = $('#' + id, b); if (el) el.addEventListener('input', function () { fn(el); }); };
+        $('#csModel', b).onchange = function () {
+            var v = this.value;
+            if (rp) csSet('rp.models', [v].concat(rpm.filter(function (x) { return x !== v; })).concat(rpm.length ? [] : light.filter(function (x) { return x !== v; })));
+            else csSet('models.light', [v].concat(light.filter(function (x) { return x !== v; })));
+        };
+        on('csTok', function (el) { var i = +el.value; $('#csTokV', b).textContent = i === TOK.length - 1 ? '제한 없음' : TOK[i].toLocaleString(); csSet(tk, TOK[i]); });
+        on('csThink', function (el) { $('#csThinkV', b).textContent = THINK_KO[+el.value]; csSet(thk, THINKS[+el.value]); });
+        if (rp) {
+            $('#csLenOn', b).onchange = function () { csSet('rp.len_on', this.checked); };
+            on('csLenMin', function (el) { if (+el.value > 0) csSet('rp.len_min', +el.value); });
+            on('csLenMax', function (el) { if (+el.value > 0) csSet('rp.len_max', +el.value); });
+        } else {
+            var sh = $('#csShort', b); sh.value = cv('short_style', 'some');
+            sh.onchange = function () { $('#csShortV', b).textContent = { off: '끄기', some: '가끔', often: '자주' }[sh.value]; csSet('short_style', sh.value); };
+            on('csBub', function (el) { $('#csBubV', b).textContent = el.value; csSet('max_bubbles', +el.value); });
+        }
+        $('#csWeb', b).onchange = function () { csSet(rp ? 'rp.web' : 'web_search', this.checked); };
+        on('csHist', function (el) { $('#csHistV', b).textContent = el.value + (rp ? '턴' : '개'); csSet(rp ? 'rp.history' : 'history', +el.value); });
+        on('csEvery', function (el) { $('#csEveryV', b).textContent = el.value + '턴'; csSet('short_every', +el.value); });
+        on('csCount', function (el) { $('#csCountV', b).textContent = el.value + '개'; csSet('short_count', +el.value); });
+        on('csChars', function (el) { $('#csCharsV', b).textContent = el.value + '자 / 턴'; csSet('short_chars', +el.value); });
+        on('csLore', function (el) { $('#csLoreV', b).textContent = (+el.value).toLocaleString() + '자'; csSet('lore_budget', +el.value); });
     }
 
     // ---------------------------------------------------------------- 편지
@@ -857,7 +1047,9 @@
     function renderSettings() {
         if (!draft) { draft = merged(); orig = clone(draft); }
         var mem = store.memory || {}, view = store.chat.filter(function (r) { return !(r.from === 'me' && !visible(r.text) && !r.img); });
-        var left = Math.max(0, +C('memory_every') - view.filter(function (r) { return r.at > (mem.upto || ''); }).length);
+        var shorts = store.short || [], sUpto = [mem.upto || ''].concat(shorts.map(function (b) { return b.upto || ''; })).sort().pop();
+        var doneTurns = {}; view.concat(store.rp || []).forEach(function (r) { if (r.from === 'ai' && r.at > sUpto) doneTurns[r.at] = 1; });
+        var left = Math.max(0, +C('short_every') - Object.keys(doneTurns).length);
         var h = [];
         h.push('<p class="note">프롬프트 어디서든 <code>{ai}</code> <code>{user}</code>는 이름으로 바뀌어요. <code>{user}이(가)</code>처럼 쓰면 조사도 맞춰져요.</p>');
 
@@ -904,6 +1096,24 @@
             '<p class="desc">AI 답을 저장하기 전에 찾아 바꿔요. 바꿀 말에 <code>$1</code> 사용 가능, 플래그는 i · s · m.</p>' +
             '<div id="rxList"></div><button class="btn small" id="rxAdd">＋ 규칙 추가</button></details>');
 
+        // 행동 (직접 만나서)
+        var THK = [['', '메시지와 같게']].concat(THINK);
+        h.push('<details class="card"><summary>행동<span class="sum-sub">직접 만나서 · 롤플레이</span></summary>' +
+            '<p class="desc">행동 탭은 카톡과 캐릭터·로어북·페르소나·기억을 함께 써요. 최근 카톡을 보고 이어지고, 카톡도 최근에 만난 장면을 알아요.</p>' +
+            fld('rp.user_note', '유저노트', '지금 상황·장소·관계, 내 캐릭터 설정 등 행동에서 꼭 반영할 것', 'area', { big: true }) +
+            fld('rp.style', '출력 문체', '행동에서의 문체 (예: 소설체, 3인칭 지문, 감각 묘사 위주, 대사는 짧게)', 'area') +
+            fld('rp.note', '작가 노트', '매 장면 직전에 넣는 지시 (가장 강하게 반영)', 'area') +
+            fld('rp.format', '장면 형식 규칙', '비우면 기본: *지문* + 대사, 내 행동은 대신 쓰지 않음', 'area', { ph: '- 행동·표정·분위기는 *별표* 안에 3인칭 지문으로, 말은 별표 밖에.\n- {user}의 말·행동은 대신 쓰지 마.' }) +
+            fld('rp.first', '첫 장면', '행동이 비어 있을 때 {ai}이(가) 먼저 쓰는 장면', 'area') +
+            fld('rp.len_on', '출력 길이 지침 쓰기', '', 'chk') +
+            '<div class="grid2">' + fld('rp.len_min', '최소 글자', '', 'num', { min: 50, max: 10000, step: 50 }) + fld('rp.len_max', '최대 글자', '', 'num', { min: 50, max: 20000, step: 50 }) +
+            fld('rp.max_tokens', '최대 토큰', '', 'num', { min: 1024, max: 65536, step: 1024 }) +
+            fld('rp.think', '생각 단계', '', 'sel', { options: THK }) +
+            fld('rp.history', '기억할 장면 수', '최근 N개', 'num', { min: 4, max: 100 }) +
+            fld('rp.kakao', '참고할 카톡 수', '최근 N개', 'num', { min: 0, max: 100 }) + '</div><br>' +
+            fld('rp.web', '웹 검색 (Gemini만)', '', 'chk') +
+            fld('rp.models', '행동용 모델', '비우면 메시지용 모델. 긴 글이라 좋은 모델 추천 (한 줄에 하나)', 'lines', { ph: '예: gemini-4-carbon' }) + '</details>');
+
         // 먼저 연락하기
         h.push('<details class="card"><summary>먼저 연락하기<span class="sum-sub">' + (draft.nudge ? '켜짐' : '꺼짐') + '</span></summary>' +
             '<p class="desc">한동안 연락이 없으면 {ai}이(가) 먼저 메시지를 보내요. 한 시간마다 확인하고, 조건이 맞아도 매번 바로 보내진 않아요 (자연스럽게). 알림을 켜 두면 폰으로 와요.</p>' +
@@ -930,19 +1140,27 @@
             fld('max_tokens_letter', '최대 출력 토큰 (편지)', '', 'num', { min: 256, max: 65536, step: 256 }) +
             fld('max_chat_replies_per_day', '하루 답장 한도', '', 'num', { min: 1, max: 1000 }) +
             fld('max_letter_replies', '편지 답글 한도', '편지 한 통에', 'num', { min: 0, max: 50 }) +
-            fld('memory_every', '기억 정리 주기', '메시지 N개마다', 'num', { min: 5, max: 500 }) +
-            fld('memory_chars', '기억 길이', '자', 'num', { min: 100, max: 5000, step: 50 }) +
+            fld('short_every', '단기 기억 생성 주기', 'N턴마다', 'num', { min: 2, max: 100 }) +
+            fld('short_count', '단기 기억 활성화 개수', '넘으면 장기로', 'num', { min: 1, max: 50 }) +
+            fld('short_chars', '대화 당 요약 글자 수', '자 / 턴', 'num', { min: 30, max: 600, step: 10 }) +
+            fld('memory_chars', '장기 기억 길이', '자', 'num', { min: 100, max: 8000, step: 50 }) +
             fld('history', '읽을 대화 (개)', '최근 N개', 'num', { min: 4, max: 300 }) +
             fld('history_days', '읽을 대화 (일)', '최근 N일', 'num', { min: 0.5, max: 90, step: 0.5 }) +
             '</div>' + fld('short_style', '단답 · 잘게 끊어 보내기 섞기', '응 / ㅇㅇ 같은 단답이나 어 / 아니 / 그게 아니라 처럼 끊어 보내는 답장을 가끔 섞어요', 'sel', { options: [['off', '끄기'], ['some', '가끔'], ['often', '자주']] }) +
             fld('one_sentence', '말풍선 하나에 한 문장씩 끊기', '', 'chk') +
+            fld('web_search', '웹 검색 (Gemini만 · 최신 정보를 찾아서 답에 반영)', '', 'chk') +
             fld('youtube', '유튜브 링크를 보내면 영상을 직접 보기 (Gemini만 · 한도/크레딧을 많이 씀)', '', 'chk') +
             fld('youtube_minutes', '영상은 앞에서부터 몇 분까지 볼지', '길수록 비싸요', 'num', { min: 1, max: 60 }) + '</details>');
 
         // 8. 기억
-        h.push('<details class="card"><summary>기억<span class="sum-sub">다음 정리까지 메시지 ' + left + '개</span></summary>' +
-            '<div class="fld"><label>지금 기억<span class="cnt">' + (mem.edited ? '직접 고침 · ' : '') + (mem.at ? timeLabel(mem.at) + ' ' + mem.at.slice(0, 10) : '') + '</span></label>' +
+        h.push('<details class="card"><summary>기억<span class="sum-sub">단기 ' + shorts.length + '개 · 다음 정리까지 ' + left + '턴</span></summary>' +
+            '<p class="desc">N턴마다 그 구간을 요약해 <b>단기 기억</b>을 하나 만들어요. 단기 기억이 활성화 개수를 넘으면 오래된 것부터 <b>장기 기억</b>에 합쳐요. (채팅 설정 → 단기 기억 설정)</p>' +
+            '<div class="fld"><label>장기 기억<span class="cnt">' + (mem.edited ? '직접 고침 · ' : '') + (mem.at ? timeLabel(mem.at) + ' ' + mem.at.slice(0, 10) : '') + '</span></label>' +
             '<textarea id="memTa" class="big">' + esc(mem.summary || '') + '</textarea></div>' +
+            '<div class="fld"><div class="lbl">단기 기억 (오래된 순)</div>' + (shorts.length ? shorts.map(function (b) {
+                return '<div class="reply"><div class="by">' + esc((b.from || '').slice(5, 16).replace('T', ' ')) + ' ~ ' + esc((b.upto || '').slice(5, 16).replace('T', ' ')) +
+                    ' <button class="btn small danger" data-sdel="' + esc(b.id) + '" style="float:right;padding:1px 8px">삭제</button></div>' + esc(b.summary) + '</div>';
+            }).join('') : '<p class="muted">아직 없어요.</p>') + '</div>' +
             '<div class="btns"><button class="btn small primary" id="memSave">기억 저장</button><button class="btn small" id="memRun">지금 다시 정리</button>' +
             '<button class="btn small danger" id="newChat">대화 새로 시작</button></div>' +
             ((store.memory_log || []).length ? '<details style="margin-top:12px"><summary class="desc">지난 기억 ' + store.memory_log.length + '개</summary>' +
@@ -1055,6 +1273,14 @@
         $('#exportCard').onclick = exportCard;
 
         // 기억
+        $$('[data-sdel]').forEach(function (b) {
+            b.onclick = async function (e) {
+                e.preventDefault(); var id = b.dataset.sdel;
+                if (!(await confirmBox('이 단기 기억을 지울까요?', '삭제', true))) return;
+                try { setStore(await Core.modifyJSON(CHAT, STORE0(), function (d) { d.short = (d.short || []).filter(function (x) { return x.id !== id; }); }, '기억 삭제')); renderSettings(); }
+                catch (err) { fail(err); }
+            };
+        });
         $('#memSave').onclick = async function () {
             var t = $('#memTa').value;
             try { setStore(await Core.modifyJSON(CHAT, STORE0(), function (d) { d.memory = Object.assign({}, d.memory || {}, { summary: t, edited: true }); }, '기억 수정')); toast('기억을 저장했어요'); }
