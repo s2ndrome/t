@@ -547,13 +547,17 @@
                 fresh.forEach(function (m) { hidden[m.id] = 1; });
                 setStore(d);
             } catch (e) {}
+            if (!fresh.length && lastPendingMine(allMsgs())) res = 'empty';     // 실행은 끝났는데 답장이 안 생김 = AI 실패
+        }
+        if (res === 'success') {
+            // 정상
         } else if (restarting && again) {
             // 일부러 취소함 → 아래에서 전부 모아 다시
         } else if (res !== 'error' && !autoRetried) {
             autoRetried = true; retryLater = true;         // 한도(429) 등 잠깐 문제일 수 있으니 40초 뒤 한 번 더
         } else {
             failed = true;
-            if (res !== 'error') toast('답장을 못 받았어요. GitHub → Actions → update 기록을 확인해 주세요', 3500);
+            if (res !== 'error') toast('답장을 못 받았어요. 잠시 뒤 ↻를 눌러 주세요 (계속 안 되면 GitHub → Actions → update 기록 확인)', 3500);
         }
         if (res === 'success') autoRetried = false;
         running = false; restarting = false;
@@ -758,8 +762,8 @@
         letterBusy = true; if (tab === 'letters') renderLetters(); if (tab === 'letterView') renderLetter(day);
         var old = store.updated_at, res;
         try { res = await Core.runAI('letter', Object.assign({ date: day }, force ? { force: 'true' } : {})); } catch (e) { res = 'error'; fail(e); }
-        if (res === 'success') { try { setStore(await Core.reloadUntilChanged(CHAT, STORE0(), old)); } catch (e) {} }
-        else if (res !== 'error') toast('편지를 못 받았어요. GitHub → Actions → update 기록을 확인해 주세요', 3500);
+        if (res === 'success') { try { setStore(await Core.reloadUntilChanged(CHAT, STORE0(), old)); } catch (e) {} if (store.updated_at === old) res = 'empty'; }
+        if (res !== 'success' && res !== 'error') toast('편지를 못 받았어요. 잠시 뒤 다시 눌러 주세요', 3500);
         letterBusy = false;
         if (tab === 'letters') renderLetters(); if (tab === 'letterView' && openLetter) renderLetter(openLetter);
     }
@@ -794,8 +798,8 @@
         renderLetter(day);
         var old = store.updated_at, res;
         try { res = await Core.runAI('reply', { date: day }); } catch (e) { res = 'error'; fail(e); }
-        if (res === 'success') { try { setStore(await Core.reloadUntilChanged(CHAT, STORE0(), old)); } catch (e) {} }
-        else if (res !== 'error') toast('답글을 못 받았어요. GitHub → Actions → update 기록을 확인해 주세요', 3500);
+        if (res === 'success') { try { setStore(await Core.reloadUntilChanged(CHAT, STORE0(), old)); } catch (e) {} if (store.updated_at === old) res = 'empty'; }
+        if (res !== 'success' && res !== 'error') toast('답글을 못 받았어요. 잠시 뒤 다시 보내 주세요', 3500);
         replyBusy = false;
         if (tab === 'letterView' && openLetter === day) renderLetter(day);
     }
@@ -1061,8 +1065,9 @@
             var b = this; b.disabled = true; b.textContent = '정리하는 중…';
             var old = store.updated_at, res;
             try { res = await Core.runAI('memory'); } catch (e) { res = 'error'; fail(e); }
-            if (res === 'success') { try { setStore(await Core.reloadUntilChanged(CHAT, STORE0(), old)); } catch (e) {} toast('기억을 다시 정리했어요'); }
-            else if (res !== 'error') toast('정리하지 못했어요. Actions 기록을 확인해 주세요', 3000);
+            if (res === 'success') { try { setStore(await Core.reloadUntilChanged(CHAT, STORE0(), old)); } catch (e) {} if (store.updated_at === old) res = 'empty'; }
+            if (res === 'success') toast('기억을 다시 정리했어요');
+            else if (res !== 'error') toast('정리하지 못했어요. 잠시 뒤 다시 눌러 주세요', 3000);
             if (tab === 'settings') renderSettings();
         };
         $('#newChat').onclick = async function () {

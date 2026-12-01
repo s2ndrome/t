@@ -40,6 +40,8 @@ jobs:
       - run: pip install -q cryptography 'anthropic[vertex]' pywebpush
 
       - name: run
+        # 실패해도 실행 전체는 실패로 안 침 → GitHub가 실패 메일을 안 보냄. 사이트가 '답장이 안 왔다'를 직접 알아채고 다시 요청함
+        continue-on-error: true
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
@@ -51,6 +53,7 @@ jobs:
         run: python .github/scripts/ai.py run --out "$RUNNER_TEMP/patch.json"
 
       - name: save
+        continue-on-error: true
         env:
           VAULT_KEY: ${{ secrets.VAULT_KEY }}
         run: |
