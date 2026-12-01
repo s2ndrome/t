@@ -25,7 +25,7 @@
         provider: 'vertex', vertex_location: 'global', youtube: true, youtube_minutes: 10,
         nudge: false, nudge_hours: 6, nudge_quiet: '0-8', nudge_max: 2, nudge_mode: 'gap', nudge_per_day: 3, short_style: 'some',
         short_every: 10, short_count: 12, short_chars: 150, web_search: false, safety: 'off',
-        call_model: 'gemini-2.5-flash-native-audio-preview-09-2025', call_voice: 'Charon', call_ai: 'some', call_note: '', call_captions: true,
+        call_model: 'gemini-3.8-live', call_voice: 'Charon', call_ai: 'some', call_note: '', call_captions: true,
         rp: { style: '', user_note: '', note: '', first: '', format: '', models: [], think: '', history: 20, kakao: 15, cmds: '',
               len_on: true, len_min: 700, len_max: 1200, max_tokens: 8192, web: false }
     };

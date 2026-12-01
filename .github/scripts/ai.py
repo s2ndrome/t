@@ -151,7 +151,7 @@ DEFAULTS = {
     'nudge_quiet': '0-8',
     'nudge_max': 2,
     'nudge_mode': 'gap',
-    'call_model': 'gemini-2.5-flash-native-audio-preview-09-2025',
+    'call_model': 'gemini-3.8-live',
     'call_voice': 'Charon',
     'call_ai': 'some',
     'nudge_per_day': 3,
@@ -1193,12 +1193,17 @@ def make_memory(store, cfg, extra_chat=(), letter=None, force=False):
 
 # ---------------------------------------------------------------- 보이스톡 · 페이스톡: 통화용 임시 키 (한 번만 쓰고 몇 분 뒤 만료)
 CALL_FILE = 'data/call.json'
+RETIRED_LIVE = {'gemini-2.5-flash-native-audio-preview-09-2025', 'gemini-2.5-flash-native-audio-preview-12-2025',
+                'gemini-3.1-flash-live-preview', 'gemini-live-2.5-flash-preview', 'gemini-2.0-flash-live-001'}
 
 
 def make_call(cfg):
     """브라우저가 Gemini Live(실시간 음성)에 직접 붙을 수 있게, AI Studio 키로 1회용 임시 키를 만들어 암호화해 둠. 진짜 키는 브라우저에 안 감"""
     t = datetime.now(timezone.utc)
-    info = {'model': str(C(cfg, 'call_model')), 'voice': str(C(cfg, 'call_voice')), 'at': stamp(), 'exp': (t + timedelta(minutes=10)).isoformat()}
+    model = str(C(cfg, 'call_model')).strip()
+    if model in RETIRED_LIVE or 'preview' in model and 'native-audio' in model:
+        model = DEFAULTS['call_model']                     # 종료된 미리보기 모델 → 현재 모델로
+    info = {'model': model, 'voice': str(C(cfg, 'call_voice')), 'at': stamp(), 'exp': (t + timedelta(minutes=10)).isoformat()}
     if os.environ.get('AI_MOCK'):
         return {'call_token': dict(info, token='mock-token')}
     key = next((os.environ.get(n, '').strip() for n in KEY_NAMES if os.environ.get(n, '').strip()), '')
