@@ -328,3 +328,33 @@ body.selecting .row.picked .bub, body.selecting .row.picked .pic { filter: drop-
 .rp-cmds button { border: 1px solid #c9e3f1; background: rgba(255,255,255,.8); color: #5d7a8c; border-radius: 14px; padding: 4px 12px; font-size: 13px; font-weight: 600; }
 .rp-cmd { margin: 0 0 14px auto; width: fit-content; max-width: 80%; font-size: 12.5px; color: #5d7a8c; background: rgba(255,255,255,.7);
   border: 1px dashed #9fc3d6; border-radius: 12px; padding: 4px 12px; -webkit-user-select: none; user-select: none; }
+
+/* ---------------------------------------------------------------- 보이스톡 · 페이스톡 */
+.call { position: fixed; inset: 0; z-index: 80; color: #fff; display: flex; flex-direction: column; justify-content: space-between;
+  padding: calc(env(safe-area-inset-top) + 40px) 20px calc(env(safe-area-inset-bottom) + 34px); background: #1d2a33; overflow: hidden; }
+.call-bg { position: absolute; inset: -30px; background: center / cover no-repeat; filter: blur(26px) brightness(.55); transform: scale(1.1); }
+.call.face .call-bg { inset: 0; filter: brightness(.9); transform: none; animation: breathe 7s ease-in-out infinite alternate; }
+@keyframes breathe { from { transform: scale(1); } to { transform: scale(1.06); } }
+.call.face.on .call-av, .call.face.on .call-kind { display: none; }
+.call-top { position: relative; text-align: center; }
+.call-kind { font-size: 14px; opacity: .85; margin-bottom: 18px; }
+.call-av { width: 104px; height: 104px; border-radius: 40px; object-fit: cover; box-shadow: 0 6px 24px rgba(0,0,0,.35); }
+.call-name { font-size: 24px; font-weight: 700; margin-top: 14px; text-shadow: 0 1px 6px rgba(0,0,0,.4); }
+.call-state { font-size: 15px; opacity: .9; margin-top: 6px; font-variant-numeric: tabular-nums; text-shadow: 0 1px 6px rgba(0,0,0,.4); }
+.call.ringing .call-av { animation: ringPulse 1.2s ease-in-out infinite; }
+@keyframes ringPulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(255,255,255,.45); } 60% { box-shadow: 0 0 0 18px rgba(255,255,255,0); } }
+.call-self { position: absolute; top: calc(env(safe-area-inset-top) + 14px); right: 14px; width: 104px; height: 150px; object-fit: cover; border-radius: 14px;
+  box-shadow: 0 4px 16px rgba(0,0,0,.4); transform: scaleX(-1); z-index: 2; background: #000; }
+.call-self.back { transform: none; }
+.call-cap { position: relative; align-self: center; max-width: 100%; max-height: 30vh; overflow-y: auto; background: rgba(0,0,0,.35); border-radius: 14px;
+  padding: 8px 12px; font-size: 14px; line-height: 1.5; }
+.call-cap p { margin: 2px 0; } .call-cap .me { opacity: .75; text-align: right; }
+.call-btns { position: relative; display: flex; justify-content: space-around; align-items: flex-end; gap: 10px; }
+.call-btns button { border: 0; background: none; color: #fff; display: flex; flex-direction: column; align-items: center; gap: 8px; font-size: 12.5px; }
+.call-btns i { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; font-style: normal; font-size: 26px; background: rgba(255,255,255,.22); }
+.call-btns .end i, .call-btns .no i { background: #ff4b4b; }
+.call-btns .yes i { background: #33c15a; }
+.call-btns .off i { background: #fff; color: #333; }
+.bub.callcard { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.bub.callcard .ci { width: 34px; height: 34px; border-radius: 50%; background: #8fc3df; color: #fff; display: grid; place-items: center; font-size: 16px; flex: none; }
+.bub.callcard small { display: block; color: #8a99a4; font-size: 11.5px; }

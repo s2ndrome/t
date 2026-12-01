@@ -20,7 +20,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
@@ -151,6 +151,9 @@ DEFAULTS = {
     'nudge_quiet': '0-8',
     'nudge_max': 2,
     'nudge_mode': 'gap',
+    'call_model': 'gemini-2.5-flash-native-audio-preview-09-2025',
+    'call_voice': 'Charon',
+    'call_ai': 'some',
     'nudge_per_day': 3,
     'youtube': True,
     'youtube_minutes': 10,
@@ -510,6 +513,10 @@ def load_store():
     view = []                       # AI 에게 보여 줄 땐 OOC 를 뺀 대화 (지시만 있던 메시지는 없는 걸로)
     for r in s['chat']:
         t = re.sub(r'[ \t]{2,}', ' ', OOC_RE.sub(' ', str(r.get('text') or ''))).strip()
+        if r.get('call'):
+            t = call_text(r)
+        elif CALL.fullmatch(t) and r.get('call_state'):
+            t += {'answered': ' (받아서 통화함)', 'declined': ' (상대가 거절함)', 'missed': ' (상대가 안 받음)'}.get(r['call_state'], '')
         if r.get('from') == 'me' and not t and not r.get('img') and not r.get('audio'):
             continue
         view.append(dict(r, text=t))
@@ -554,6 +561,19 @@ def memory(store):
 
 # ---------------------------------------------------------------- 답을 말풍선으로
 PHOTO = re.compile(r'\(\s*사진\s*[:：]\s*([^()]+?)\s*\)')
+CALL = re.compile(r'\[\s*(보이스톡|페이스톡)\s*\]')
+CALL_RULE = ('- 아주 가끔(목소리가 너무 듣고 싶거나, 문자로 하기엔 긴 얘기일 때) 말풍선 하나를 통째로 [보이스톡] 또는 [페이스톡] 으로 보내면 '
+             '{user}에게 전화를 거는 거야. 하루에 한두 번 이하로, 정말 그럴 만할 때만.')
+
+
+def call_text(r):
+    """통화 기록 → 대화 기록용 글"""
+    kind = '페이스톡' if r.get('call') == 'face' else '보이스톡'
+    sec = int(r.get('dur') or 0)
+    if r.get('call_state') == 'canceled' or not sec:
+        return f"({kind}를 걸었다가 연결 전에 끊음)"
+    body = clip(re.sub(r'\s+', ' ', r.get('transcript') or ''), 1500)
+    return f"({kind} {sec // 60}분 {sec % 60}초 통화" + (f" · 통화 내용: {body}" if body else '') + ')'
 PHOTO_RULE = ('- 아주 가끔(대화 여러 번에 한 번 정도), 상황에 어울릴 때만 사진을 보낼 수 있어. '
               '그때는 말풍선 하나를 통째로 (사진: 무엇을 찍은 사진인지 짧은 설명) 형식으로 써. 괄호는 사진에만 써.')
 SENT_END = re.compile(r'(?<=[.!?…~])\s+(?=\S)')
@@ -575,6 +595,7 @@ def bubbles(cfg, text):
     limit = int(C(cfg, 'max_bubbles'))
     name = re.escape(C(cfg, 'ai_name'))
     text = PHOTO.sub(lambda m: f'\n(사진: {m.group(1).strip()})\n', clean(text))
+    text = CALL.sub(lambda m: f'\n[{m.group(1)}]\n', text)
     parts = []
     for p in re.split(r'\n+', text):
         p = re.sub(rf'^{name}\s*[:：]\s*', '', p.strip()).strip().strip('"“”').strip()
@@ -583,11 +604,11 @@ def bubbles(cfg, text):
     if C(cfg, 'one_sentence'):      # 말풍선 하나에 한 문장
         out = []
         for p in parts:
-            out += [p] if PHOTO.fullmatch(p) else [x.strip() for x in SENT_END.split(p) if x.strip()]
+            out += [p] if PHOTO.fullmatch(p) or CALL.fullmatch(p) else [x.strip() for x in SENT_END.split(p) if x.strip()]
         parts = out
     while len(parts) > limit:       # 넘치면 뒤에서부터 옆 말풍선과 합침 (말이 잘리지 않게, 사진은 따로)
         i = next((i for i in range(len(parts) - 1, 0, -1)
-                  if not PHOTO.fullmatch(parts[i]) and not PHOTO.fullmatch(parts[i - 1])), None)
+                  if not any(X.fullmatch(parts[j]) for X in (PHOTO, CALL) for j in (i, i - 1))), None)
         if i is None:
             parts = parts[:limit]
             break
@@ -786,7 +807,8 @@ def make_chat(store, cfg):
               f"- 말풍선마다 줄을 바꿔. 메시지 본문만 (이름표·시각 표시 없이).\n"
               f"{REPLY_RULE}"
               f"{reply_style(cfg, pending, target)}"
-              f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}")
+              f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}"
+              + (f"\n{names(cfg, CALL_RULE)}" if str(C(cfg, 'call_ai')) != 'off' else ''))
     if imgs:
         prompt += fix_josa(f'\n- {u}이(가) 사진을 보냈어 (첨부). 사진을 직접 보고 그 내용에 맞게 반응해.')
     tail = ''
@@ -1015,6 +1037,8 @@ def make_nudge(store, cfg, decided=False):
     situation = (f"마지막 대화 뒤로 {int(gap * 60)}분 지났어. 네가 먼저 메시지를 보내." if gap < 1 else
                  f"마지막 대화 뒤로 {int(gap)}시간 지났어. 네가 먼저 메시지를 보내.") if free else f"{u}에게서 {int(gap)}시간째 연락이 없어. 네가 먼저 메시지를 보내."
     rule = P(cfg, 'nudge', NUDGE_FREE_RULE if free else NUDGE_RULE)
+    if str(C(cfg, 'call_ai')) != 'off':
+        rule += '\n' + CALL_RULE
     prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}. {situation}\n\n") +
               f"# 기억\n{memory(store)}\n\n# 마지막 대화\n{history(store, cfg)}\n\n"
               f"# 쓰는 법\n{names(cfg, rule)}\n"
@@ -1041,7 +1065,8 @@ def notify(patch):
     if patch.get('ping'):
         body, tag = '🔔 알림이 잘 와요', 'ping'
     elif patch.get('chat'):
-        body = '\n'.join('사진' if PHOTO.fullmatch(r['text']) else r['text'] for r in patch['chat'])
+        body = '\n'.join('사진' if PHOTO.fullmatch(r['text']) else ('📞 ' + r['text'].strip('[] ') + '이 왔어요') if CALL.fullmatch(r['text']) else r['text']
+                         for r in patch['chat'])
         tag = 'chat'
     elif patch.get('letter'):
         body, tag = '✉ 오늘의 편지가 도착했어요', 'letter'
@@ -1166,6 +1191,32 @@ def make_memory(store, cfg, extra_chat=(), letter=None, force=False):
     return out
 
 
+# ---------------------------------------------------------------- 보이스톡 · 페이스톡: 통화용 임시 키 (한 번만 쓰고 몇 분 뒤 만료)
+CALL_FILE = 'data/call.json'
+
+
+def make_call(cfg):
+    """브라우저가 Gemini Live(실시간 음성)에 직접 붙을 수 있게, AI Studio 키로 1회용 임시 키를 만들어 암호화해 둠. 진짜 키는 브라우저에 안 감"""
+    t = datetime.now(timezone.utc)
+    info = {'model': str(C(cfg, 'call_model')), 'voice': str(C(cfg, 'call_voice')), 'at': stamp(), 'exp': (t + timedelta(minutes=10)).isoformat()}
+    if os.environ.get('AI_MOCK'):
+        return {'call_token': dict(info, token='mock-token')}
+    key = next((os.environ.get(n, '').strip() for n in KEY_NAMES if os.environ.get(n, '').strip()), '')
+    if not key:
+        sys.exit('보이스톡·페이스톡은 AI Studio 키(GEMINI_API_KEY)가 필요해요. aistudio.google.com 에서 받아 Secret 에 넣어 주세요.')
+    import warnings
+    warnings.filterwarnings('ignore')
+    from google import genai
+    client = genai.Client(api_key=key, http_options={'api_version': 'v1alpha'})
+    tok = client.auth_tokens.create(config={
+        'uses': 1,
+        'expire_time': t + timedelta(minutes=40),
+        'new_session_expire_time': t + timedelta(minutes=10),
+        'http_options': {'api_version': 'v1alpha'},
+    })
+    return {'call_token': dict(info, token=tok.name)}
+
+
 # ---------------------------------------------------------------- 결과 덧붙이기
 def archive(chat):
     month = now().strftime('%Y-%m')
@@ -1220,6 +1271,8 @@ def apply(store, patch):
     archive(store['chat'])                       # 지난달까지 대화는 월별 기록으로 (지워지기 전에)
     cut = (now() - timedelta(days=KEEP_DAYS)).strftime('%Y-%m-%d')
     store['chat'] = sorted((r for r in store['chat'] if r['at'][:10] >= cut), key=lambda r: r['at'])
+    if patch.get('call_token'):
+        write(CALL_FILE, patch['call_token'])
     store['updated_at'] = stamp()
     return store
 
@@ -1227,7 +1280,7 @@ def apply(store, patch):
 def main():
     global TZ
     ap = argparse.ArgumentParser()
-    ap.add_argument('mode', choices=['run', 'chat', 'letter', 'reply', 'memory', 'nudge', 'ping', 'rp', 'tick', 'apply', 'notify'])
+    ap.add_argument('mode', choices=['run', 'chat', 'letter', 'reply', 'memory', 'nudge', 'ping', 'rp', 'call', 'tick', 'apply', 'notify'])
     ap.add_argument('--action', default='reply')
     ap.add_argument('patch', nargs='?')
     ap.add_argument('--date', default='')
@@ -1243,7 +1296,7 @@ def main():
             q = json.loads(unseal(os.environ.get('Q') or ''))
         except Exception:
             sys.exit('요청을 풀지 못했어요. 사이트의 열쇠와 Secret VAULT_KEY 가 같은지 확인해 주세요.')
-        a.mode = q.get('mode') if q.get('mode') in ('chat', 'letter', 'reply', 'memory', 'ping', 'rp') else 'chat'
+        a.mode = q.get('mode') if q.get('mode') in ('chat', 'letter', 'reply', 'memory', 'ping', 'rp', 'call') else 'chat'
         a.action = str(q.get('action') or 'reply')
         a.date = str(q.get('date') or '')
         a.force = str(q.get('force')).lower() == 'true'
@@ -1293,6 +1346,8 @@ def main():
         patch = {'ping': True}
     elif a.mode == 'rp':
         patch = make_rp(store, cfg, a.action)
+    elif a.mode == 'call':
+        patch = make_call(cfg)
     else:
         patch = make_memory(store, cfg, force=True)
     if patch and a.out:

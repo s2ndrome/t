@@ -9,6 +9,7 @@
     var STORE0 = function () { return { chat: [], letters: {}, memory: { summary: '', upto: '' } }; };
     var OOC_RE = /\*\s*OOC\s*[:：][\s\S]*?\*/gi;
     var PHOTO_RE = /^\(\s*사진\s*[:：]\s*([^()]+?)\s*\)$/;
+    var CALL_RE = /^\[\s*(보이스톡|페이스톡)\s*\]$/;
     var WEEK = '일월화수목금토';
 
     var DEF = {
@@ -24,6 +25,7 @@
         provider: 'vertex', vertex_location: 'global', youtube: true, youtube_minutes: 10,
         nudge: false, nudge_hours: 6, nudge_quiet: '0-8', nudge_max: 2, nudge_mode: 'gap', nudge_per_day: 3, short_style: 'some',
         short_every: 10, short_count: 12, short_chars: 150, web_search: false, safety: 'off',
+        call_model: 'gemini-2.5-flash-native-audio-preview-09-2025', call_voice: 'Charon', call_ai: 'some', call_note: '', call_captions: true,
         rp: { style: '', user_note: '', note: '', first: '', format: '', models: [], think: '', history: 20, kakao: 15, cmds: '',
               len_on: true, len_min: 700, len_max: 1200, max_tokens: 8192, web: false }
     };
@@ -252,7 +254,7 @@
             var r = await Core.readJSON(CHAT, STORE0()); setStore(r.data);
             var c = await Core.readJSON(CONFIG, null); if (!draft) { cfg = c.data || {}; cfgExists = !!c.data; }
             if (tab === 'chat') renderChat(); else if (tab === 'rooms') renderRooms(); else if (tab === 'rp') renderRp(); else if (tab === 'letters') renderLetters(); else if (tab === 'letterView' && openLetter) renderLetter(openLetter);
-            header(); firstMessage();
+            header(); firstMessage(); checkIncoming(store.chat.slice(-3));
         } catch (e) { if (!quiet) fail(e); }
     }
     async function enter(fresh) {
@@ -321,10 +323,21 @@
     function rowHTML(m, first, last, retry) {
         var me = m.from === 'me', vis = visible(m.text), body = '';
         if (m.img) body += '<div class="pic' + (m.land ? ' land' : '') + '" data-img="' + esc(m.img) + '"><img alt=""' + (m._url ? ' src="' + m._url + '"' : '') + '></div>';
-        if (!me && PHOTO_RE.test(vis)) body += '<div class="pic photo-card"><span class="cam">📷</span><span>' + esc(PHOTO_RE.exec(vis)[1]) + '</span></div>';
+        var cm = CALL_RE.exec(vis);
+        if (m.call) {
+            var ck = m.call === 'face' ? '페이스톡' : '보이스톡';
+            body += '<div class="bub callcard" data-callback="' + m.call + '"><span class="ci">' + (m.call === 'face' ? '📹' : '📞') + '</span><span>' +
+                (m.dur ? ck + ' 해요<small>' + dur(m.dur) + '</small>' : '취소된 ' + ck + '<small>눌러서 다시 걸기</small>') + '</span></div>';
+            vis = '';
+        } else if (cm) {
+            var st = { answered: '통화함', declined: '거절함', missed: '부재중' }[m.call_state] || (me ? '' : '눌러서 받기');
+            body += '<div class="bub callcard" data-callback="' + (cm[1] === '페이스톡' ? 'face' : 'voice') + '"' + (me ? '' : ' data-callin="' + esc(m.id) + '"') + '><span class="ci">' +
+                (cm[1] === '페이스톡' ? '📹' : '📞') + '</span><span>' + (m.call_state === 'missed' || m.call_state === 'declined' ? '부재중 ' : '') + cm[1] + '<small>' + st + '</small></span></div>';
+            vis = '';
+        } else if (!me && PHOTO_RE.test(vis)) body += '<div class="pic photo-card"><span class="cam">📷</span><span>' + esc(PHOTO_RE.exec(vis)[1]) + '</span></div>';
         else if (vis) body += '<div class="bub txt">' + linkify(vis) + '</div>';
         if (m.audio) body += '<div class="bub voice" data-audio="' + esc(m.audio) + '"' + (m._url ? ' data-url="' + m._url + '"' : '') + '><span class="pl">▶</span><span class="wave"></span><span>' + dur(m.dur) + '</span></div>';
-        if (!m.img && !m.audio && !vis) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
+        if (!m.img && !m.audio && !vis && !m.call && !cm) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
         var unread = me && m.at > (store.answered_upto || '') && m.at > readMark && !oocOnly(m.text);
         var meta = '<span class="meta">' + (unread ? '<span class="one">1</span>' : '') + (m.fav ? '<span class="fav">♥</span>' : '') +
             (last ? '<span>' + timeLabel(m.at) + '</span>' : '') + '</span>';
@@ -361,6 +374,12 @@
         if (pic && $('img', pic).src) { var v = $('#viewer'); $('img', v).src = $('img', pic).src; v.hidden = false; return; }
         if (e.target.closest('[data-retry]')) { failed = false; runChat(); return; }
         var vb = e.target.closest('.bub.voice'); if (vb && vb.dataset.audio !== 'uploading') { playVoice(vb); return; }
+        var cc = e.target.closest('.bub.callcard');
+        if (cc) {
+            var inId = cc.dataset.callin, im = inId && store.chat.find(function (r) { return r.id === inId; });
+            if (im && !im.call_state && Date.now() - new Date(im.at).getTime() < 3 * 60000) ringIn(im); else startCall(cc.dataset.callback);
+            return;
+        }
         if (e.target.closest('img.av[data-ai]')) { var pv = $('#viewer'); $('img', pv).src = avURL; pv.hidden = false; return; }
         var chip = e.target.closest('.ooc');
         if (chip) { var now = Date.now(); if (now - lastTap < 400) editMsg(chip.closest('.row').dataset.id); lastTap = now; }
@@ -595,6 +614,7 @@
             else if (tab === 'rooms') renderRooms();
         }
         revealing = false; badge();
+        checkIncoming(rows);
     }
 
     // ---------------------------------------------------------------- 채팅: 꾹 누르기 메뉴
@@ -709,6 +729,8 @@
         if (!m) return '대화를 시작해 보세요';
         if (m.img) return '사진을 보냈습니다.';
         if (m.audio) return '음성메시지';
+        if (m.call) return (m.call === 'face' ? '페이스톡' : '보이스톡') + (m.dur ? ' 해요 ' + dur(m.dur) : ' 취소');
+        if (CALL_RE.test(visible(m.text))) return '📞 ' + visible(m.text).replace(/[\[\]\s]/g, '');
         var v = visible(m.text);
         if (PHOTO_RE.test(v)) return '사진';
         return v || 'OOC';
@@ -955,6 +977,259 @@
         on('csLore', function (el) { $('#csLoreV', b).textContent = (+el.value).toLocaleString() + '자'; csSet('lore_budget', +el.value); });
     }
 
+    // ---------------------------------------------------------------- 보이스톡 · 페이스톡 (Gemini Live 실시간 음성: 브라우저가 직접 연결, 1회용 임시 키는 Actions가 만들어 줌)
+    var call = null, handledCalls = {};
+    var LIVE_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?access_token=';
+    $('#btnCall').onclick = function () {
+        var r = this.getBoundingClientRect();
+        menu(r.left - 90, r.bottom + 4, [['📞  보이스톡', function () { startCall('voice'); }], ['📹  페이스톡', function () { startCall('face'); }]]);
+    };
+    function checkIncoming(rows) {
+        if (call) return;
+        (rows || []).forEach(function (m) {
+            if (call || m.from !== 'ai' || m.call_state || handledCalls[m.id] || !CALL_RE.test(visible(m.text))) return;
+            if (Date.now() - new Date(m.at).getTime() > 3 * 60000) return;     // 3분 지난 건 부재중으로만
+            ringIn(m);
+        });
+    }
+    function callUI(phase) {
+        var c = $('#call'), face = call.kind === 'face';
+        c.hidden = false; c.className = 'call' + (face ? ' face' : '') + (phase === 'incoming' || phase === 'dialing' ? ' ringing' : '') + (phase === 'on' ? ' on' : '');
+        $('#callBg').style.backgroundImage = 'url("' + avURL + '")';
+        $('#callAv').src = avURL; $('#callName').textContent = C('ai_name') || 'AI';
+        $('#callKind').textContent = face ? '페이스톡' : '보이스톡';
+        var B = function (cls, icon, label, fn) { return { cls: cls, icon: icon, label: label, fn: fn }; }, btns;
+        if (phase === 'incoming') {
+            $('#callState').textContent = (face ? '페이스톡' : '보이스톡') + ' 수신 중…';
+            btns = [B('no', '✕', '거절', function () { declineCall('declined'); }), B('yes', face ? '📹' : '📞', '수락', acceptCall)];
+        } else {
+            if (phase === 'dialing') $('#callState').textContent = '연결 중…';
+            btns = [B(call.muted ? 'off' : '', call.muted ? '🔇' : '🎙', call.muted ? '음소거 해제' : '음소거', function () { call.muted = !call.muted; callUI(call.phase); }),
+                    B(cfgCap() ? 'off' : '', '💬', '자막', function () { capOn(!cfgCap()); callUI(call.phase); })];
+            if (face) btns.push(B('', '🔄', '카메라 전환', flipCam));
+            btns.push(B('end', '✕', '종료', function () { endCall(); }));
+        }
+        call.phase = phase;
+        var box = $('#callBtns'); box.innerHTML = '';
+        btns.forEach(function (b) {
+            var el = document.createElement('button'); el.className = b.cls; el.innerHTML = '<i>' + b.icon + '</i>' + b.label;
+            el.onclick = b.fn; box.appendChild(el);
+        });
+        $('#callCap').hidden = !(cfgCap() && phase === 'on');
+    }
+    var capPref = null;
+    function cfgCap() { return capPref !== null ? capPref : C('call_captions') !== false; }
+    function capOn(v) { capPref = v; }
+    // 신호음 (카톡 느낌 두 음)
+    function ring(on) {
+        if (!call) return;
+        if (!on) { if (call.ringT) clearInterval(call.ringT); call.ringT = null; return; }
+        var ctx = call.out, beep = function () {
+            [0, 0.42].forEach(function (d, i) {
+                var o = ctx.createOscillator(), g = ctx.createGain(); o.frequency.value = i ? 784 : 659; g.gain.value = 0.0001;
+                o.connect(g); g.connect(ctx.destination); var t = ctx.currentTime + d;
+                g.gain.exponentialRampToValueAtTime(0.18, t + 0.03); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.38); o.start(t); o.stop(t + 0.4);
+            });
+            if (call.dir === 'in' && navigator.vibrate) navigator.vibrate(400);
+        };
+        beep(); call.ringT = setInterval(beep, 2200);
+    }
+    function newCall(kind, dir, msg) {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        call = { kind: kind, dir: dir, msg: msg || null, lines: [], muted: false, at: stamp(), t0: 0, out: new AC(), play: 0, srcs: [], facing: 'user' };
+        if (call.out.resume) call.out.resume();
+    }
+    function ringIn(m) {
+        if (call) return;
+        handledCalls[m.id] = 1;
+        newCall(CALL_RE.exec(visible(m.text))[1] === '페이스톡' ? 'face' : 'voice', 'in', m);
+        callUI('incoming'); ring(true);
+        call.tokenP = getToken();                          // 울리는 동안 미리 연결 준비
+        call.missT = setTimeout(function () { if (call && call.phase === 'incoming') declineCall('missed'); }, 45000);
+    }
+    async function startCall(kind) {
+        if (call) return;
+        newCall(kind, 'out');
+        callUI('dialing'); ring(true);
+        call.tokenP = getToken();
+        await connectCall();
+    }
+    async function acceptCall() {
+        clearTimeout(call.missT); callUI('dialing');
+        if (call.msg) markCall(call.msg.id, 'answered');
+        await connectCall();
+    }
+    function declineCall(state) {
+        if (!call) return;
+        var m = call.msg; clearTimeout(call.missT); ring(false); closeCall();
+        if (m) markCall(m.id, state);
+    }
+    async function markCall(id, state) {
+        var fn = function (d) { (d.chat || []).forEach(function (r) { if (r.id === id) r.call_state = state; }); };
+        fn(store); renderChat(true);
+        try { setStore(await Core.modifyJSON(CHAT, STORE0(), fn, '통화')); } catch (e) {}
+    }
+    async function getToken() {   // Actions가 1회용 임시 키를 만들어 data/call.json 에 암호화해 둠
+        var since = stamp(), old = store.updated_at, res = await Core.runAI('call');
+        if (res !== 'success') throw new Error('통화 연결 준비 실패 (AI Studio 키 GEMINI_API_KEY가 있는지 확인)');
+        for (var i = 0; i < 8; i++) {
+            var t = (await Core.readJSON('data/call.json', null)).data;
+            if (t && t.token && t.at >= since.slice(0, 19)) return t;
+            await sleep(2500);
+        }
+        throw new Error('통화 연결을 준비하지 못했어요. Secret에 AI Studio 키(GEMINI_API_KEY)가 있는지, 설정의 통화 모델 이름이 맞는지 확인해 주세요.');
+    }
+    async function connectCall() {
+        var c = call, tok;
+        try {
+            c.mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+            if (c.kind === 'face') await openCam(c);
+            tok = await c.tokenP;
+        } catch (e) {
+            if (call === c) { toast(e && e.name === 'NotAllowedError' ? '마이크·카메라 권한을 허용해 주세요' : (e.message || '연결하지 못했어요'), 3500); endCall(true); }
+            return;
+        }
+        if (call !== c) return;
+        var ws = c.ws = new WebSocket(LIVE_URL + encodeURIComponent(tok.token));
+        ws.onopen = function () {
+            ws.send(JSON.stringify({ setup: {
+                model: 'models/' + String(tok.model).replace(/^models\//, ''),
+                generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: tok.voice || 'Charon' } } } },
+                systemInstruction: { parts: [{ text: callPrompt(c.kind) }] },
+                inputAudioTranscription: {}, outputAudioTranscription: {}
+            } }));
+        };
+        ws.onmessage = async function (ev) {
+            var msg; try { msg = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text()); } catch (e) { return; }
+            if (call !== c) return;
+            if (msg.setupComplete) return onConnected(c);
+            var sc = msg.serverContent; if (!sc) { if (msg.goAway) toast('곧 통화가 끊겨요', 2500); return; }
+            if (sc.interrupted) stopPlay(c);
+            ((sc.modelTurn && sc.modelTurn.parts) || []).forEach(function (p) { if (p.inlineData && p.inlineData.data) playPcm(c, p.inlineData.data, p.inlineData.mimeType); });
+            if (sc.outputTranscription && sc.outputTranscription.text) addLine(c, 'ai', sc.outputTranscription.text);
+            if (sc.inputTranscription && sc.inputTranscription.text) addLine(c, 'me', sc.inputTranscription.text);
+        };
+        ws.onclose = function (ev) { if (call === c) { if (!c.t0) toast('연결이 끊겼어요 (' + (ev.reason || ev.code) + ')', 3500); endCall(); } };
+        ws.onerror = function () {};
+    }
+    function onConnected(c) {
+        ring(false); c.t0 = Date.now(); callUI('on');
+        c.timer = setInterval(function () { $('#callState').textContent = dur((Date.now() - c.t0) / 1000); }, 500);
+        $('#callState').textContent = '0:00';
+        startMic(c);
+        if (c.kind === 'face') c.camT = setInterval(function () { sendFrame(c); }, 1000);
+        var u = C('user_name') || '나';
+        c.ws.send(JSON.stringify({ clientContent: { turns: [{ role: 'user', parts: [{ text: c.dir === 'in'
+            ? names('(네가 건 ' + (c.kind === 'face' ? '페이스톡' : '보이스톡') + '을 {user}이(가) 방금 받았어. 네가 먼저 말해.)')
+            : names('({user}이(가) 건 ' + (c.kind === 'face' ? '페이스톡' : '보이스톡') + '을 네가 방금 받았어. 받는 말부터 해.)') }] }], turnComplete: true } }));
+    }
+    function callPrompt(kind) {
+        var P = (cfg && cfg.prompt) || {}, u = C('user_name') || '나', a = C('ai_name') || 'AI', parts = [];
+        [['main', ''], ['character', '{ai} 캐릭터'], ['scenario', '상황·세계관'], ['user', '{user}에 대해'], ['style', '문체'], ['examples', '말투 예시'], ['rules', '절대 규칙']].forEach(function (x) {
+            if (P[x[0]]) parts.push((x[1] ? names(x[1]) + '\n' : '') + names(P[x[0]]));
+        });
+        var recent = store.chat.slice(-25), scan = recent.map(function (r) { return r.text || ''; }).join('\n').toLowerCase(), used = 0, lore = [];
+        (cfg.lorebook || []).forEach(function (e) {
+            if (e.enabled === false || !e.content) return;
+            var hit = e.always || (e.keys || []).some(function (k) { return k && scan.indexOf(String(k).toLowerCase()) >= 0; });
+            if (hit && used + e.content.length <= +C('lore_budget')) { used += e.content.length; lore.push(names(e.content)); }
+        });
+        if (lore.length) parts.push('로어북 (참고 설정)\n' + lore.join('\n\n'));
+        var mem = [(store.memory || {}).summary || ''].concat((store.short || []).map(function (b) { return '- ' + b.summary; })).filter(Boolean).join('\n');
+        if (mem) parts.push('기억\n' + mem);
+        var lines = recent.filter(function (r) { return !r.call; }).map(function (r) {
+            var t = visible(r.text) || (r.img ? '(사진)' : r.audio ? '(음성 메시지)' : ''); return t ? (r.from === 'me' ? u : a) + ': ' + t : '';
+        }).filter(Boolean);
+        if (lines.length) parts.push('방금 전까지 카톡 (통화 직전 흐름)\n' + lines.join('\n'));
+        var oocs = []; store.chat.forEach(function (r) { if (r.from === 'me') (String(r.text || '').match(OOC_RE) || []).forEach(function (o) { oocs.push(o.replace(/^\*\s*OOC\s*[:：]\s*|\s*\*$/gi, '')); }); });
+        if (oocs.length) parts.push(names('{user}의 지시 (OOC, 언급하지 말고 따를 것)\n') + oocs.map(function (o) { return '- ' + o; }).join('\n'));
+        parts.push(names('# 지금\n' + dateLabel(stamp().slice(0, 10)) + ' ' + stamp().slice(11, 16) + '. 너는 {ai}. 지금 {user}와(과) ' + (kind === 'face' ? '페이스톡(영상 통화)' : '보이스톡(음성 통화)') + ' 중이야.\n' +
+            '- 진짜 전화처럼 말해. 한 번에 한두 문장으로 짧게 주고받고, 상대 말을 끝까지 들어.\n' +
+            '- 지문·괄호·별표·이모티콘·목록은 절대 쓰지 마. 소리로 나가는 말만. 웃음, 한숨, 말끝 흐리기 같은 자연스러운 말투는 좋아.\n' +
+            '- 한국어로, 캐릭터의 말투 그대로.\n' +
+            (kind === 'face' ? '- {user}의 카메라 화면이 실시간으로 보여. 표정, 옷, 장소 등 보이는 것에 자연스럽게 반응해. 화면이 어두우면 안 보인다고 해.\n' : '') +
+            (C('call_note') ? '\n# 통화 노트\n' + C('call_note') : '')));
+        return parts.join('\n\n');
+    }
+    // 마이크 → 16kHz PCM → 보내기
+    async function startMic(c) {
+        var AC = window.AudioContext || window.webkitAudioContext;
+        c.inCtx = new AC(); if (c.inCtx.resume) c.inCtx.resume();
+        var src = c.inCtx.createMediaStreamSource(c.mic), rate = c.inCtx.sampleRate, buf = [];
+        var onFrame = function (f) {
+            if (!call || call !== c || c.muted || !c.ws || c.ws.readyState !== 1) return;
+            var ratio = rate / 16000, n = Math.floor(f.length / ratio);
+            for (var i = 0; i < n; i++) { var v = Math.max(-1, Math.min(1, f[Math.floor(i * ratio)])); buf.push(v < 0 ? v * 0x8000 : v * 0x7fff); }
+            if (buf.length >= 1600) {
+                var pcm = new Int16Array(buf); buf = [];
+                c.ws.send(JSON.stringify({ realtimeInput: { audio: { data: Core.b64(new Uint8Array(pcm.buffer)), mimeType: 'audio/pcm;rate=16000' } } }));
+            }
+        };
+        try {
+            var code = 'class C extends AudioWorkletProcessor{process(i){if(i[0]&&i[0][0])this.port.postMessage(i[0][0].slice(0));return true}}registerProcessor("cap",C)';
+            await c.inCtx.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'application/javascript' })));
+            c.node = new AudioWorkletNode(c.inCtx, 'cap'); c.node.port.onmessage = function (e) { onFrame(e.data); };
+            src.connect(c.node);
+        } catch (e) {                                       // 옛 브라우저
+            c.node = c.inCtx.createScriptProcessor(2048, 1, 1); c.node.onaudioprocess = function (e) { onFrame(e.inputBuffer.getChannelData(0)); };
+            src.connect(c.node); c.node.connect(c.inCtx.destination);
+        }
+    }
+    // 캐릭터 목소리 (24kHz PCM) 이어서 재생, 끼어들면 멈춤
+    function playPcm(c, b64, mime) {
+        var u8 = Core.unb64(b64), n = u8.length >> 1, dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+        var rate = +((/rate=(\d+)/.exec(mime || '') || [])[1] || 24000), ab = c.out.createBuffer(1, n, rate), ch = ab.getChannelData(0);
+        for (var i = 0; i < n; i++) ch[i] = dv.getInt16(i * 2, true) / 32768;
+        var s = c.out.createBufferSource(); s.buffer = ab; s.connect(c.out.destination);
+        var at = Math.max(c.play, c.out.currentTime + 0.03); s.start(at); c.play = at + ab.duration;
+        c.srcs.push(s); s.onended = function () { c.srcs = c.srcs.filter(function (x) { return x !== s; }); };
+    }
+    function stopPlay(c) { c.srcs.forEach(function (s) { try { s.stop(); } catch (e) {} }); c.srcs = []; c.play = 0; }
+    function addLine(c, who, text) {
+        var last = c.lines[c.lines.length - 1];
+        if (last && last.who === who) last.text += text; else c.lines.push({ who: who, text: text });
+        var cap = $('#callCap');
+        cap.innerHTML = c.lines.slice(-4).map(function (l) { return '<p class="' + l.who + '">' + esc(l.text) + '</p>'; }).join('');
+        cap.scrollTop = cap.scrollHeight;
+    }
+    async function openCam(c) {
+        if (c.cam) c.cam.getTracks().forEach(function (t) { t.stop(); });
+        c.cam = await navigator.mediaDevices.getUserMedia({ video: { facingMode: c.facing, width: { ideal: 640 }, height: { ideal: 640 } } });
+        var v = $('#callSelf'); v.srcObject = c.cam; v.hidden = false; v.classList.toggle('back', c.facing !== 'user');
+    }
+    async function flipCam() { if (!call) return; call.facing = call.facing === 'user' ? 'environment' : 'user'; try { await openCam(call); } catch (e) { toast('카메라를 바꾸지 못했어요'); } }
+    function sendFrame(c) {
+        var v = $('#callSelf'); if (!v.videoWidth || !c.ws || c.ws.readyState !== 1) return;
+        var s = Math.min(1, 640 / Math.max(v.videoWidth, v.videoHeight)), cv = c.cv || (c.cv = document.createElement('canvas'));
+        cv.width = Math.round(v.videoWidth * s); cv.height = Math.round(v.videoHeight * s);
+        cv.getContext('2d').drawImage(v, 0, 0, cv.width, cv.height);
+        var data = cv.toDataURL('image/jpeg', 0.6).split(',')[1];
+        c.ws.send(JSON.stringify({ realtimeInput: { video: { data: data, mimeType: 'image/jpeg' } } }));
+    }
+    function closeCall() {
+        var c = call; if (!c) return; call = null;
+        if (c.ringT) clearInterval(c.ringT);
+        clearInterval(c.timer); clearInterval(c.camT); clearTimeout(c.missT);
+        try { if (c.ws) c.ws.close(); } catch (e) {}
+        [c.mic, c.cam].forEach(function (s) { if (s) s.getTracks().forEach(function (t) { t.stop(); }); });
+        try { stopPlay(c); } catch (e) {}
+        [c.inCtx, c.out].forEach(function (x) { try { if (x && x.close) x.close(); } catch (e) {} });
+        $('#call').hidden = true; $('#callSelf').hidden = true; $('#callSelf').srcObject = null;
+        return c;
+    }
+    async function endCall(quiet) {
+        var c = closeCall(); if (!c) return;
+        var sec = c.t0 ? Math.round((Date.now() - c.t0) / 1000) : 0;
+        if (!sec && c.dir === 'in') return;                 // 받기 전에 끊긴 수신은 기록 안 함
+        var a = C('ai_name') || 'AI', u = C('user_name') || '나';
+        var row = { id: uid('c'), from: c.dir === 'in' ? 'ai' : 'me', text: '', call: c.kind, dur: sec, at: c.at,
+                    transcript: c.lines.map(function (l) { return (l.who === 'me' ? u : a) + ': ' + l.text.trim(); }).join('\n') };
+        if (!sec) row.call_state = 'canceled';
+        store.chat.push(row); renderChat(); scrollBottom();
+        try { setStore(await Core.modifyJSON(CHAT, STORE0(), function (d) { d.chat = d.chat || []; if (!d.chat.some(function (x) { return x.id === row.id; })) d.chat.push(row); }, '통화')); renderChat(); }
+        catch (e) { if (!quiet) fail(e); }
+    }
+
     // ---------------------------------------------------------------- 편지
     function renderLetters() {
         var days = Object.keys(store.letters || {}).sort().reverse(), today = letterDay(), html = [];
@@ -1137,6 +1412,18 @@
             fld('rp.kakao', '참고할 카톡 수', '최근 N개', 'num', { min: 0, max: 100 }) + '</div><br>' +
             fld('rp.web', '웹 검색 (Gemini만)', '', 'chk') +
             fld('rp.models', '행동용 모델', '비우면 메시지용 모델. 긴 글이라 좋은 모델 추천 (한 줄에 하나)', 'lines', { ph: '예: gemini-4-carbon' }) + '</details>');
+
+        // 보이스톡 · 페이스톡
+        var VOICES = [['Charon', 'Charon (차분 · 낮은 남성)'], ['Orus', 'Orus (단단한 남성)'], ['Fenrir', 'Fenrir (들뜬 남성)'], ['Puck', 'Puck (밝은 남성)'],
+                      ['Kore', 'Kore (단단한 여성)'], ['Aoede', 'Aoede (산뜻한 여성)'], ['Leda', 'Leda (어린 여성)'], ['Zephyr', 'Zephyr (밝은 여성)']];
+        h.push('<details class="card"><summary>보이스톡 · 페이스톡<span class="sum-sub">실시간 통화</span></summary>' +
+            '<p class="desc">통화는 구글 Gemini Live(실시간 음성)에 브라우저가 직접 연결돼요. 걸 때마다 Actions가 1회용 임시 키를 만들어서 연결까지 20~40초 걸려요. ' +
+            '<b>AI Studio 키(Secret GEMINI_API_KEY)</b>가 꼭 있어야 해요 (버텍스로는 안 돼요).</p>' +
+            fld('call_model', '통화 모델', 'AI Studio의 Live(실시간) 모델 이름', 'text', { ph: DEF.call_model }) +
+            fld('call_voice', '목소리', '', 'sel', { options: VOICES.concat(VOICES.some(function (v) { return v[0] === draft.call_voice; }) || !draft.call_voice ? [] : [[draft.call_voice, draft.call_voice]]) }) +
+            fld('call_ai', '캐릭터가 먼저 전화 걸기', '카톡·먼저 연락하기 중에 가끔 [보이스톡]/[페이스톡]을 걸어요', 'sel', { options: [['off', '끄기'], ['some', '가끔']] }) +
+            fld('call_captions', '통화 중 자막 보이기', '', 'chk') +
+            fld('call_note', '통화 노트', '통화할 때만 쓰는 지시 (예: 목소리 톤, 말 빠르기, 부르는 호칭)', 'area') + '</details>');
 
         // 먼저 연락하기
         h.push('<details class="card"><summary>먼저 연락하기<span class="sum-sub">' + (draft.nudge ? '켜짐' : '꺼짐') + '</span></summary>' +

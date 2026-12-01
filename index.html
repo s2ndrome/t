@@ -65,6 +65,7 @@
       <b id="topName" class="title">AI</b>
       <div class="acts glass">
         <button class="ic" id="btnSearch" aria-label="검색"><svg viewBox="0 0 24 24" width="23" height="23"><circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15.5 15.5L20 20" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg></button>
+        <button class="ic" id="btnCall" aria-label="통화"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M6.6 3.5l2.6 3.3-1.6 2.2a12 12 0 0 0 7.4 7.4l2.2-1.6 3.3 2.6-1.4 3.1c-8.4.2-15.8-7.2-15.6-15.6z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/></svg></button>
         <button class="ic" id="btnDrawer" aria-label="메뉴"><svg viewBox="0 0 24 24" width="23" height="23"><path d="M4 6.5h16M4 12h16M4 17.5h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
       </div>
     </header>
@@ -129,6 +130,18 @@
 <div id="drawer" class="drawer" hidden><div class="drawer-card" id="drawerCard"></div></div>
 <div id="viewer" class="viewer" hidden><img alt=""></div>
 <div id="toast" class="toast" hidden></div>
+<div id="call" class="call" hidden>
+  <div class="call-bg" id="callBg"></div>
+  <video id="callSelf" class="call-self" playsinline muted autoplay hidden></video>
+  <div class="call-top">
+    <div class="call-kind" id="callKind">보이스톡</div>
+    <img class="call-av" id="callAv" alt="">
+    <div class="call-name" id="callName"></div>
+    <div class="call-state" id="callState">연결 중…</div>
+  </div>
+  <div class="call-cap" id="callCap" hidden></div>
+  <div class="call-btns" id="callBtns"></div>
+</div>
 
 <script src="core.js"></script>
 <script src="app.js"></script>

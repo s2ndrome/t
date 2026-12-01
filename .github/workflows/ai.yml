@@ -38,7 +38,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: pip install -q cryptography 'anthropic[vertex]' pywebpush
+      - run: pip install -q cryptography 'anthropic[vertex]' pywebpush google-genai
 
       - name: run
         # 실패해도 실행 전체는 실패로 안 침 → GitHub가 실패 메일을 안 보냄. 사이트가 '답장이 안 왔다'를 직접 알아채고 다시 요청함
