@@ -25,7 +25,7 @@
         provider: 'vertex', vertex_location: 'global', youtube: true, youtube_minutes: 10,
         nudge: false, nudge_hours: 6, nudge_quiet: '0-8', nudge_max: 2, nudge_mode: 'gap', nudge_per_day: 3, short_style: 'some',
         short_every: 10, short_count: 12, short_chars: 150, web_search: false, safety: 'off',
-        call_model: 'gemini-3.8-live', call_voice: 'Charon', call_ai: 'some', call_note: '', call_captions: true,
+        call_model: 'gemini-3.8-live', call_voice: 'Charon', call_ai: 'some', call_note: '', call_captions: true, call_provider: 'auto', call_location: 'us-central1',
         rp: { style: '', user_note: '', note: '', first: '', format: '', models: [], think: '', history: 20, kakao: 15, cmds: '',
               len_on: true, len_min: 700, len_max: 1200, max_tokens: 8192, web: false }
     };
@@ -1090,10 +1090,14 @@
             return;
         }
         if (call !== c) return;
-        var ws = c.ws = new WebSocket(LIVE_URL + encodeURIComponent(tok.token));
+        var vx = tok.provider === 'vertex', loc = tok.location || 'us-central1';
+        var model = String(tok.model).replace(/^models\//, '');
+        var ws = c.ws = new WebSocket(vx
+            ? 'wss://' + (loc === 'global' ? '' : loc + '-') + 'aiplatform.googleapis.com/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent?access_token=' + encodeURIComponent(tok.token)
+            : LIVE_URL + encodeURIComponent(tok.token));
         ws.onopen = function () {
             ws.send(JSON.stringify({ setup: {
-                model: 'models/' + String(tok.model).replace(/^models\//, ''),
+                model: vx ? 'projects/' + tok.project + '/locations/' + loc + '/publishers/google/models/' + model : 'models/' + model,
                 generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: tok.voice || 'Charon' } } } },
                 systemInstruction: { parts: [{ text: callPrompt(c.kind) }] },
                 inputAudioTranscription: {}, outputAudioTranscription: {}
@@ -1423,7 +1427,9 @@
                       ['Autonoe', 'Autonoe · 밝은'], ['Erinome', 'Erinome · 또렷한'], ['Laomedeia', 'Laomedeia · 경쾌한'], ['Pulcherrima', 'Pulcherrima · 적극적인'], ['Sadachbia', 'Sadachbia · 생기 있는']];
         h.push('<details class="card"><summary>보이스톡 · 페이스톡<span class="sum-sub">실시간 통화</span></summary>' +
             '<p class="desc">통화는 구글 Gemini Live(실시간 음성)에 브라우저가 직접 연결돼요. 걸 때마다 Actions가 1회용 임시 키를 만들어서 연결까지 20~40초 걸려요. ' +
-            '<b>AI Studio 키(Secret GEMINI_API_KEY)</b>가 꼭 있어야 해요 (버텍스로는 안 돼요).</p>' +
+            '버텍스(VERTEX_JSON · 구글 클라우드 크레딧) 또는 AI Studio 키(GEMINI_API_KEY) 중 하나로 연결해요.</p>' +
+            fld('call_provider', '통화에 쓸 곳', '', 'sel', { options: [['auto', '자동 (버텍스가 있으면 버텍스)'], ['vertex', '버텍스 (클라우드 크레딧)'], ['studio', 'AI Studio 키']] }) +
+            fld('call_location', '버텍스 통화 지역', '안 되면 global 이나 다른 지역으로', 'text', { ph: 'us-central1' }) +
             fld('call_model', '통화 모델', 'AI Studio의 Live(실시간) 모델 이름', 'text', { ph: DEF.call_model }) +
             fld('call_voice', '목소리', '위쪽이 낮은 목소리예요. 이름만 보고 고르기 어려우면 몇 개 바꿔 가며 걸어 보세요. 톤·속도는 통화 노트로 더 조절돼요.', 'sel', { options: VOICES.concat(VOICES.some(function (v) { return v[0] === draft.call_voice; }) || !draft.call_voice ? [] : [[draft.call_voice, draft.call_voice]]) }) +
             fld('call_ai', '캐릭터가 먼저 전화 걸기', '카톡·먼저 연락하기 중에 가끔 [보이스톡]/[페이스톡]을 걸어요', 'sel', { options: [['off', '끄기'], ['some', '가끔']] }) +

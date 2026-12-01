@@ -154,6 +154,8 @@ DEFAULTS = {
     'call_model': 'gemini-3.8-live',
     'call_voice': 'Charon',
     'call_ai': 'some',
+    'call_provider': 'auto',
+    'call_location': 'us-central1',
     'nudge_per_day': 3,
     'youtube': True,
     'youtube_minutes': 10,
@@ -1204,6 +1206,13 @@ def make_call(cfg):
     if model in RETIRED_LIVE or 'preview' in model and 'native-audio' in model:
         model = DEFAULTS['call_model']                     # 종료된 미리보기 모델 → 현재 모델로
     info = {'model': model, 'voice': str(C(cfg, 'call_voice')), 'at': stamp(), 'exp': (t + timedelta(minutes=10)).isoformat()}
+    prov = str(C(cfg, 'call_provider'))
+    if prov == 'vertex' or (prov == 'auto' and (os.environ.get('VERTEX_JSON') or '').strip()):
+        # 버텍스(구글 클라우드 크레딧): 서비스 계정으로 1시간짜리 접속 토큰을 만들어 넘김
+        v = ('mock-project', 'mock-vertex-token') if os.environ.get('AI_MOCK') else vertex_token()
+        if not v:
+            sys.exit('버텍스로 통화하려면 Secret VERTEX_JSON 이 필요해요.')
+        return {'call_token': dict(info, provider='vertex', token=v[1], project=v[0], location=str(C(cfg, 'call_location')).strip() or 'us-central1')}
     if os.environ.get('AI_MOCK'):
         return {'call_token': dict(info, token='mock-token')}
     key = next((os.environ.get(n, '').strip() for n in KEY_NAMES if os.environ.get(n, '').strip()), '')
