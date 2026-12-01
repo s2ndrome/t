@@ -1072,13 +1072,13 @@
     }
     async function getToken(kind) {   // Actions가 1회용 임시 키(또는 ElevenLabs 연결 주소)를 만들어 data/call.json 에 암호화해 둠
         var since = stamp(), old = store.updated_at, res = await Core.runAI('call', { action: kind || 'voice' });
-        if (res !== 'success') throw new Error('통화 연결 준비 실패 (AI Studio 키 GEMINI_API_KEY가 있는지 확인)');
+        if (res !== 'success') throw new Error('통화 연결 준비 실패 (GitHub Actions 기록 확인)');
         for (var i = 0; i < 8; i++) {
             var t = (await Core.readJSON('data/call.json', null)).data;
-            if (t && t.token && t.at >= since.slice(0, 19)) return t;
+            if (t && (t.token || t.signed_url) && t.at >= since.slice(0, 19)) return t;
             await sleep(2500);
         }
-        throw new Error('통화 연결을 준비하지 못했어요. Secret에 AI Studio 키(GEMINI_API_KEY)가 있는지, 설정의 통화 모델 이름이 맞는지 확인해 주세요.');
+        throw new Error(C('call_provider') === 'eleven' ? '통화 연결을 준비하지 못했어요. ElevenLabs API 키 권한(ElevenAgents)과 에이전트 ID를 확인해 주세요.' : '통화 연결을 준비하지 못했어요. 통화용 키(Secret)와 설정의 통화 모델 이름을 확인해 주세요.');
     }
     async function connectCall() {
         var c = call, tok;
