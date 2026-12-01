@@ -1227,7 +1227,12 @@ def make_call(cfg, kind='voice'):
             with urllib.request.urlopen(req, timeout=30) as r:
                 url = json.load(r)['signed_url']
         except urllib.error.HTTPError as e:
-            sys.exit(f'ElevenLabs 연결 주소를 못 받았어요: HTTP {e.code} (키 권한 · 에이전트 ID 확인)')
+            try:
+                d = json.loads(e.read().decode('utf-8', 'replace')).get('detail')
+                why = (d.get('status') or d.get('message')) if isinstance(d, dict) else str(d or '')
+            except Exception:
+                why = ''
+            sys.exit(f'ElevenLabs 연결 주소를 못 받았어요: HTTP {e.code} {str(why)[:120]} (키 권한 · 에이전트 ID 확인)')
         return {'call_token': dict(info, provider='eleven', signed_url=url)}
     if prov == 'vertex' or (prov == 'auto' and (os.environ.get('VERTEX_JSON') or '').strip()):
         # 버텍스(구글 클라우드 크레딧): 서비스 계정으로 1시간짜리 접속 토큰을 만들어 넘김
