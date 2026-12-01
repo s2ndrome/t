@@ -24,7 +24,7 @@
         provider: 'vertex', vertex_location: 'global', youtube: true, youtube_minutes: 10,
         nudge: false, nudge_hours: 6, nudge_quiet: '0-8', nudge_max: 2, short_style: 'some',
         short_every: 10, short_count: 12, short_chars: 150, web_search: false,
-        rp: { style: '', user_note: '', note: '', first: '', format: '', models: [], think: '', history: 20, kakao: 15,
+        rp: { style: '', user_note: '', note: '', first: '', format: '', models: [], think: '', history: 20, kakao: 15, cmds: '',
               len_on: true, len_min: 700, len_max: 1200, max_tokens: 8192, web: false }
     };
     var PH = {
@@ -404,6 +404,10 @@
     async function send() {
         var text = input.value.replace(/\s+$/, '');
         if (!text.trim()) return;
+        if (/^!만남/.test(text.trim()) && rpCmds()['만남']) {        // 카톡에서 !만남 → 행동 탭에서 만나는 장면 시작
+            input.value = ''; autoGrow(input); sendOn(); input.blur();
+            show('rp'); rpIn.value = text.trim(); return rpSend();
+        }
         var m = { id: uid('m'), from: 'me', text: text.trim(), at: stamp() };
         input.value = ''; autoGrow(input); sendOn();
         await save(m, function () { input.value = text; autoGrow(input); sendOn(); });
@@ -750,13 +754,30 @@
 
     // ---------------------------------------------------------------- 행동 (직접 만나서 · 롤플레이)
     var rpBusy = false;
+    var RP_CMDS = '!설 = {user}의 관점에서 {user}의 행동 지문과 지금 상황을 서술해. 이번엔 {user}의 행동·표정·생각을 써도 돼. {ai}은(는) 보이는 모습 정도로만.\n!롬 = {ai}의 관점에서 {ai}의 행동 지문과 속마음, 지금 상황을 서술해.\n!만남 = 최근 카톡 흐름을 이어서, 둘이 직접 만나는 장면을 서술해. 어디서 어떻게 만나게 되는지부터 자연스럽게.';
+    function rpCmds() {
+        var out = {};
+        String((cfg && cfg.rp && cfg.rp.cmds) || RP_CMDS).split('\n').forEach(function (l) {
+            var m = /^\s*!(\S+)\s*[=:：]\s*(.+)/.exec(l); if (m) out[m[1]] = m[2].trim();
+        });
+        return out;
+    }
+    function renderCmdChips() {
+        $('#rpCmds').innerHTML = Object.keys(rpCmds()).map(function (k) { return '<button type="button" data-cmd="' + esc(k) + '">!' + esc(k) + '</button>'; }).join('');
+    }
+    $('#rpCmds').addEventListener('click', function (e) {
+        var b = e.target.closest('[data-cmd]'); if (!b) return;
+        rpIn.value = '!' + b.dataset.cmd + ' ' + rpIn.value.replace(/^!\S+\s*/, ''); rpIn.focus(); autoGrow(rpIn);
+    });
     function rpFormat(t) {   // *지문*은 회색, 나머지는 대사
         return esc(t).replace(/\*([^*]+)\*/g, '<em class="act">$1</em>');
     }
     function renderRp() {
         var rows = store.rp || [], box = $('#rpList');
+        renderCmdChips();
         var html = rows.map(function (r, i) {
             var me = r.from === 'me';
+            if (r.cmd) return '<div class="rp-cmd rp-msg" data-rp="' + esc(r.id) + '">✦ !' + esc(r.cmd) + (r.hint ? ' · ' + esc(r.hint) : '') + '</div>';
             return '<div class="rp-msg ' + (me ? 'me' : 'ai') + '" data-rp="' + esc(r.id) + '">' +
                 (me ? '' : '<div class="rp-who"><img class="av" data-ai src="' + esc(avURL) + '" alt="">' + esc(C('ai_name') || 'AI') + '</div>') +
                 '<div class="rp-body">' + rpFormat(r.text || '') + '<span class="tm">' + timeLabel(r.at) + '</span></div></div>';
@@ -780,6 +801,8 @@
         var text = rpIn.value.trim(); if (!text || rpBusy) return;
         if (!cfgReady()) return;
         var r = { id: uid('p'), from: 'me', text: text, at: stamp() };
+        var cm = /^!(\S+)\s*([\s\S]*)$/.exec(text);
+        if (cm && rpCmds()[cm[1]]) { r.cmd = cm[1]; if (cm[2].trim()) r.hint = cm[2].trim(); }
         rpIn.value = ''; autoGrow(rpIn);
         store.rp = (store.rp || []).concat([r]); renderRp(); rpBottom();
         try { setStore(await Core.modifyJSON(CHAT, STORE0(), function (d) { d.rp = d.rp || []; if (!d.rp.some(function (x) { return x.id === r.id; })) d.rp.push(r); }, '행동')); }
@@ -1104,6 +1127,7 @@
             fld('rp.style', '출력 문체', '행동에서의 문체 (예: 소설체, 3인칭 지문, 감각 묘사 위주, 대사는 짧게)', 'area') +
             fld('rp.note', '작가 노트', '매 장면 직전에 넣는 지시 (가장 강하게 반영)', 'area') +
             fld('rp.format', '장면 형식 규칙', '비우면 기본: *지문* + 대사, 내 행동은 대신 쓰지 않음', 'area', { ph: '- 행동·표정·분위기는 *별표* 안에 3인칭 지문으로, 말은 별표 밖에.\n- {user}의 말·행동은 대신 쓰지 마.' }) +
+            fld('rp.cmds', '단축어', '한 줄에 하나, <code>!키 = 지시</code>. 행동에서 <code>!키 추가요청</code>으로 써요. 비우면 기본 !설 !롬 !만남', 'area', { ph: RP_CMDS }) +
             fld('rp.first', '첫 장면', '행동이 비어 있을 때 {ai}이(가) 먼저 쓰는 장면', 'area') +
             fld('rp.len_on', '출력 길이 지침 쓰기', '', 'chk') +
             '<div class="grid2">' + fld('rp.len_min', '최소 글자', '', 'num', { min: 50, max: 10000, step: 50 }) + fld('rp.len_max', '최대 글자', '', 'num', { min: 50, max: 20000, step: 50 }) +

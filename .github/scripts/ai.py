@@ -820,6 +820,19 @@ RP_FORMAT = ('- 지금은 카톡이 아니라 {ai}와(과) {user}이(가) 직접
              '- 지난 장면과 같은 표현·같은 묘사를 되풀이하지 마.')
 
 
+RP_CMDS = '!설 = {user}의 관점에서 {user}의 행동 지문과 지금 상황을 서술해. 이번엔 {user}의 행동·표정·생각을 써도 돼. {ai}은(는) 보이는 모습 정도로만.\n!롬 = {ai}의 관점에서 {ai}의 행동 지문과 속마음, 지금 상황을 서술해.\n!만남 = 최근 카톡 흐름을 이어서, 둘이 직접 만나는 장면을 서술해. 어디서 어떻게 만나게 되는지부터 자연스럽게.'
+
+
+def rp_cmds(cfg):
+    """단축어: 설정의 '!키 = 지시' 줄들 (비우면 기본 !설 !롬 !만남)"""
+    out = {}
+    for line in (RPC(cfg, 'cmds') or RP_CMDS).split('\n'):
+        m = re.match(r'\s*!(\S+)\s*[=:：]\s*(.+)', line)
+        if m:
+            out[m.group(1)] = m.group(2).strip()
+    return out
+
+
 def RPC(cfg, k, d=''):
     return str(((cfg.get('rp') or {}).get(k)) or d).strip()
 
@@ -836,7 +849,7 @@ def recent_rp(store, cfg, n=3):
 
 def rp_turns(store, cfg):
     n = int(RPC(cfg, 'history', 20) or 20)
-    rows = (store.get('rp') or [])[-n:]
+    rows = [r for r in (store.get('rp') or []) if not r.get('cmd')][-n:]
     out = []
     for r in rows:
         role = 'model' if r['from'] == 'ai' else 'user'
@@ -863,6 +876,13 @@ def make_rp(store, cfg, action='reply'):
     if action == 'reply' and (not rows or rows[-1]['from'] != 'me'):
         log('답할 행동이 없어요.')
         return None
+    last = rows[-1] if rows else {}
+    cmd = last.get('cmd') if action == 'reply' and last.get('from') == 'me' else None
+    cmd_text = ''
+    if cmd:
+        instr = rp_cmds(cfg).get(cmd) or f'!{cmd}'
+        cmd_text = (f"\n# 이번 요청 (단축어 !{cmd}) — 위의 장면 쓰는 법보다 이걸 우선해\n{names(cfg, instr)}\n"
+                    + (f"- 추가 요청: {last.get('hint')}\n" if last.get('hint') else ''))
     t = now()
     u, a = C(cfg, 'user_name'), C(cfg, 'ai_name')
     kakao = '\n'.join(f"{who(cfg, r)}: {clip(r.get('text') or ('(사진)' if r.get('img') else '(음성)'), 200)}"
@@ -875,13 +895,14 @@ def make_rp(store, cfg, action='reply'):
            + (f"\n# 출력 문체\n{names(cfg, RPC(cfg, 'style'))}\n" if RPC(cfg, 'style') else '')
            + (f"\n# 유저노트 ({u}이(가) 적어 둔 설정·상황 — 꼭 반영)\n{names(cfg, RPC(cfg, 'user_note'))}\n" if RPC(cfg, 'user_note') else '')
            + ('\n- 방금 네가 쓴 장면에서 끊긴 데부터 자연스럽게 이어서 더 써. 앞 내용을 되풀이하지 마.\n' if action == 'continue' else '')
+           + cmd_text
            + "- 생각·계획·초안은 쓰지 말고, 장면 본문만 <reply>와 </reply> 사이에 써.\n"
            + (f"\n# 작가 노트 (이번 장면에 꼭 반영)\n{names(cfg, RPC(cfg, 'note'))}" if RPC(cfg, 'note') else ''))
     base = system_prompt(cfg, '\n'.join(r.get('text') or '' for r in rows[-4:]))
     sp = SysPrompt(base.stable, '\n\n'.join(x for x in (base.rest, fix_josa(ctx)) if x))
     turns = rp_turns(store, cfg) or [('user', '(장면 시작)')]
     if turns[-1][0] != 'user':
-        turns.append(('user', '(계속)' if action == 'continue' else '(…)'))
+        turns.append(('user', f'(!{cmd})' if cmd else '(계속)' if action == 'continue' else '(…)'))
     rm = [x.strip() for x in ((cfg.get('rp') or {}).get('models') or []) if x and x.strip()]
     level = RPC(cfg, 'think', '') or think(cfg, 'chat')
     g = gen(cfg, 'chat')
@@ -1041,7 +1062,7 @@ def make_memory(store, cfg, extra_chat=(), letter=None, force=False):
     short = list(store.get('short') or [])
     upto = max([m.get('upto') or ''] + [b.get('upto') or '' for b in short])
     rows = [r for r in store['view'] if r['at'] > upto] + list(extra_chat)
-    rows += [dict(r, text='(만나서) ' + clip(r.get('text'), 600)) for r in store.get('rp') or [] if r['at'] > upto]
+    rows += [dict(r, text='(만나서) ' + clip(r.get('text'), 600)) for r in store.get('rp') or [] if r['at'] > upto and not r.get('cmd')]
     rows.sort(key=lambda r: r['at'])
     turns = len({r['at'] for r in rows if r['from'] == 'ai'})
     if not force and not letter and turns < int(C(cfg, 'short_every')):
