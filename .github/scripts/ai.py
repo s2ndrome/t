@@ -150,6 +150,8 @@ DEFAULTS = {
     'nudge_hours': 6,
     'nudge_quiet': '0-8',
     'nudge_max': 2,
+    'nudge_mode': 'gap',
+    'nudge_per_day': 3,
     'youtube': True,
     'youtube_minutes': 10,
     'provider': 'vertex',
@@ -933,39 +935,89 @@ NUDGE_RULE = ('{user}이(가) 한동안 연락이 없어서 {ai}이(가) 먼저 
               '서운한 티를 내도 되지만 집착하거나 같은 말을 되풀이하지는 마.')
 
 
+def quiet_raw(cfg):
+    v = cfg.get('nudge_quiet', DEFAULTS['nudge_quiet'])      # 비워 두면 = 방해 금지 없음
+    return '' if v is None else str(v).strip()
+
+
 def quiet_now(cfg, t):
+    if not quiet_raw(cfg):
+        return False
     try:
-        a, b = [int(x) for x in str(C(cfg, 'nudge_quiet')).replace('~', '-').split('-')[:2]]
+        a, b = [int(x) for x in quiet_raw(cfg).replace('~', '-').split('-')[:2]]
     except ValueError:
         return False
     h = t.hour
     return (a <= h < b) if a < b else (h >= a or h < b) if a != b else False
 
 
-def make_nudge(store, cfg):
+NUDGE_FREE_RULE = ('{ai}이(가) 문득 {user}에게 먼저 카톡을 보내는 상황이야. 답장을 기다리던 중이든 아니든 상관없이, '
+                   '지금 하고 있는 일, 방금 본 것, 갑자기 생각난 것, 하던 이야기, 그냥 보고 싶어서 등 그 시간에 자연스러운 이유로. '
+                   '바로 전 대화 흐름과 시간 간격을 의식하고, 같은 말을 되풀이하지 마.')
+TICKS_PER_HOUR = 3                  # Cloud Scheduler 20분마다 기준
+
+
+def quiet_hours(cfg):
+    if not quiet_raw(cfg):
+        return 0
+    try:
+        a, b = [int(x) for x in quiet_raw(cfg).replace('~', '-').split('-')[:2]]
+    except ValueError:
+        return 0
+    return (b - a) % 24
+
+
+def should_nudge(store, cfg, t=None):
+    """지금 먼저 보낼지 (무작위 포함). gap 모드: 오래 연락 없을 때만 / free 모드: 아무 때나 하루 평균 N번"""
     if not C(cfg, 'nudge'):
+        return False
+    t = t or now()
+    view = store['view']
+    if not view or quiet_now(cfg, t):
+        return False
+    last = max(r['at'] for r in view)
+    gap = (t - datetime.fromisoformat(last)).total_seconds() / 3600
+    day = t.strftime('%Y-%m-%d')
+    sent_today = len({r['at'] for r in store['chat'] if r.get('nudge') and r['at'][:10] == day})
+    if sent_today >= int(C(cfg, 'nudge_max')):
+        return False
+    if str(C(cfg, 'nudge_mode')) == 'free':
+        if gap < 0.05:                                     # 지금 막 대화 중(3분 이내)이면 끼어들지 않음
+            return False
+        nudges = [r['at'] for r in store['chat'] if r.get('nudge')]
+        if nudges and (t - datetime.fromisoformat(max(nudges))).total_seconds() < 3600:
+            return False                                   # 먼저 보낸 뒤 1시간은 쉼
+        active = max(1, 24 - quiet_hours(cfg))
+        return random.random() < min(0.9, float(C(cfg, 'nudge_per_day')) / (active * TICKS_PER_HOUR))
+    hours = float(C(cfg, 'nudge_hours'))
+    if gap < hours:
+        return False
+    last_row = max(view, key=lambda r: r['at'])
+    if last_row.get('nudge') and gap < hours * 2:          # 먼저 보낸 걸 아직 안 읽었으면 더 기다림
+        return False
+    return random.random() < 0.35                          # 매번 딱 맞춰 오지 않게
+
+
+def make_nudge(store, cfg, decided=False):
+    if not C(cfg, 'nudge'):
+        return None
+    if not decided and not should_nudge(store, cfg):
+        log('[이번엔 안 보냄]')
         return None
     t = now()
     view = store['view']
-    if not view or quiet_now(cfg, t):
+    if not view:
         return None
-    last = max(r['at'] for r in view)
-    gap = (t - datetime.fromisoformat(last)).total_seconds() / 3600
-    hours = float(C(cfg, 'nudge_hours'))
+    gap = (t - datetime.fromisoformat(max(r['at'] for r in view))).total_seconds() / 3600
     day = t.strftime('%Y-%m-%d')
-    sent_today = len({r['at'] for r in store['chat'] if r.get('nudge') and r['at'][:10] == day})
-    if gap < hours or sent_today >= int(C(cfg, 'nudge_max')):
-        return None
-    last_row = max(view, key=lambda r: r['at'])
-    if last_row.get('nudge') and gap < hours * 2:          # 먼저 보낸 걸 아직 안 읽었으면 더 기다림
-        return None
-    if random.random() < 0.5:                              # 매시간 딱 맞춰 오지 않게
-        log('[이번엔 쉬어 감]')
-        return None
     u = C(cfg, 'user_name')
-    prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}. {u}에게서 {int(gap)}시간째 연락이 없어. 네가 먼저 메시지를 보내.\n\n") +
+    free = str(C(cfg, 'nudge_mode')) == 'free'
+    situation = (f"마지막 대화 뒤로 {int(gap * 60)}분 지났어. 네가 먼저 메시지를 보내." if gap < 1 else
+                 f"마지막 대화 뒤로 {int(gap)}시간 지났어. 네가 먼저 메시지를 보내.") if free else f"{u}에게서 {int(gap)}시간째 연락이 없어. 네가 먼저 메시지를 보내."
+    rule = P(cfg, 'nudge', NUDGE_FREE_RULE if free else NUDGE_RULE)
+    prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}. {situation}\n\n") +
               f"# 기억\n{memory(store)}\n\n# 마지막 대화\n{history(store, cfg)}\n\n"
-              f"# 쓰는 법\n{names(cfg, P(cfg, 'nudge', NUDGE_RULE))}\n"
+              f"# 쓰는 법\n{names(cfg, rule)}\n"
               f"- 말풍선마다 줄을 바꿔. 메시지 본문만. 이번엔 말풍선 {random.choice([1, 1, 2, 2, 3])}개 정도.\n"
               f"{REPLY_RULE}"
               f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}" + note(cfg))
@@ -1175,15 +1227,17 @@ def apply(store, patch):
 def main():
     global TZ
     ap = argparse.ArgumentParser()
-    ap.add_argument('mode', choices=['run', 'chat', 'letter', 'reply', 'memory', 'nudge', 'ping', 'rp', 'apply', 'notify'])
+    ap.add_argument('mode', choices=['run', 'chat', 'letter', 'reply', 'memory', 'nudge', 'ping', 'rp', 'tick', 'apply', 'notify'])
     ap.add_argument('--action', default='reply')
     ap.add_argument('patch', nargs='?')
     ap.add_argument('--date', default='')
     ap.add_argument('--force', action='store_true')
     ap.add_argument('--out')
     a = ap.parse_args()
+    decided = False
     if a.mode == 'run' and not (os.environ.get('Q') or '').strip():
-        a.mode = 'nudge'            # 한 시간마다 자동 실행 (요청 없음) → 먼저 연락할지 확인
+        a.mode = 'nudge'            # tick 이 보내기로 정했거나(K=nudge), 요청 없는 실행 → 먼저 연락
+        decided = os.environ.get('K') == 'nudge'
     if a.mode == 'run':             # 사이트가 보낸 요청 (암호화돼 있어서 기록엔 무슨 요청인지 안 보임)
         try:
             q = json.loads(unseal(os.environ.get('Q') or ''))
@@ -1228,7 +1282,13 @@ def main():
     elif a.mode == 'reply':
         patch = make_reply(store, cfg, a.date or letter_day())
     elif a.mode == 'nudge':
-        patch = make_nudge(store, cfg)
+        patch = make_nudge(store, cfg, decided)
+    elif a.mode == 'tick':
+        go = should_nudge(store, cfg)
+        if a.out:
+            with open(a.out, 'a', encoding='utf-8') as f:
+                f.write(f"go={'1' if go else '0'}\n")
+        return
     elif a.mode == 'ping':
         patch = {'ping': True}
     elif a.mode == 'rp':

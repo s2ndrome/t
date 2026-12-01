@@ -44,3 +44,17 @@
   - 답장 · 편지 · 답글 · 먼저 연락이 저장되면 Actions가 등록된 기기로 웹 푸시를 보냄. 알림용 열쇠는 `data/push.json`에 암호화
 - **먼저 연락하기**: 설정 → 먼저 연락하기 켜기. Actions가 한 시간마다 확인해서 N시간 연락이 없으면 (방해 금지 시간 제외, 하루 최대 N번, 매시간 반반 확률) 캐릭터가 먼저 보냄
   - 한 시간마다 도는 실행은 저장소의 **기본 브랜치(main)**에서만 동작
+
+## 먼저 연락하기 정확하게 (구글 Cloud Scheduler · 무료 3개)
+
+GitHub 예약 실행은 바쁘면 자주 건너뛰어서(이틀에 3번 돈 적도 있음), 구글 Cloud Scheduler가 20분마다 `tick`을 깨우게 한다.
+`tick`은 AI를 부르지 않고 "지금 먼저 보낼지"만 정하고, 보낼 때만 `ai.yml`을 실행한다.
+
+1. GitHub 토큰 하나 더 만들기 (이것만을 위한 것): Fine-grained tokens → 이 저장소만 → Permissions: **Actions: Read and write** (다른 건 없음) → 복사
+2. Google Cloud 콘솔 위 검색창에 **Cloud Scheduler** → (처음이면 API 사용 설정) → **작업 만들기**
+   - 이름: `tick` · 리전: `asia-northeast3 (서울)` · 빈도: `*/20 * * * *` · 시간대: 한국 표준시
+   - 대상 유형: **HTTP** · URL: `https://api.github.com/repos/s2ndrome/t/actions/workflows/tick.yml/dispatches` · HTTP 메서드: **POST**
+   - 본문: `{"ref":"main"}`
+   - HTTP 헤더 추가: `Authorization` = `Bearer 1번에서복사한토큰` · `Accept` = `application/vnd.github+json` · `Content-Type` = `application/json`
+   - 만들기 → 목록에서 ⋮ → **강제 실행** → 상태가 "성공"이면 끝 (GitHub Actions에 `tick` 실행이 생김)
+3. 사이트 설정 → 먼저 연락하기: 켜기 + 방식(오래 연락 없을 때만 / **자유: 아무 때나**) + 하루 평균 · 하루 최대 · 방해 금지 시간(비우면 밤에도)

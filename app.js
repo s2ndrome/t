@@ -22,7 +22,7 @@
         max_bubbles: 4, one_sentence: false, max_chat_replies_per_day: 60, max_letter_replies: 5,
         memory_every: 40, memory_chars: 600, history: 30, history_days: 3, lore_scan: 8, lore_budget: 4000,
         provider: 'vertex', vertex_location: 'global', youtube: true, youtube_minutes: 10,
-        nudge: false, nudge_hours: 6, nudge_quiet: '0-8', nudge_max: 2, short_style: 'some',
+        nudge: false, nudge_hours: 6, nudge_quiet: '0-8', nudge_max: 2, nudge_mode: 'gap', nudge_per_day: 3, short_style: 'some',
         short_every: 10, short_count: 12, short_chars: 150, web_search: false, safety: 'off',
         rp: { style: '', user_note: '', note: '', first: '', format: '', models: [], think: '', history: 20, kakao: 15, cmds: '',
               len_on: true, len_min: 700, len_max: 1200, max_tokens: 8192, web: false }
@@ -1142,9 +1142,12 @@
         h.push('<details class="card"><summary>먼저 연락하기<span class="sum-sub">' + (draft.nudge ? '켜짐' : '꺼짐') + '</span></summary>' +
             '<p class="desc">한동안 연락이 없으면 {ai}이(가) 먼저 메시지를 보내요. 한 시간마다 확인하고, 조건이 맞아도 매번 바로 보내진 않아요 (자연스럽게). 알림을 켜 두면 폰으로 와요.</p>' +
             fld('nudge', '먼저 연락하기 켜기', '', 'chk') +
-            '<div class="grid2">' + fld('nudge_hours', '연락 없는 시간', '이 시간이 지나면', 'num', { min: 1, max: 72, step: 0.5 }) +
+            fld('nudge_mode', '방식', '', 'sel', { options: [['gap', '오래 연락이 없을 때만'], ['free', '자유: 답장·시간 상관없이 아무 때나']] }) +
+            fld('nudge_per_day', '자유 모드: 하루 평균 몇 번', '무작위 시각에 이 정도 (하루 최대를 넘지 않음)', 'num', { min: 1, max: 10, step: 0.5 }) +
+            '<div class="grid2">' + fld('nudge_hours', '연락 없는 시간', '"오래 연락이 없을 때만" 방식에서 이 시간이 지나면', 'num', { min: 1, max: 72, step: 0.5 }) +
             fld('nudge_max', '하루 최대', '번', 'num', { min: 1, max: 10 }) + '</div><br>' +
-            fld('nudge_quiet', '방해 금지 시간', '이 시간엔 안 보냄. 예: 0-8 (자정~아침 8시), 23-7', 'text', { ph: '0-8' }) +
+            fld('nudge_quiet', '방해 금지 시간', '이 시간엔 안 보냄. 예: 0-8 (자정~아침 8시), 23-7. 비우면 밤에도 보냄', 'text', { ph: '0-8' }) +
+            '<p class="note">정확한 시각에 오게 하려면 구글 <b>Cloud Scheduler</b>를 한 번 설정해 주세요 (README의 "먼저 연락하기 정확하게"). 설정 전엔 GitHub 예약으로 가끔만 확인해요.</p>' +
             fld('prompt.nudge', '먼저 보낼 때 쓰는 법', '', 'area', { ph: '{user}이(가) 한동안 연락이 없어서 {ai}이(가) 먼저 메시지를 보내는 상황이야. 안부, 하던 이야기, 갑자기 생각난 것 등...' }) + '</details>');
 
         // 7. AI 옵션

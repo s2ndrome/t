@@ -12,11 +12,14 @@ on:
     inputs:
       q:
         description: '사이트가 보내는 암호화된 요청'
-        required: true
+        required: false
+        default: ''
         type: string
-  # 한 시간마다: 오래 연락이 없으면 캐릭터가 먼저 메시지 (설정에서 켰을 때만. 꺼져 있으면 바로 끝남)
-  schedule:
-    - cron: '23 * * * *'
+      k:
+        description: 'nudge = tick 이 먼저 보내기로 정함'
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
@@ -28,8 +31,6 @@ concurrency:
 
 jobs:
   run:
-    # 한 시간마다 도는 실행은 main 에서만 (다른 브랜치에 대화가 저장되지 않게)
-    if: github.event_name != 'schedule' || github.ref_name == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -50,6 +51,7 @@ jobs:
           VERTEX_JSON: ${{ secrets.VERTEX_JSON }}
           VAULT_KEY: ${{ secrets.VAULT_KEY }}
           Q: ${{ inputs.q }}
+          K: ${{ inputs.k }}
         run: python .github/scripts/ai.py run --out "$RUNNER_TEMP/patch.json"
 
       - name: save
