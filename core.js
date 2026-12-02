@@ -31,8 +31,42 @@
             if (v) localStorage.setItem(k, v); else localStorage.removeItem(k);
         } catch (e) { return ''; }
     }
-    var token = function (v) { return ls('gh_token', v); };
-    var keyText = function (v) { return ls('vault_key', v); };
+    // 로그인 정보는 같은 주소의 다른 앱이 localStorage 를 통째로 지워도 안 풀리게
+    //   ① 메모리 ② localStorage ③ IndexedDB(저장소 이름별 DB) 세 군데에 두고, 하나라도 남아 있으면 되살림
+    var mem = {}, IDB = 'auth-' + REPO;
+    function idb(mode, fn) {
+        return new Promise(function (res) {
+            try {
+                var r = g.indexedDB.open(IDB, 1);
+                r.onupgradeneeded = function () { r.result.createObjectStore('kv'); };
+                r.onsuccess = function () {
+                    try { var tx = r.result.transaction('kv', mode), st = tx.objectStore('kv'), q = fn(st);
+                        tx.oncomplete = function () { res(q && q.result); r.result.close(); }; tx.onerror = function () { res(null); }; }
+                    catch (e) { res(null); }
+                };
+                r.onerror = function () { res(null); };
+            } catch (e) { res(null); }
+        });
+    }
+    function authVal(k, v) {
+        if (v === undefined) {
+            var x = ls(k);
+            if (!x && mem[k]) { x = mem[k]; ls(k, x); }          // 누가 지웠으면 다시 써 둠
+            return x || '';
+        }
+        mem[k] = v || ''; ls(k, v);
+        idb('readwrite', function (st) { return v ? st.put(v, k) : st.delete(k); });
+    }
+    async function restoreAuth() {                         // 시작할 때: localStorage 가 비었으면 IndexedDB 에서
+        for (let k of ['gh_token', 'vault_key']) {
+            let x = ls(k);
+            if (x) { mem[k] = x; idb('readwrite', function (st) { return st.put(x, k); }); continue; }
+            var y = await idb('readonly', function (st) { return st.get(k); });
+            if (y) { mem[k] = y; ls(k, y); }
+        }
+    }
+    var token = function (v) { return authVal('gh_token', v); };
+    var keyText = function (v) { return authVal('vault_key', v); };
 
     // ---------------------------------------------------------------- base64
     function b64(u8) {
@@ -246,7 +280,7 @@
 
     g.Core = {
         repo: function () { return OWNER + '/' + REPO; },
-        ls: ls, token: token, keyText: keyText, newKey: newKey, login: login, loginInfo: loginInfo, setLogin: setLogin,
+        ls: ls, restoreAuth: restoreAuth, token: token, keyText: keyText, newKey: newKey, login: login, loginInfo: loginInfo, setLogin: setLogin,
         seal: seal, unseal: unseal, b64: b64, unb64: unb64,
         api: api, readJSON: readJSON, modifyJSON: modifyJSON,
         uploadImage: uploadImage, imageURL: imageURL, uploadBytes: uploadBytes, mediaURL: mediaURL,

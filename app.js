@@ -1912,7 +1912,7 @@
         catch (e) { Core.token(''); Core.keyText(''); return; }
         ['chat_fs', 'seen_at', 'push_preview'].forEach(function (k) { try { var v = localStorage.getItem(k); if (v && !Core.ls(k)) Core.ls(k, v); } catch (e) {} });
     }
-    migrateOld().then(function () {
+    Core.restoreAuth().then(migrateOld).then(function () {
         if (!Core.token() || !Core.keyText()) startSetup(); else enter();
     });
 })();
