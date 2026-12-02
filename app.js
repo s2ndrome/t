@@ -735,7 +735,10 @@
 
     // ---------------------------------------------------------------- 채팅 목록 (카톡 채팅 탭)
     function seenAt(v) { try { if (v) Core.ls('seen_at', v); return Core.ls('seen_at') || ''; } catch (e) { return v || ''; } }
-    function unreadN() { var s = seenAt(); return allMsgs().filter(function (m) { return m.from === 'ai' && m.at > s; }).length; }
+    function unreadN() {
+        var s = seenAt();
+        if (!s) { var l = allMsgs().filter(function (m) { return m.from === 'ai'; }).pop(); if (l) { seenAt(l.at); return 0; } }   // 기록이 없는 기기: 지금까지는 읽은 걸로
+        return allMsgs().filter(function (m) { return m.from === 'ai' && m.at > s; }).length; }
     function markSeen() { var l = allMsgs().filter(function (m) { return m.from === 'ai'; }).pop(); if (l && l.at > seenAt()) seenAt(l.at); badge(); }
     function badge() {
         var n = tab === 'chat' ? 0 : unreadN(), b = $('#tabBadge');
