@@ -1069,8 +1069,9 @@ def notify(patch):
     if patch.get('ping'):
         body, tag = '🔔 알림이 잘 와요', 'ping'
     elif patch.get('chat'):
-        body = '\n'.join('사진' if PHOTO.fullmatch(r['text']) else ('📞 ' + r['text'].strip('[] ') + '이 왔어요') if CALL.fullmatch(r['text']) else r['text']
-                         for r in patch['chat'])
+        # 말풍선마다 알림 하나씩 (카톡처럼)
+        body = ['사진' if PHOTO.fullmatch(r['text']) else ('📞 ' + r['text'].strip('[] ') + '이 왔어요') if CALL.fullmatch(r['text']) else r['text']
+                for r in patch['chat']]
         tag = 'chat'
     elif patch.get('letter'):
         body, tag = '✉ 오늘의 편지가 도착했어요', 'letter'
@@ -1089,15 +1090,20 @@ def notify(patch):
         serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
     vapid = Vapid.from_pem(pem)
     owner = (os.environ.get('GITHUB_REPOSITORY') or '').split('/')[0]
-    n = len(patch.get('chat') or []) or 1
-    for sub in subs:
-        msg = body if sub.get('preview', True) else '새 메시지가 왔어요'
-        payload = json.dumps({'title': C(cfg, 'ai_name'), 'body': clip(msg, 180), 'tag': tag, 'url': './', 'badge': n}, ensure_ascii=False)
-        try:
-            webpush({'endpoint': sub['endpoint'], 'keys': sub['keys']}, payload, vapid_private_key=vapid,
-                    vapid_claims={'sub': f'https://{owner}.github.io' if owner else 'https://github.com'}, ttl=86400, timeout=20)
-        except Exception as e:
-            print(f'[알림 실패] {type(e).__name__}')       # 내용·주소는 찍지 않음
+    bodies = body if isinstance(body, list) else [body]
+    base = f'{tag}-{int(time.time())}'
+    for i, one in enumerate(bodies):
+        if i:
+            time.sleep(1.2)                                  # 순서대로 도착하게
+        for sub in subs:
+            msg = one if sub.get('preview', True) else '새 메시지가 왔어요'
+            t = f'{base}-{i}' if len(bodies) > 1 or tag == 'chat' else tag
+            payload = json.dumps({'title': C(cfg, 'ai_name'), 'body': clip(msg, 180), 'tag': t, 'url': './', 'badge': i + 1}, ensure_ascii=False)
+            try:
+                webpush({'endpoint': sub['endpoint'], 'keys': sub['keys']}, payload, vapid_private_key=vapid,
+                        vapid_claims={'sub': f'https://{owner}.github.io' if owner else 'https://github.com'}, ttl=86400, timeout=20)
+            except Exception as e:
+                print(f'[알림 실패] {type(e).__name__}')   # 내용·주소는 찍지 않음
 
 
 # ---------------------------------------------------------------- 편지 · 답글
