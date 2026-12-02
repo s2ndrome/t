@@ -77,6 +77,41 @@
         }
     }
 
+    // ---------------------------------------------------------------- 비밀번호 로그인
+    //   login.json = { v, salt, iter, iv, ct }  ct = AES-GCM( PBKDF2-SHA256(비밀번호), {t: 토큰, k: 열쇠} )
+    //   토큰 없이 읽어야 하므로 사이트 주소(./login.json)나 raw 로 받음. 비밀번호는 어디에도 저장 안 함
+    var LOGIN = 'login.json', ITER = 600000;
+    async function pwKey(pw, salt, iter) {
+        var base = await g.crypto.subtle.importKey('raw', te.encode(pw), 'PBKDF2', false, ['deriveKey']);
+        return g.crypto.subtle.deriveKey({ name: 'PBKDF2', salt: salt, iterations: iter, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+    }
+    async function loginInfo() {
+        var urls = [LOGIN + '?t=' + Date.now(), 'https://raw.githubusercontent.com/' + OWNER + '/' + REPO + '/' + BRANCH + '/' + LOGIN + '?t=' + Date.now()];
+        for (var i = 0; i < urls.length; i++) {
+            try { var r = await fetch(urls[i], { cache: 'no-store' }); if (r.ok) { var j = await r.json(); if (j && j.ct) return j; } } catch (e) {}
+        }
+        return null;
+    }
+    async function login(pw) {
+        var j = await loginInfo();
+        if (!j) throw Object.assign(new Error('비밀번호 로그인이 아직 없어요. 처음 한 번은 토큰으로 들어가서 설정에서 만들어 주세요.'), { code: 'nologin' });
+        var out;
+        try { out = JSON.parse(td.decode(await g.crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(j.iv) }, await pwKey(pw, unb64(j.salt), j.iter), unb64(j.ct)))); }
+        catch (e) { throw Object.assign(new Error('비밀번호가 틀려요.'), { code: 'badpw' }); }
+        token(out.t); keyText(out.k);
+        return true;
+    }
+    async function setLogin(pw) {   // 지금 기기의 토큰+열쇠를 비밀번호로 잠가서 저장소에 올림 (pw 없으면 지우기)
+        var cur = await api('/contents/' + LOGIN + '?ref=' + BRANCH + '&t=' + Date.now(), { raw: true });
+        var sha = cur.ok ? (await cur.json()).sha : null;
+        if (!pw) { if (sha) await api('/contents/' + LOGIN, { method: 'DELETE', body: { message: 'update', sha: sha, branch: BRANCH } }); return; }
+        if (!token() || !keyText()) throw new Error('토큰과 열쇠가 먼저 있어야 해요.');
+        var salt = g.crypto.getRandomValues(new Uint8Array(16)), iv = g.crypto.getRandomValues(new Uint8Array(12));
+        var ct = new Uint8Array(await g.crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, await pwKey(pw, salt, ITER), te.encode(JSON.stringify({ t: token(), k: keyText() }))));
+        var body = JSON.stringify({ v: 1, salt: b64(salt), iter: ITER, iv: b64(iv), ct: b64(ct) });
+        await api('/contents/' + LOGIN, { method: 'PUT', body: Object.assign({ message: 'update', content: btoa(body), branch: BRANCH }, sha ? { sha: sha } : {}) });
+    }
+
     // ---------------------------------------------------------------- GitHub API
     async function api(p, opts) {
         opts = opts || {};
@@ -209,7 +244,7 @@
 
     g.Core = {
         repo: function () { return OWNER + '/' + REPO; },
-        token: token, keyText: keyText, newKey: newKey,
+        token: token, keyText: keyText, newKey: newKey, login: login, loginInfo: loginInfo, setLogin: setLogin,
         seal: seal, unseal: unseal, b64: b64, unb64: unb64,
         api: api, readJSON: readJSON, modifyJSON: modifyJSON,
         uploadImage: uploadImage, imageURL: imageURL, uploadBytes: uploadBytes, mediaURL: mediaURL,
