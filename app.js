@@ -352,7 +352,7 @@
             var last = !next || next.from !== m.from || next.at.slice(0, 16) !== m.at.slice(0, 16);
             html.push(rowHTML(m, first, last, m.id === retryId));
         }
-        if (running || (revealing && Object.keys(hidden).length)) html.push('<div class="row ai first typing"><img class="av" data-ai src="' + esc(avURL) + '" alt=""><div class="col"><div class="name">' + esc(C('ai_name') || 'AI') + '</div><div class="line"><div class="bub"><span class="dots"><i></i><i></i><i></i></span></div></div></div></div>');
+        if ((running && lastPendingMine(list)) || (revealing && Object.keys(hidden).length)) html.push('<div class="row ai first typing"><img class="av" data-ai src="' + esc(avURL) + '" alt=""><div class="col"><div class="name">' + esc(C('ai_name') || 'AI') + '</div><div class="line"><div class="bub"><span class="dots"><i></i><i></i><i></i></span></div></div></div></div>');
         var oldH = box.scrollHeight, oldTop = box.scrollTop;
         box.innerHTML = html.join('');
         if (keep) box.scrollTop = box.scrollHeight - oldH + oldTop;
@@ -602,9 +602,21 @@
     async function runChat() {
         if (running) { again = true; if (!restarting) cancelRuns(); return; }
         if (!cfgReady()) { failed = true; renderChat(); return; }
-        running = true; failed = false; readMark = stamp(); renderChat(); if (nearBottom()) scrollBottom();
-        var old = store.updated_at, res, before = {};
+        running = true;
+        var before = {};
         store.chat.forEach(function (m) { before[m.id] = 1; });
+        try { setStore((await Core.readJSON(CHAT, STORE0())).data); } catch (e) {}
+        if (!lastPendingMine(allMsgs())) {                 // 이미 답이 와 있음 / 답할 메시지 없음 → 부르지 않음
+            running = false; failed = false; autoRetried = false;
+            var got = store.chat.filter(function (m) { return m.from === 'ai' && !before[m.id]; });
+            got.forEach(function (m) { hidden[m.id] = 1; });
+            await reveal(got);
+            if (tab === 'chat') { renderChat(); scrollBottom(); } else if (tab === 'rooms') renderRooms();
+            if (again) { again = false; needReply = true; arm(); }
+            return;
+        }
+        failed = false; readMark = stamp(); renderChat(); if (nearBottom()) scrollBottom();
+        var old = store.updated_at, res;
         try { res = await Core.runAI('chat'); } catch (e) { res = 'error'; fail(e); }
         var fresh = [];
         if (res === 'success') {
@@ -615,6 +627,17 @@
                 setStore(d);
             } catch (e) {}
             if (!fresh.length && lastPendingMine(allMsgs())) res = 'empty';     // 실행은 끝났는데 답장이 안 생김 = AI 실패
+        }
+        if (res !== 'success' && !(restarting && again)) {
+            try {
+                var d2 = (await Core.readJSON(CHAT, STORE0())).data;
+                var got2 = (d2.chat || []).filter(function (m) { return m.from === 'ai' && !before[m.id]; });
+                if (got2.length) {
+                    got2.forEach(function (m) { hidden[m.id] = 1; });
+                    setStore(d2);
+                    if (!lastPendingMine(allMsgs().concat(got2))) { fresh = got2; res = 'success'; }   // 답장이 이미 와 있었음
+                }
+            } catch (e) {}
         }
         if (res === 'success') {
             // 정상
@@ -781,7 +804,7 @@
     function renderRooms() {
         var list = allMsgs().filter(function (m) { return m.img || !oocOnly(m.text); }), last = list[list.length - 1], n = unreadN();
         $('#roomList').innerHTML = '<div class="room-row" id="openRoom"><img class="av room-av" src="' + esc(avURL || 'theme/profile.png') + '" alt="">' +
-            '<div class="room-mid"><b>' + esc(C('ai_name') || 'AI') + '</b><span class="room-pv">' + esc(running || revealing ? '입력 중…' : preview(last)) + '</span></div>' +
+            '<div class="room-mid"><b>' + esc(C('ai_name') || 'AI') + '</b><span class="room-pv">' + esc((running && lastPendingMine(allMsgs())) || revealing ? '입력 중…' : preview(last)) + '</span></div>' +
             '<div class="room-end"><span class="room-tm">' + (last ? listTime(last.at) : '') + '</span>' + (n ? '<em class="badge">' + (n > 99 ? '99+' : n) + '</em>' : '') + '</div></div>';
         $('#openRoom').onclick = function () { show('chat'); };
         badge();
