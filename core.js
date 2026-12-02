@@ -23,7 +23,9 @@
     var te = new TextEncoder(), td = new TextDecoder();
 
     // ---------------------------------------------------------------- 기기에 저장하는 값
+    // 같은 <계정>.github.io 주소의 다른 앱(다른 저장소)과 기기 저장 공간을 같이 써서, 이름 앞에 저장소 이름을 붙임
     function ls(k, v) {
+        k = REPO + ':' + k;
         try {
             if (v === undefined) return localStorage.getItem(k) || '';
             if (v) localStorage.setItem(k, v); else localStorage.removeItem(k);
@@ -244,7 +246,7 @@
 
     g.Core = {
         repo: function () { return OWNER + '/' + REPO; },
-        token: token, keyText: keyText, newKey: newKey, login: login, loginInfo: loginInfo, setLogin: setLogin,
+        ls: ls, token: token, keyText: keyText, newKey: newKey, login: login, loginInfo: loginInfo, setLogin: setLogin,
         seal: seal, unseal: unseal, b64: b64, unb64: unb64,
         api: api, readJSON: readJSON, modifyJSON: modifyJSON,
         uploadImage: uploadImage, imageURL: imageURL, uploadBytes: uploadBytes, mediaURL: mediaURL,

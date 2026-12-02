@@ -164,7 +164,7 @@
     // 대화 글자 크기 (이 기기에만 저장)
     var FS = [['13px', '작게'], ['14px', '보통'], ['15.5px', '크게'], ['17px', '아주 크게']];
     function chatFS(v) {
-        try { if (v) localStorage.setItem('chat_fs', v); v = localStorage.getItem('chat_fs') || '14px'; } catch (e) { v = v || '14px'; }
+        try { if (v) Core.ls('chat_fs', v); v = Core.ls('chat_fs') || '14px'; } catch (e) { v = v || '14px'; }
         document.documentElement.style.setProperty('--chat-fs', v); return v;
     }
     chatFS();
@@ -734,7 +734,7 @@
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && Core.token() && Core.keyText() && tab !== 'setup' && !running && !revealing) reload(true); });
 
     // ---------------------------------------------------------------- 채팅 목록 (카톡 채팅 탭)
-    function seenAt(v) { try { if (v) localStorage.setItem('seen_at', v); return localStorage.getItem('seen_at') || ''; } catch (e) { return v || ''; } }
+    function seenAt(v) { try { if (v) Core.ls('seen_at', v); return Core.ls('seen_at') || ''; } catch (e) { return v || ''; } }
     function unreadN() { var s = seenAt(); return allMsgs().filter(function (m) { return m.from === 'ai' && m.at > s; }).length; }
     function markSeen() { var l = allMsgs().filter(function (m) { return m.from === 'ai'; }).pop(); if (l && l.at > seenAt()) seenAt(l.at); badge(); }
     function badge() {
@@ -1847,8 +1847,8 @@
     // ---------------------------------------------------------------- 답장 알림 (웹 푸시)
     var PUSH = 'data/push.json';
     var b64u = function (u8) { return Core.b64(u8).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
-    function pushPrev(v) { try { if (v) localStorage.setItem('push_preview', v); return localStorage.getItem('push_preview') !== '0'; } catch (e) { return true; } }
-    function devId() { try { var d = localStorage.getItem('dev_id'); if (!d) { d = uid('d'); localStorage.setItem('dev_id', d); } return d; } catch (e) { return 'd'; } }
+    function pushPrev(v) { try { if (v) Core.ls('push_preview', v); return Core.ls('push_preview') !== '0'; } catch (e) { return true; } }
+    function devId() { try { var d = Core.ls('dev_id') || localStorage.getItem('dev_id'); if (!d) d = uid('d'); Core.ls('dev_id', d); return d; } catch (e) { return 'd'; } }
     var pushReady = function () { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; };
     async function pushStatus() {
         var el = $('#pushState'); if (!el) return;
@@ -1902,5 +1902,17 @@
 
     // ---------------------------------------------------------------- 시작
     try { if (navigator.storage && navigator.storage.persist && Core.token()) navigator.storage.persist(); } catch (e) {}   // 브라우저가 기록을 함부로 안 지우게
-    if (!Core.token() || !Core.keyText()) startSetup(); else enter();
+    // 예전(이름 앞에 저장소 이름이 없던 때) 기록 옮기기: 이 저장소에 실제로 맞는 토큰·열쇠일 때만
+    async function migrateOld() {
+        var ot, ok;
+        try { ot = localStorage.getItem('gh_token'); ok = localStorage.getItem('vault_key'); } catch (e) { return; }
+        if (!ot || !ok || Core.token()) return;
+        Core.token(ot); Core.keyText(ok);
+        try { await Core.api(''); await Core.readJSON(CONFIG, null); }
+        catch (e) { Core.token(''); Core.keyText(''); return; }
+        ['chat_fs', 'seen_at', 'push_preview'].forEach(function (k) { try { var v = localStorage.getItem(k); if (v && !Core.ls(k)) Core.ls(k, v); } catch (e) {} });
+    }
+    migrateOld().then(function () {
+        if (!Core.token() || !Core.keyText()) startSetup(); else enter();
+    });
 })();
