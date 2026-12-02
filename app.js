@@ -310,6 +310,23 @@
         if (cfg && cfg.ai_photo) { try { avURL = (await Core.imageURL(cfg.ai_photo)) || avURL; } catch (e) {} }
         $$('img.av[data-ai]').forEach(function (i) { i.src = avURL; });
         if (tab === 'rooms') renderRooms();
+        saveNotiIcon(avURL);
+    }
+    // 알림 아이콘용: 프사를 작은 그림으로 만들어 이 기기(IndexedDB)에만 둠 -> sw.js 가 알림 띄울 때 씀
+    var notiIconFor = '';
+    function saveNotiIcon(url) {
+        if (!url || url === notiIconFor) return; notiIconFor = url;
+        if (url === 'theme/profile.png') { Core.idbPut('noti_icon', ''); return; }
+        var img = new Image();
+        img.onload = function () {
+            try {
+                var n = 192, cv = document.createElement('canvas'), x = cv.getContext('2d'), s = Math.min(img.naturalWidth, img.naturalHeight);
+                cv.width = cv.height = n;
+                x.drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 0, 0, n, n);
+                Core.idbPut('noti_icon', cv.toDataURL('image/jpeg', 0.85));
+            } catch (e) {}
+        };
+        img.src = url;
     }
     function allMsgs() {
         return store.chat.filter(function (m) { return !hidden[m.id]; }).concat(local).sort(function (a, b) { return a.at < b.at ? -1 : a.at > b.at ? 1 : 0; });
