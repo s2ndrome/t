@@ -209,18 +209,19 @@
         Core.loginInfo().then(function (j) {          // 비밀번호 로그인을 만들어 뒀으면 그걸 먼저
             if (!j || Core.token()) return;
             $('#stepPw').hidden = false; $('#stepToken').hidden = true;
-            setTimeout(function () { $('#pwIn').focus(); }, 50);
+            setTimeout(function () { $('#idIn').focus(); }, 50);
         });
     }
     $('#pwOk').onclick = async function () {
-        var v = $('#pwIn').value; $('#pwErr').textContent = '';
-        if (!v) return;
+        var id = $('#idIn').value.trim().toLowerCase(), v = $('#pwIn').value; $('#pwErr').textContent = '';
+        if (!id || !v) return;
+        v = id + '\n' + v;                                 // 아이디도 잠금에 같이 씀 (어디에도 저장 안 함)
         this.disabled = true; $('#pwErr').textContent = '확인 중…';
         try {
             await Core.login(v); $('#pwIn').value = ''; $('#pwErr').textContent = '';
             try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
             enter();
-        } catch (e) { $('#pwErr').textContent = e.message; }
+        } catch (e) { $('#pwErr').textContent = e.code === 'badpw' ? '아이디나 비밀번호가 틀려요.' : e.message; }
         this.disabled = false;
     };
     $('#pwIn').onkeydown = function (e) { if (e.key === 'Enter') $('#pwOk').click(); };
@@ -1563,7 +1564,7 @@
             '<div class="btns"><button class="btn small primary" id="pushOn">알림 켜기</button><button class="btn small" id="pushTest">테스트 알림</button>' +
             '<button class="btn small danger" id="pushOff">끄기</button></div></div>' +
             '<div class="fld"><label for="fsSel">대화 글자 크기</label><select id="fsSel">' + FS.map(function (f) { return '<option value="' + f[0] + '"' + (chatFS() === f[0] ? ' selected' : '') + '>' + f[1] + '</option>'; }).join('') + '</select></div>' +
-            '<div class="fld"><div class="lbl">비밀번호 로그인 <span class="cnt" id="pwState">확인 중…</span></div><p class="desc">만들어 두면 새 기기나 기록이 지워졌을 때 <b>비밀번호만</b> 넣고 들어올 수 있어요. 토큰과 열쇠를 이 비밀번호로 잠가서 저장소에 올려 둬요. 저장소가 공개라 <b>10자 이상, 다른 데서 안 쓰는 비밀번호</b>로 해 주세요.</p><div class="btns"><button class="btn small primary" id="pwSet">만들기 · 바꾸기</button><button class="btn small danger" id="pwDel">없애기</button></div></div>' +
+            '<div class="fld"><div class="lbl">아이디 · 비밀번호 로그인 <span class="cnt" id="pwState">확인 중…</span></div><p class="desc">만들어 두면 새 기기나 기록이 지워졌을 때 <b>아이디와 비밀번호만</b> 넣고 들어올 수 있어요. 토큰과 열쇠를 이 아이디 · 비밀번호로 잠가서 저장소에 올려 둬요. 저장소가 공개라 <b>10자 이상, 다른 데서 안 쓰는 비밀번호</b>로 해 주세요.</p><div class="btns"><button class="btn small primary" id="pwSet">만들기 · 바꾸기</button><button class="btn small danger" id="pwDel">없애기</button></div></div>' +
             '<div class="fld"><div class="lbl">GitHub 토큰</div><p class="desc">먼저 연락하기용 Cloud Scheduler의 Authorization 값에는 <b>Bearer + 이 토큰</b>을 넣으면 돼요.</p><div class="btns"><button class="btn small" id="tokCopy">복사</button><button class="btn small" id="tokChange">바꾸기</button><button class="btn small danger" id="tokClear">지우기</button></div></div>' +
             '<div class="fld"><div class="lbl">열쇠</div><div class="keybox" id="keyShow" style="font-size:13px">••••••••  (누르면 보여요)</div>' +
             '<div class="btns" style="margin-top:8px"><button class="btn small" id="keyCopy">복사</button><button class="btn small danger" id="keyChange">바꾸기</button></div></div>' +
@@ -1719,18 +1720,19 @@
         Core.loginInfo().then(function (j) { var s = $('#pwState'); if (s) s.textContent = j ? '켜짐' : '없음'; });
         $('#pwSet').onclick = async function () {
             var ip = 'style="width:100%;border:1px solid #c9dfeb;border-radius:10px;padding:8px;margin-top:6px"';
-            var r = await modal('<p><b>비밀번호 정하기</b></p><input type="password" id="pw1" autocomplete="new-password" placeholder="비밀번호 (10자 이상)" ' + ip + '><input type="password" id="pw2" autocomplete="new-password" placeholder="한 번 더" ' + ip + '>',
-                [{ label: '취소', value: null }, { label: '저장', cls: 'primary', value: function () { return [$('#pw1').value, $('#pw2').value]; } }]);
+            var r = await modal('<p><b>아이디 · 비밀번호 정하기</b></p><input type="text" id="pw0" autocomplete="username" autocapitalize="off" placeholder="아이디" ' + ip + '><input type="password" id="pw1" autocomplete="new-password" placeholder="비밀번호 (10자 이상)" ' + ip + '><input type="password" id="pw2" autocomplete="new-password" placeholder="한 번 더" ' + ip + '>',
+                [{ label: '취소', value: null }, { label: '저장', cls: 'primary', value: function () { return [$('#pw1').value, $('#pw2').value, $('#pw0').value.trim().toLowerCase()]; } }]);
             if (!r) return;
-            if (r[0].length < 10) return toast('10자 이상으로 해 주세요', 2500);
+            if (!r[2]) return toast('아이디를 넣어 주세요', 2500);
+            if (r[0].length < 10) return toast('비밀번호는 10자 이상으로 해 주세요', 2500);
             if (r[0] !== r[1]) return toast('두 비밀번호가 달라요', 2500);
             var b = this; b.disabled = true; toast('잠그는 중…');
-            try { await Core.setLogin(r[0]); toast('비밀번호 로그인을 만들었어요 (1~2분 뒤부터 돼요)', 3500); $('#pwState').textContent = '켜짐'; }
+            try { await Core.setLogin(r[2] + '\n' + r[0]); toast('아이디 로그인을 만들었어요 (1~2분 뒤부터 돼요)', 3500); $('#pwState').textContent = '켜짐'; }
             catch (e) { fail(e); }
             b.disabled = false;
         };
         $('#pwDel').onclick = async function () {
-            if (!(await confirmBox('비밀번호 로그인을 없앨까요? (토큰으로만 들어갈 수 있게 돼요)', '없애기', true))) return;
+            if (!(await confirmBox('아이디 로그인을 없앨까요? (토큰으로만 들어갈 수 있게 돼요)', '없애기', true))) return;
             try { await Core.setLogin(''); toast('없앴어요'); $('#pwState').textContent = '없음'; } catch (e) { fail(e); }
         };
         $('#tokClear').onclick = async function () {
