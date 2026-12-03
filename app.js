@@ -720,6 +720,7 @@
                 if (ok) removeIds(group.map(function (r) { return r.id; }));
             });
         }]);
+        if (m.call) items.unshift(['📝 통화 내용 보기', function () { showCalls(id); }]);
         items.push(['여러 개 선택', function () { startSelect(id); }]);
         menu(x, y, items);
     });
@@ -838,7 +839,7 @@
     // 채팅방 서랍 (≡)
     $('#btnDrawer').onclick = function () {
         $('#drawerCard').innerHTML = '<div class="drawer-head"><img class="av" src="' + esc(avURL) + '" alt=""><b>' + esc(C('ai_name') || 'AI') + '</b></div>' +
-            '<button data-d="favs"><span>♡</span>하트 모아 보기</button><button data-d="photos"><span>🖼</span>사진</button>' +
+            '<button data-d="favs"><span>♡</span>하트 모아 보기</button><button data-d="photos"><span>🖼</span>사진</button><button data-d="calls"><span>📞</span>통화 기록 · 자막</button>' +
             '<button data-d="search"><span>🔍</span>대화 검색</button><button data-d="letters"><span>✉</span>편지함</button>' +
             '<button data-d="chatset"><span>🎛</span>채팅 설정 (모델 · 토큰 · 기억)</button>' +
             '<button data-d="reload"><span>↻</span>새로 고침</button><button data-d="settings"><span>⚙</span>설정</button>';
@@ -851,12 +852,28 @@
         var d = b.dataset.d;
         if (d === 'favs') showFavs();
         else if (d === 'photos') showPhotos();
+        else if (d === 'calls') showCalls();
         else if (d === 'search') $('#btnSearch').click();
         else if (d === 'letters') show('letters');
         else if (d === 'reload') { reload(); toast('새로 고침'); }
         else if (d === 'settings') show('settings');
         else if (d === 'chatset') chatSettings('chat');
     };
+    // 통화 기록: 보이스톡 · 페이스톡 자막(대화 내용)
+    function showCalls(only) {
+        var rows = store.chat.filter(function (m) { return m.call && (!only || m.id === only); }).reverse();
+        var when = function (at) { var d = new Date(at); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + d.toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' }); };
+        var html = rows.map(function (m) {
+            var lines = String(m.transcript || '').split('\n').filter(Boolean);
+            return '<div class="calllog"><div class="calllog-h"><b>' + (m.call === 'face' ? '📹 페이스톡' : '📞 보이스톡') + '</b>' +
+                '<span>' + esc(when(m.at)) + (m.dur ? ' · ' + dur(m.dur) : '') + '</span></div>' +
+                (lines.length ? lines.map(function (l) {
+                    var i = l.indexOf(': '), who = i > 0 ? l.slice(0, i) : '', t = i > 0 ? l.slice(i + 2) : l;
+                    return '<p class="calllog-l' + (who === (C('user_name') || '나') ? ' me' : '') + '"><b>' + esc(who) + '</b> ' + esc(t) + '</p>';
+                }).join('') : '<p class="muted">' + (m.dur ? '자막이 없어요.' : (m.call_state === 'declined' ? '거절한 통화' : m.call_state === 'missed' ? '부재중 통화' : '연결되지 않은 통화')) + '</p>') + '</div>';
+        }).join('');
+        sheet(only ? '통화 내용' : '통화 기록', html || '<p class="muted">통화 기록이 없어요.</p>');
+    }
     function showPhotos() {
         var pics = store.chat.filter(function (m) { return m.img; }).reverse();
         var b = sheet('사진', pics.length ? '<div class="pgrid">' + pics.map(function (m) { return '<div class="pic" data-img="' + esc(m.img) + '" data-jump="' + esc(m.id) + '"><img alt=""></div>'; }).join('') + '</div>' : '<p class="muted">보낸 사진이 없어요.</p>');

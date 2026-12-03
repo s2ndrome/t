@@ -365,3 +365,9 @@ body.selecting .row.picked .bub, body.selecting .row.picked .pic { filter: drop-
 .cs-pill.on { background: #5a9ec9; border-color: transparent; color: #fff; font-weight: 600; }
 .title-wrap { display: flex; flex-direction: column; align-items: center; min-width: 0; line-height: 1.15; }
 .model-chip { border: 0; background: rgba(255,255,255,.7); color: #4a7fa3; font-size: 11px; font-weight: 600; border-radius: 999px; padding: 2px 8px; margin-top: 2px; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.calllog { background: #fff; border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
+.calllog-h { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+.calllog-h span { color: #8a97a3; font-size: 12px; }
+.calllog-l { margin: 4px 0; font-size: 14px; line-height: 1.45; }
+.calllog-l b { color: #4a7fa3; margin-right: 2px; }
+.calllog-l.me b { color: #c7787a; }
