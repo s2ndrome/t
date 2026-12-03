@@ -305,8 +305,26 @@
 
     // ---------------------------------------------------------------- 채팅: 그리기
     var avURL = '';
+    // 채팅방 위 모델 버튼: 누르면 하이드로젠 · 카본 · 아르곤 · 네온 · 오푸스 5.5 중 바로 골라서 바꿈
+    function modelChip() {
+        var cur = ((cfg && cfg.models && cfg.models.light) || [])[0] || '';
+        var m = MODELS.find(function (x) { return x[0] === cur; });
+        $('#modelChip').textContent = (m ? m[1] : (cur || '모델')) + ' ▾';
+    }
+    $('#modelChip').onclick = function (e) {
+        e.stopPropagation();
+        var light = ((cfg && cfg.models && cfg.models.light) || []).slice(), cur = light[0], r = this.getBoundingClientRect();
+        menu(r.left, r.bottom + 4, MODELS.map(function (m) {
+            return [(m[0] === cur ? '✓ ' : '　') + m[1], function () {
+                if (m[0] === cur) return;
+                csSet('models.light', [m[0]].concat(light.filter(function (x) { return x !== m[0]; })));
+                modelChip(); toast(m[1] + '(으)로 바꿨어요', 1500);
+            }];
+        }));
+    };
     async function header() {
         $('#topName').textContent = C('ai_name') || 'AI';
+        modelChip();
         avURL = 'theme/profile.png';
         if (cfg && cfg.ai_photo) { try { avURL = (await Core.imageURL(cfg.ai_photo)) || avURL; } catch (e) {} }
         $$('img.av[data-ai]').forEach(function (i) { i.src = avURL; });
@@ -1033,7 +1051,7 @@
             $$('.cs-pill', this).forEach(function (x) { x.classList.toggle('on', x === p); });
             var v = p.dataset.v;
             if (rp) csSet('rp.models', [v].concat(rpm.filter(function (x) { return x !== v; })).concat(rpm.length ? [] : light.filter(function (x) { return x !== v; })));
-            else csSet('models.light', [v].concat(light.filter(function (x) { return x !== v; })));
+            else { csSet('models.light', [v].concat(light.filter(function (x) { return x !== v; }))); modelChip(); }
         };
         on('csTok', function (el) { var i = +el.value; $('#csTokV', b).textContent = i === TOK.length - 1 ? '제한 없음' : TOK[i].toLocaleString(); csSet(tk, TOK[i]); });
         on('csThink', function (el) { $('#csThinkV', b).textContent = THINK_KO[+el.value]; csSet(thk, THINKS[+el.value]); });

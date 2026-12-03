@@ -363,3 +363,5 @@ body.selecting .row.picked .bub, body.selecting .row.picked .pic { filter: drop-
 .cs-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .cs-pill { border: 1px solid #c9dfeb; background: #fff; color: #456; border-radius: 999px; padding: 7px 13px; font-size: 14px; }
 .cs-pill.on { background: #5a9ec9; border-color: transparent; color: #fff; font-weight: 600; }
+.title-wrap { display: flex; flex-direction: column; align-items: center; min-width: 0; line-height: 1.15; }
+.model-chip { border: 0; background: rgba(255,255,255,.7); color: #4a7fa3; font-size: 11px; font-weight: 600; border-radius: 999px; padding: 2px 8px; margin-top: 2px; box-shadow: 0 1px 2px rgba(0,0,0,.08); }

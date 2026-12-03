@@ -761,6 +761,7 @@ def talk(call, long_ok=False):
         text, model = call('')
     except SystemExit as e:
         if '안전 정책' in str(e.code):                  # 모델이 안전 정책으로 빈 답을 줌 = 필터링
+            print('[필터링] 모델이 안전 정책으로 답을 막음: ' + ' / '.join(l.split(':')[0] + ':' + l.split('(')[-1].split(' ')[0] for l in str(e.code).split('\n') if '안전 정책' in l))
             raise Refused()
         raise
     r, bad = take_reply(text, long_ok)
@@ -770,7 +771,8 @@ def talk(call, long_ok=False):
         r2, bad2 = take_reply(text, long_ok)
         r = r2 if r2 and not bad2 else salvage(r2 or r)
     if refused(r):
-        log('[거절 답장 → 저장 안 함]')              # 내용은 안 찍음
+        m = REFUSE_RE.search(r)
+        print(f'[필터링] 거절 문구로 판단: "{m.group(0)[:14]}" ({model})')   # 걸린 문구만 (대화 내용은 안 찍음)
         raise Refused()
     return r, model
 
