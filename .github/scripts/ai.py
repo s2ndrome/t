@@ -299,6 +299,7 @@ SAFETY_LEVEL = {'off': 'OFF', 'high': 'BLOCK_ONLY_HIGH', 'medium': 'BLOCK_MEDIUM
 SAFETY = [{'category': c, 'threshold': 'OFF'} for c in (
     'HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH', 'HARM_CATEGORY_DANGEROUS_CONTENT', 'HARM_CATEGORY_SEXUALLY_EXPLICIT')]
 SPENT = set()
+LAST_ERR = {}      # 앞선 호출에서 막힌 이유 (같은 실행 안에서 다시 안 쓰는 키·모델)
 NO_THINK = set()
 
 
@@ -495,14 +496,21 @@ def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_
                     if e.code in (500, 503):
                         skip = True
                         break
-                    if e.code in (401, 403):
+                    if e.code in (401, 402, 403):          # 402 = AI Studio 선불 크레딧 바닥
                         SPENT.add((name, model))
                     break
                 except Exception as e:
                     errors.append(f'{label(model, name)}: {type(e).__name__}')
                     break
+    for e in errors:
+        LAST_ERR[e.split(':')[0]] = e
+    for n, m in sorted(SPENT):                       # 이번 호출에선 건너뛴 것 (앞선 호출에서 이미 막힘)도 이유와 함께
+        if m in model_list:
+            lb = label(m, n)
+            if not any(e.startswith(lb) for e in errors):
+                errors.append(LAST_ERR.get(lb, lb + ': 앞에서 막혀서 건너뜀') + ' (앞선 호출)')
     sys.exit('AI 호출 실패 (모델N = 설정의 N번째 줄 모델, 키N = GEMINI_API_KEY_N, 버텍스 = VERTEX_JSON)\n' + '\n'.join(errors) +
-             '\nHTTP 404 → 모델 이름 확인 · 429 → 한도 · 400/403 → 키 확인')
+             '\nHTTP 404 → 모델 이름 확인 · 429 → 한도(잠시 뒤 · 다른 지역) · 402 → AI Studio 크레딧 바닥 · 400/403 → 키 확인')
 
 
 # ---------------------------------------------------------------- 저장소 읽기
