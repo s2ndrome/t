@@ -643,8 +643,9 @@
             // 정상
         } else if (restarting && again) {
             // 일부러 취소함 → 아래에서 전부 모아 다시
-        } else if (res !== 'error' && !autoRetried) {
-            autoRetried = true; retryLater = true;         // 한도(429) 등 잠깐 문제일 수 있으니 40초 뒤 한 번 더
+        } else if (res !== 'error' && (autoRetried || 0) < 30) {
+            autoRetried = (autoRetried || 0) + 1; retryLater = true;   // 거절 답장·한도(429) 등 → 답장이 올 때까지 다시 (최대 30번)
+            if (autoRetried > 1) toast('답장 다시 받는 중… (' + autoRetried + '번째)', 2500);
         } else {
             failed = true;
             if (res !== 'error') toast('답장을 못 받았어요. 잠시 뒤 ↻를 눌러 주세요 (계속 안 되면 GitHub → Actions → update 기록 확인)', 3500);
@@ -653,7 +654,8 @@
         running = false; restarting = false;
         if (retryLater) {
             retryLater = false; running = true; renderChat();            // "입력 중" 그대로 두고
-            await sleep(40000); running = false;
+            await sleep(autoRetried > 1 ? 15000 : 30000); running = false;
+            if (!lastPendingMine(allMsgs())) { renderChat(); return; }   // 그새 답이 왔거나 메시지가 지워짐
             return runChat();
         }
         await reveal(fresh);
