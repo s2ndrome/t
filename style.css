@@ -360,3 +360,6 @@ body.selecting .row.picked .bub, body.selecting .row.picked .pic { filter: drop-
 .bub.callcard small { display: block; color: #8a99a4; font-size: 11.5px; }
 
 .retry.wide { width: auto; padding: 2px 9px; border-radius: 12px; font-size: 11px; white-space: nowrap; }
+.cs-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.cs-pill { border: 1px solid #c9dfeb; background: #fff; color: #456; border-radius: 999px; padding: 7px 13px; font-size: 14px; }
+.cs-pill.on { background: #5a9ec9; border-color: transparent; color: #fff; font-weight: 600; }

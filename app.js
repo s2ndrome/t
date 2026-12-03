@@ -982,8 +982,8 @@
     }
 
     // ---------------------------------------------------------------- 채팅 설정 (케이브덕 종량제 설정처럼: 모델 · 토큰 · 추론 · 길이 · 기억)
-    var MODELS = [['gemini-4-carbon', 'Gemini 4 Carbon'], ['gemini-4-argon', 'Gemini 4 Argon'], ['gemini-4-neon', 'Gemini 4 Neon'],
-                  ['gemini-4-hydrogen', 'Gemini 4 Hydrogen'], ['claude-opus-5-5', 'Claude Opus 5.5']];
+    var MODELS = [['gemini-4-hydrogen', '하이드로젠'], ['gemini-4-carbon', '카본'], ['gemini-4-argon', '아르곤'],
+                  ['gemini-4-neon', '네온'], ['claude-opus-5-5', '오푸스 5.5']];
     var TOK = [1024, 2048, 4096, 8192, 16384, 32768, 65536], THINKS = ['off', 'low', 'medium', 'high'], THINK_KO = ['끄기', '낮음', '보통', '높음'];
     var csQueue = {}, csTimer = null;
     function csSet(path, v) {           // 바로 저장 (0.6초 모아서)
@@ -1009,9 +1009,9 @@
         };
         var range = function (id, min, max, step, v) { return '<input type="range" class="cs-range" id="' + id + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + v + '">'; };
         var h = '<p class="desc">' + (rp ? '행동(직접 만나서)' : '카톡') + ' 대화에 쓰는 설정이에요. 바꾸면 바로 저장돼요. 사용한 토큰만큼 크레딧이 들어요.</p>' +
-            '<div class="cs-row"><div class="cs-head"><b>모델</b></div><select id="csModel" class="cs-select">' +
-            opts.map(function (m) { return '<option value="' + esc(m[0]) + '"' + (m[0] === cur ? ' selected' : '') + '>' + esc(m[1]) + '</option>'; }).join('') +
-            '</select><p class="desc">고른 모델이 먼저, 원래 넣어 둔 모델들은 안 될 때 예비로 써요. 이름이 틀리면 설정 → AI 옵션에서 고쳐 주세요.</p></div>' +
+            '<div class="cs-row"><div class="cs-head"><b>모델</b></div><div id="csModel" class="cs-pills">' +
+            opts.map(function (m) { return '<button type="button" class="cs-pill' + (m[0] === cur ? ' on' : '') + '" data-v="' + esc(m[0]) + '">' + esc(m[1]) + '</button>'; }).join('') +
+            '</div><p class="desc">고른 모델이 먼저, 원래 넣어 둔 모델들은 안 될 때 예비로 써요. 이름이 틀리면 설정 → AI 옵션에서 고쳐 주세요.</p></div>' +
             row('최대 토큰', tIdx === TOK.length - 1 ? '제한 없음' : TOK[tIdx].toLocaleString(), 'AI 응답의 상한선 (생각 + 출력). 너무 낮으면 답이 잘려요.', range('csTok', 0, TOK.length - 1, 1, tIdx), 'csTokV') +
             row('추론 길이', THINK_KO[thIdx], '높을수록 깊게 생각하지만 느리고 비싸요. 카톡은 낮음이 자연스러워요.', range('csThink', 0, 3, 1, thIdx), 'csThinkV') +
             (rp ? '<div class="cs-row"><div class="cs-head"><b>출력 길이 지침</b><input type="checkbox" id="csLenOn"' + (cv('rp.len_on', true) ? ' checked' : '') + '></div>' +
@@ -1028,8 +1028,10 @@
             row('로어북 주입 한도', (+cv('lore_budget', 4000)).toLocaleString() + '자', '조건이 맞는 로어북을 최대 몇 자까지 넣을지. 늘리면 설정을 더 반영하지만 비용이 늘어요.', range('csLore', 1000, 20000, 500, cv('lore_budget', 4000)), 'csLoreV');
         var b = sheet('채팅 설정 · ' + (rp ? '행동' : '카톡'), h);
         var on = function (id, fn) { var el = $('#' + id, b); if (el) el.addEventListener('input', function () { fn(el); }); };
-        $('#csModel', b).onchange = function () {
-            var v = this.value;
+        $('#csModel', b).onclick = function (e) {
+            var p = e.target.closest('.cs-pill'); if (!p || p.classList.contains('on')) return;
+            $$('.cs-pill', this).forEach(function (x) { x.classList.toggle('on', x === p); });
+            var v = p.dataset.v;
             if (rp) csSet('rp.models', [v].concat(rpm.filter(function (x) { return x !== v; })).concat(rpm.length ? [] : light.filter(function (x) { return x !== v; })));
             else csSet('models.light', [v].concat(light.filter(function (x) { return x !== v; })));
         };
