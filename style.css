@@ -358,3 +358,5 @@ body.selecting .row.picked .bub, body.selecting .row.picked .pic { filter: drop-
 .bub.callcard { display: flex; align-items: center; gap: 10px; cursor: pointer; }
 .bub.callcard .ci { width: 34px; height: 34px; border-radius: 50%; background: #8fc3df; color: #fff; display: grid; place-items: center; font-size: 16px; flex: none; }
 .bub.callcard small { display: block; color: #8a99a4; font-size: 11.5px; }
+
+.retry.wide { width: auto; padding: 2px 9px; border-radius: 12px; font-size: 11px; white-space: nowrap; }

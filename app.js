@@ -43,7 +43,8 @@
     var local = [];               // 아직 저장 안 끝난 내 메시지
     var shown = 200;
     var running = false, again = false, needReply = false, saving = 0, lastSend = 0, lastType = 0, timer = null, failed = false, restarting = false;
-    var WAIT = 5000, autoRetried = false, retryLater = false;               // 마지막으로 보내거나 입력한 뒤 이만큼 조용하면 AI 출발
+    var WAIT = 5000, autoRetried = false, retryLater = false, filtered = false;
+    function wasFiltered(since) { var f = store.filtered; return !!(f && f.at && f.at.slice(0, 19) >= since); }               // 마지막으로 보내거나 입력한 뒤 이만큼 조용하면 AI 출발
     var letterBusy = false, openLetter = null;
     var hidden = {}, revealing = false, readMark = '';   // 하나씩 보여 주기 · 읽음 표시
     var draft = null, orig = null;
@@ -381,7 +382,7 @@
         var unread = me && m.at > (store.answered_upto || '') && m.at > readMark && !oocOnly(m.text);
         var meta = '<span class="meta">' + (unread ? '<span class="one">1</span>' : '') + (m.fav ? '<span class="fav">♥</span>' : '') +
             (last ? '<span>' + timeLabel(m.at) + '</span>' : '') + '</span>';
-        if (retry) meta = '<button class="retry" data-retry title="다시 요청">↻</button>' + meta;
+        if (retry) meta = (filtered ? '<button class="retry wide" data-retry title="다시 받기">필터링됨 · ↻ 다시 받기</button>' : '<button class="retry" data-retry title="다시 요청">↻</button>') + meta;
         var cls = 'row ' + (me ? 'me' : 'ai') + (first ? ' first' : '') + (picked && picked[m.id] ? ' picked' : '');
         var parts = body.split(/(?=<div class="(?:pic|bub)|<span class="ooc)/);  // 사진 + 글이면 줄 두 개
         var lines = parts.map(function (p, i) { return '<div class="line">' + p + (i === parts.length - 1 ? meta : '') + '</div>'; }).join('');
@@ -412,7 +413,7 @@
         }
         var pic = e.target.closest('.pic[data-img]');
         if (pic && $('img', pic).src) { var v = $('#viewer'); $('img', v).src = $('img', pic).src; v.hidden = false; return; }
-        if (e.target.closest('[data-retry]')) { failed = false; runChat(); return; }
+        if (e.target.closest('[data-retry]')) { failed = false; filtered = false; runChat(); return; }
         var vb = e.target.closest('.bub.voice'); if (vb && vb.dataset.audio !== 'uploading') { playVoice(vb); return; }
         var cc = e.target.closest('.bub.callcard');
         if (cc) {
@@ -615,8 +616,8 @@
             if (again) { again = false; needReply = true; arm(); }
             return;
         }
-        failed = false; readMark = stamp(); renderChat(); if (nearBottom()) scrollBottom();
-        var old = store.updated_at, res;
+        failed = false; filtered = false; readMark = stamp(); renderChat(); if (nearBottom()) scrollBottom();
+        var old = store.updated_at, res, runAt = stamp().slice(0, 19);
         try { res = await Core.runAI('chat'); } catch (e) { res = 'error'; fail(e); }
         var fresh = [];
         if (res === 'success') {
@@ -643,9 +644,11 @@
             // 정상
         } else if (restarting && again) {
             // 일부러 취소함 → 아래에서 전부 모아 다시
-        } else if (res !== 'error' && (autoRetried || 0) < 30) {
-            autoRetried = (autoRetried || 0) + 1; retryLater = true;   // 거절 답장·한도(429) 등 → 답장이 올 때까지 다시 (최대 30번)
-            if (autoRetried > 1) toast('답장 다시 받는 중… (' + autoRetried + '번째)', 2500);
+        } else if (wasFiltered(runAt)) {
+            failed = true; filtered = true;                // 필터링: 답장은 저장 안 됐음 → 알림 + ↻ 버튼만
+            toast('필터링에 걸려서 답장을 지웠어요. ↻ 다시 받기를 눌러 주세요', 3000);
+        } else if (res !== 'error' && !autoRetried) {
+            autoRetried = true; retryLater = true;         // 한도(429) 등 잠깐 문제일 수 있으니 30초 뒤 한 번 더
         } else {
             failed = true;
             if (res !== 'error') toast('답장을 못 받았어요. 잠시 뒤 ↻를 눌러 주세요 (계속 안 되면 GitHub → Actions → update 기록 확인)', 3500);
@@ -654,7 +657,7 @@
         running = false; restarting = false;
         if (retryLater) {
             retryLater = false; running = true; renderChat();            // "입력 중" 그대로 두고
-            await sleep(autoRetried > 1 ? 15000 : 30000); running = false;
+            await sleep(30000); running = false;
             if (!lastPendingMine(allMsgs())) { renderChat(); return; }   // 그새 답이 왔거나 메시지가 지워짐
             return runChat();
         }
@@ -904,17 +907,21 @@
         rpBusy = true; renderRp(); rpBottom();
         var old = store.updated_at, before = {}, res, fresh = [];
         (store.rp || []).forEach(function (x) { before[x.id] = 1; });
-        for (var tries = 0; tries < 2; tries++) {      // 실패(한도 등)면 40초 뒤 한 번 더
+        var rpAt = stamp().slice(0, 19), rpFiltered = false;
+        for (var tries = 0; tries < 2; tries++) {      // 실패(한도 등)면 40초 뒤 한 번 더 (필터링이면 안 함)
             try { res = await Core.runAI('rp', { action: action }); } catch (e) { res = 'error'; fail(e); break; }
             if (res === 'success') {
                 try { setStore(await Core.reloadUntilChanged(CHAT, STORE0(), old)); } catch (e) {}
                 fresh = (store.rp || []).filter(function (x) { return x.from === 'ai' && !before[x.id]; });
                 if (fresh.length) break;
             }
+            try { if (!wasFiltered(rpAt)) setStore((await Core.readJSON(CHAT, STORE0())).data); } catch (e) {}
+            if (wasFiltered(rpAt)) { rpFiltered = true; break; }
             if (tries === 0) await sleep(40000);
         }
         rpBusy = false;
-        if (res !== 'error' && !fresh.length) toast('장면을 못 받았어요. 잠시 뒤 ↻ 다시 생성을 눌러 주세요', 3500);
+        if (rpFiltered) toast('필터링에 걸려서 장면을 지웠어요. ▶ 이어쓰기나 다시 보내기로 다시 받아 주세요', 3500);
+        else if (res !== 'error' && !fresh.length) toast('장면을 못 받았어요. 잠시 뒤 ↻ 다시 생성을 눌러 주세요', 3500);
         if (tab === 'rp') { renderRp(); rpBottom(); }
     }
     $('#rpCont').onclick = function () { runRp('continue'); };
