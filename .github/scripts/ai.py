@@ -742,6 +742,9 @@ REFUSE_RE = re.compile(
     r"I\s*(?:can(?:no|')t|am\s+(?:not\s+able|unable))\s+(?:help|assist|provide|create|write|continue|engage)|"
     r"I'?m\s+sorry,?\s+but|As\s+an\s+AI|against\s+(?:my|the)\s+(?:guidelines|policy|policies)|explicit\s+(?:sexual\s+)?content)",
     re.I)
+REFUSE_FILTER = False
+
+
 class Refused(Exception):
     """거절(필터링) 답장 — 저장하지 않고 앱에 '필터링됨'만 알림"""
 
@@ -770,7 +773,7 @@ def talk(call, long_ok=False):
         text, model = call('\n- 방금 답에는 생각·계획·초안이 섞여 나왔어. 이번엔 그런 것 없이 실제로 보낼 메시지만 <reply>와 </reply> 사이에 써.')
         r2, bad2 = take_reply(text, long_ok)
         r = r2 if r2 and not bad2 else salvage(r2 or r)
-    if refused(r):
+    if REFUSE_FILTER and refused(r):                 # 꺼 둠 (사용자 요청) — 거절 문구가 있어도 그대로 저장
         m = REFUSE_RE.search(r)
         print(f'[필터링] 거절 문구로 판단: "{m.group(0)[:14]}" ({model})')   # 걸린 문구만 (대화 내용은 안 찍음)
         raise Refused()
