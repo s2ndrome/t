@@ -26,7 +26,7 @@
         nudge: false, nudge_hours: 6, nudge_quiet: '0-8', nudge_max: 2, nudge_mode: 'gap', nudge_per_day: 3, short_style: 'some',
         short_every: 10, short_count: 12, short_chars: 150, web_search: false, safety: 'off',
         call_model: 'gemini-3.8-live', call_voice: 'Charon', call_ai: 'some', call_note: '', call_captions: true, call_provider: 'auto', call_location: 'us-central1', eleven_agent: '', eleven_voice: '', call_face: 'same',
-        call_first_out: '응, 여보세요?', call_first_in: '어, 받았네.',
+        call_bargein: false, call_first_out: '응, 여보세요?', call_first_in: '어, 받았네.',
         rp: { style: '', user_note: '', note: '', first: '', format: '', models: [], think: '', history: 20, kakao: 15, cmds: '',
               len_on: true, len_min: 700, len_max: 1200, max_tokens: 8192, web: false }
     };
@@ -1196,7 +1196,8 @@
                 model: vx ? 'projects/' + tok.project + '/locations/' + loc + '/publishers/google/models/' + model : 'models/' + model,
                 generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: tok.voice || 'Charon' } } } },
                 systemInstruction: { parts: [{ text: callPrompt(c.kind) }] },
-                inputAudioTranscription: {}, outputAudioTranscription: {}
+                inputAudioTranscription: {}, outputAudioTranscription: {},
+                contextWindowCompression: { slidingWindow: {} }   // 페이스톡 2분 · 보이스톡 15분에 끊기던 것 없앰
             } }));
         };
         ws.onmessage = async function (ev) {
@@ -1289,7 +1290,8 @@
         var onFrame = function (f) {
             if (!call || call !== c || c.muted || !c.ws || c.ws.readyState !== 1) return;
             var target = c.inRate || 16000, ratio = rate / target, n = Math.floor(f.length / ratio);
-            for (var i = 0; i < n; i++) { var v = Math.max(-1, Math.min(1, f[Math.floor(i * ratio)])); buf.push(v < 0 ? v * 0x8000 : v * 0x7fff); }
+            var hush = !C('call_bargein') && c.out && c.play > c.out.currentTime - 0.35;   // 캐릭터 말하는 중(+0.35초) → 무음
+            for (var i = 0; i < n; i++) { var v = hush ? 0 : Math.max(-1, Math.min(1, f[Math.floor(i * ratio)])); buf.push(v < 0 ? v * 0x8000 : v * 0x7fff); }
             if (buf.length >= target / 10) {
                 var pcm = new Int16Array(buf), b = Core.b64(new Uint8Array(pcm.buffer)); buf = [];
                 c.ws.send(JSON.stringify(c.eleven ? { user_audio_chunk: b } : { realtimeInput: { audio: { data: b, mimeType: 'audio/pcm;rate=' + target } } }));
@@ -1558,6 +1560,7 @@
             fld('eleven_agent', 'ElevenLabs 에이전트 ID', 'ElevenLabs → Agents → 만든 에이전트의 ID (agent_…). Secret ELEVENLABS_API_KEY 도 필요해요', 'text', { ph: 'agent_…' }) +
             fld('eleven_voice', 'ElevenLabs 목소리 ID (선택)', '비우면 에이전트에서 고른 목소리. 여기서 바꾸려면 에이전트 Security → Overrides 에서 Voice 를 켜야 해요', 'text') +
             '<div class="grid2">' + fld('call_first_out', '내가 걸었을 때 첫마디', '', 'text') + fld('call_first_in', '캐릭터가 걸었을 때 첫마디', '', 'text') + '</div><br>' +
+            fld('call_bargein', '캐릭터가 말하는 중에 끼어들기 허용 (이어폰 쓸 때만 추천. 스피커로 하면 캐릭터 목소리가 마이크로 다시 들어가 말이 자꾸 끊겨요)', '', 'chk') +
             fld('call_face', '페이스톡', 'ElevenLabs는 카메라를 못 봐요. 화면을 보게 하려면 페이스톡만 구글로', 'sel', { options: [['same', '보이스톡과 같게'], ['google', '페이스톡은 구글 (화면 보기)']] }) +
             fld('call_location', '버텍스 통화 지역', '안 되면 global 이나 다른 지역으로', 'text', { ph: 'us-central1' }) +
             fld('call_model', '통화 모델', 'AI Studio의 Live(실시간) 모델 이름', 'text', { ph: DEF.call_model }) +
