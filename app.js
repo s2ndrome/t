@@ -202,9 +202,10 @@
     function autoGrow(ta) { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight + 2, ta.classList.contains('big') ? 600 : 400) + 'px'; }
 
     // 대화 글자 크기 (이 기기에만 저장)
-    var FS = [['13px', '작게'], ['14px', '보통'], ['15.5px', '크게'], ['17px', '아주 크게']];
+    var FS = [['12.5px', '작게'], ['13.5px', '보통'], ['15px', '크게'], ['16.5px', '아주 크게']];
     function chatFS(v) {
-        try { if (v) Core.ls('chat_fs', v); v = Core.ls('chat_fs') || '14px'; } catch (e) { v = v || '14px'; }
+        var OLD = { '13px': '12.5px', '14px': '13.5px', '15.5px': '15px', '17px': '16.5px' };   // 예전 크기 → 한 단계 작은 새 크기
+        try { if (v) Core.ls('chat_fs', v); v = Core.ls('chat_fs') || '13.5px'; if (OLD[v]) { v = OLD[v]; Core.ls('chat_fs', v); } } catch (e) { v = v || '13.5px'; }
         document.documentElement.style.setProperty('--chat-fs', v); return v;
     }
     chatFS();
@@ -1420,16 +1421,28 @@
 
     // ---------------------------------------------------------------- 편지
     function renderLetters() {
-        var days = Object.keys(store.letters || {}).sort().reverse(), today = letterDay(), html = [];
-        if (!store.letters[today]) html.push('<button class="btn primary get-letter" id="getLetter"' + (letterBusy ? ' disabled' : '') + '>' + (letterBusy ? '편지 쓰는 중… (1~2분)' : '오늘 편지 받기') + '</button>');
+        // 아이폰 메모처럼: 오늘 · 지난 7일 · 지난 30일 · 달별 묶음
+        var days = Object.keys(store.letters || {}).sort().reverse(), today = letterDay(), groups = [], cur = null;
+        var t0 = new Date(today + 'T12:00:00');
         days.forEach(function (d) {
-            var l = store.letters[d], n = (l.replies || []).length;
-            html.push('<div class="card letter-item" data-day="' + d + '"><div style="min-width:0"><b>' + dateLabel(d) + '</b><div class="pv">' + esc(String(l.body || '').slice(0, 80)) + '</div></div>' +
-                (n ? '<span class="rc">답장 ' + n + '</span>' : '') + '</div>');
+            var diff = Math.round((t0 - new Date(d + 'T12:00:00')) / 864e5), dt = new Date(d + 'T12:00:00');
+            var g = diff <= 0 ? '오늘' : diff < 7 ? '지난 7일' : diff < 30 ? '지난 30일' : dt.getFullYear() + '년 ' + (dt.getMonth() + 1) + '월';
+            if (!cur || cur.name !== g) groups.push(cur = { name: g, rows: [] });
+            var l = store.letters[d], n = (l.replies || []).length, lines = String(l.body || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean);
+            var when = diff <= 0 && l.at ? timeLabel(l.at) : (dt.getMonth() + 1) + '. ' + dt.getDate() + '.';
+            cur.rows.push('<div class="nt-row" data-day="' + d + '"><b>' + esc(lines[0] || dateLabel(d)) + '</b><p><span>' + esc(when) + '</span>' +
+                esc(lines[1] || (lines[0] ? '' : '내용 없음')) + (n ? ' · 답장 ' + n : '') + '</p></div>');
         });
-        if (!days.length) html.push('<p class="muted">아직 편지가 없어요.</p>');
-        $('#letterList').innerHTML = html.join('');
-        var g = $('#getLetter'); if (g) g.onclick = function () { getLetter(today, false); };
+        var html = groups.map(function (g) { return '<p class="nt-sec">' + esc(g.name) + '</p><div class="nt-group">' + g.rows.join('') + '</div>'; }).join('');
+        if (letterBusy) html = '<p class="nt-sec">오늘</p><div class="nt-group"><div class="nt-row busy"><b>편지 쓰는 중…</b><p>1~2분 걸려요</p></div></div>' + html;
+        if (!days.length && !letterBusy) html = '<div class="nt-empty">편지 없음<small>아래 연필 버튼을 누르면 오늘 편지를 받아요</small></div>';
+        $('#letterList').innerHTML = html;
+        $('#ntCount').textContent = letterBusy ? '편지 쓰는 중…' : days.length ? days.length + '개의 편지' : '편지 없음';
+        var nb = $('#ntNew'); nb.disabled = letterBusy;
+        nb.onclick = function () {
+            if (store.letters[today]) { openLetter = today; show('letterView'); $('#letterView').hidden = false; renderLetter(today); }
+            else getLetter(today, false);
+        };
     }
     $('#letterList').addEventListener('click', function (e) { var it = e.target.closest('[data-day]'); if (it) { openLetter = it.dataset.day; show('letterView'); $('#letterView').hidden = false; renderLetter(openLetter); } });
     $('#letterBack').onclick = function () { openLetter = null; show('letters'); };
@@ -1449,15 +1462,15 @@
         $('#letterTitle').textContent = dateLabel(day);
         if (!l) { box.innerHTML = '<p class="muted">' + (letterBusy ? '편지 쓰는 중…' : '편지가 없어요.') + '</p>'; return; }
         var reps = l.replies || [], aiN = reps.filter(function (r) { return r.from === 'ai'; }).length;
-        var html = '<div class="paper" id="paper"><span class="dt">' + dateLabel(day) + '</span>' + esc(l.body) + '</div><div class="thread">';
+        var html = '<p class="nt-date">' + dateLabel(day) + (l.at ? ' ' + timeLabel(l.at) : '') + '</p><div class="nt-note" id="paper">' + esc(String(l.body || '').trim()) + '</div>';
+        if (reps.length || replyBusy) html += '<hr class="nt-hr"><p class="nt-reps-h">답장</p>';
         reps.forEach(function (r) {
-            html += '<div class="reply ' + (r.from === 'me' ? 'me' : 'ai') + '"><div class="by">' + esc(r.from === 'me' ? (C('user_name') || '나') : (C('ai_name') || 'AI')) +
+            html += '<div class="nt-rep ' + (r.from === 'me' ? 'me' : 'ai') + '"><div class="by">' + esc(r.from === 'me' ? (C('user_name') || '나') : (C('ai_name') || 'AI')) +
                 '<span class="tm">' + timeLabel(r.at) + '</span></div>' + linkify(r.text) + '</div>';
         });
-        if (replyBusy || letterBusy) html += '<div class="reply ai typing"><span class="dots"><i></i><i></i><i></i></span></div>';
-        html += '</div>';
-        if (aiN >= +C('max_letter_replies')) html += '<p class="muted">이 편지에는 더 답장할 수 없어요.</p>';
-        else html += '<div class="reply-box"><textarea id="replyIn" placeholder="답장 쓰기"></textarea><button class="btn primary" id="replySend"' + (replyBusy ? ' disabled' : '') + '>보내기</button></div>';
+        if (replyBusy || letterBusy) html += '<div class="nt-rep ai typing"><span class="dots"><i></i><i></i><i></i></span></div>';
+        if (aiN >= +C('max_letter_replies')) html += '<p class="nt-end">이 편지에는 더 답장할 수 없어요</p>';
+        else html += '<div class="nt-reply"><textarea id="replyIn" rows="1" placeholder="답장 쓰기"></textarea><button class="nt-send" id="replySend" aria-label="보내기"' + (replyBusy ? ' disabled' : '') + '><svg viewBox="0 0 24 24" class="pg"><path d="M12 19V5M6 11l6-6 6 6"/></svg></button></div>';
         box.innerHTML = html;
         var ta = $('#replyIn'); if (ta) { ta.oninput = function () { autoGrow(ta); }; $('#replySend').onclick = function () { sendReply(day, ta.value); }; }
     }

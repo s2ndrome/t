@@ -531,3 +531,77 @@ input, textarea, select { font-size: 14.5px; letter-spacing: -.01em; }
 .th-dot.on { box-shadow: 0 0 0 2px #fff, 0 0 0 4px #1f2937; }
 .th-pick { background: conic-gradient(#f66, #fd5, #6d6, #5cf, #a7f, #f66); overflow: hidden; cursor: pointer; }
 .th-pick input { opacity: 0; width: 100%; height: 100%; cursor: pointer; }
+
+/* ===================== 편지: 아이폰 메모처럼 ===================== */
+.nt-view { --nt: #dca000; }
+#letters { background: #f2f2f7; }
+#letterView { background: #fff; }
+.top.nt { background: transparent !important; border: 0 !important; backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
+#letters .top.nt { padding: calc(env(safe-area-inset-top) + 10px) 18px 0; }
+#letters .top.nt b { font-size: 26px; font-weight: 700; letter-spacing: -.03em; color: #000; }
+#letterList { padding: 4px 16px 20px; }
+.nt-sec { margin: 18px 4px 7px; font-size: 15px; font-weight: 700; color: #000; letter-spacing: -.02em; }
+.nt-group { background: #fff; border-radius: 10px; overflow: hidden; }
+.nt-row { position: relative; padding: 10px 16px 11px; cursor: pointer; -webkit-user-select: none; user-select: none; }
+.nt-row:active { background: #e5e5ea; }
+.nt-row + .nt-row::before { content: ""; position: absolute; top: 0; left: 16px; right: 0; height: .5px; background: #c6c6c8; }
+.nt-row b { display: block; font-size: 14px; font-weight: 600; color: #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: -.01em; }
+.nt-row p { margin: 2px 0 0; font-size: 12.5px; color: #8e8e93; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nt-row p span { color: #3c3c43; opacity: .75; margin-right: 8px; }
+.nt-row.busy b { color: #8e8e93; }
+.nt-empty { text-align: center; color: #8e8e93; font-size: 15px; font-weight: 600; padding: 120px 20px 0; }
+.nt-empty small { display: block; font-size: 12.5px; font-weight: 400; margin-top: 6px; }
+.nt-bar { flex: none; position: relative; display: flex; align-items: center; justify-content: center; height: 42px; font-size: 11px; color: #3c3c43;
+  background: rgba(249,249,249,.94); border-top: .5px solid #c6c6c8; }
+.nt-new { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); border: 0; background: none; color: var(--nt); padding: 6px 8px; }
+.nt-new .pg { width: 23px; height: 23px; stroke-width: 1.7; }
+.nt-new:disabled { opacity: .4; }
+#letterView .top.nt { padding: calc(env(safe-area-inset-top) + 8px) 8px 4px; }
+.nt-back { display: flex; align-items: center; gap: 0; border: 0; background: none; color: var(--nt); font-size: 15.5px; padding: 6px 4px; }
+.nt-back .pg { width: 22px; height: 22px; stroke-width: 2.2; }
+#letterBody { padding: 2px 22px 28px; }
+.nt-date { text-align: center; font-size: 11.5px; color: #8e8e93; margin: 0 0 16px; }
+.nt-note { font-size: 15px; line-height: 1.6; color: #1c1c1e; white-space: pre-wrap; word-break: break-word; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.nt-note::first-line { font-size: 21px; font-weight: 700; letter-spacing: -.02em; line-height: 1.5; }
+.nt-hr { border: 0; border-top: .5px solid #d1d1d6; margin: 26px 0 14px; }
+.nt-reps-h { font-size: 12px; font-weight: 600; color: #8e8e93; margin: 0 0 10px; }
+.nt-rep { margin: 0 0 16px; font-size: 14.5px; line-height: 1.55; color: #1c1c1e; white-space: pre-wrap; word-break: break-word; }
+.nt-rep .by { font-size: 12px; font-weight: 700; color: #000; margin-bottom: 1px; }
+.nt-rep.me .by { color: var(--nt); }
+.nt-rep .tm { font-weight: 400; color: #8e8e93; margin-left: 6px; }
+.nt-rep.typing .dots i { background: #c7c7cc; }
+.nt-end { text-align: center; font-size: 12px; color: #8e8e93; margin: 20px 0 0; }
+.nt-reply { display: flex; align-items: flex-end; gap: 8px; margin-top: 18px; }
+.nt-reply textarea { flex: 1; border: 0; outline: 0; background: #f2f2f7; border-radius: 18px; padding: 8px 14px; resize: none; min-height: 36px; max-height: 160px; font-size: 14px; line-height: 1.45; }
+.nt-send { flex: none; width: 34px; height: 34px; border-radius: 50%; border: 0; background: #f5b800; color: #fff; display: grid; place-items: center; }
+.nt-send .pg { width: 18px; height: 18px; stroke-width: 2.4; }
+.nt-send:disabled { background: #e5e5ea; }
+
+/* ===================== 글자 한 단계 더 작게 ===================== */
+html, body { font-size: 13.5px; }
+input, textarea, select { font-size: 14px; }
+.top.plain { font-size: 15px; }
+.top.room .title { font-size: 15px; }
+.top.big b { font-size: 19px; }
+.room-mid b { font-size: 14.5px; } .room-pv { font-size: 12.5px; }
+.name { font-size: 12px; }
+.meta { font-size: 10px; }
+.day span { font-size: 11px; }
+.menu button { font-size: 13.5px; }
+.drawer-card .dr-group button { font-size: 13.5px; }
+.drawer-head b { font-size: 14.5px; }
+.set-top b { font-size: 15px; }
+#settings:not(.in-page) .set-top b { font-size: 22px; }
+.ios-row { font-size: 13.5px; min-height: 46px; }
+.ios-prof b { font-size: 15px; } .ios-prof small { font-size: 12px; }
+.ios-head { font-size: 11.5px; }
+.ios-v { font-size: 12px; }
+#setBody.ios .fld > label, #setBody.ios .fld > .lbl { font-size: 13px; }
+#setBody.ios .fld .desc { font-size: 11.5px; }
+#setBody.ios .fld input[type=text], #setBody.ios .fld input[type=number], #setBody.ios .fld input[type=password],
+#setBody.ios .fld textarea, #setBody.ios .fld select { font-size: 13.5px; }
+#setBody.ios label.chk { font-size: 13.5px; }
+#setBody.ios .btn { font-size: 13px; }
+.tabs button { font-size: 10px; }
+.sheet-card header { font-size: 14.5px; }
+.toast { font-size: 13px; }

@@ -70,8 +70,8 @@
             P + ' .tabs .on { color: #191919; }\n' +
             tabCSS(P, '#9a9a9a', '#191919') + '\n' +
             P + ' .model-chip { background: rgba(255,255,255,.8); color: #3c1e1e; }\n' +
-            P + ' .top:not(.room):not(.set-top) { background: #fff; }\n' +
-            P + ' .paper-bg:not(#settings), ' + P + ' #rp { background: #fff; }\n';
+            P + ' .top:not(.room):not(.set-top):not(.nt) { background: #fff; }\n' +
+            P + ' #rp { background: #fff; }\n';
     }
 
     // ---------------------------------------------------------------- 아이메시지
@@ -134,8 +134,8 @@
             P + ' .tabs .on { color: ' + BLUE + '; }\n' +
             tabCSS(P, '#8e8e93', BLUE) + '\n' +
             P + ' .room-row:active { background: #f2f2f7; }\n' +
-            P + ' .top:not(.room):not(.set-top) { background: rgba(249,249,249,.94); border-bottom: .5px solid #d1d1d6; }\n' +
-            P + ' .paper-bg:not(#settings), ' + P + ' #rp { background: #fff; }\n';
+            P + ' .top:not(.room):not(.set-top):not(.nt) { background: rgba(249,249,249,.94); border-bottom: .5px solid #d1d1d6; }\n' +
+            P + ' #rp { background: #fff; }\n';
     }
 
     // 아이메시지 꼬리 그림 (오른쪽 = 내 것)
