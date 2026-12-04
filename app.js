@@ -1686,6 +1686,7 @@
         // 9. 보관함
         h.push('<details class="card" id="archCard"><summary>보관함<span class="sum-sub">지난달까지 대화</span></summary><div id="archList" class="muted">여는 중…</div></details>');
 
+        h.push(window.Theme ? Theme.card() : '');
         // 10. 이 기기
         h.push('<details class="card"><summary>이 기기</summary>' +
             '<p class="desc">저장소: <b>' + esc(Core.repo()) + '</b> · <a href="https://github.com/' + esc(Core.repo()) + '/actions" target="_blank" rel="noopener">Actions 기록 열기</a></p>' +
@@ -1707,12 +1708,13 @@
         $$('#setBody details').forEach(function (d) { d.addEventListener('toggle', function () { $$('textarea', d).forEach(autoGrow); }); });
         setAvatar();
         iosSettings();
+        if (window.Theme) Theme.bind(toast);
     }
 
     // ---------------------------------------------------------------- 아이폰 설정처럼: 목록 → 눌러서 들어가기
     var setPage = null;    // 지금 들어가 있는 항목 이름 (null = 목록)
     var IOS_GROUPS = [['프로필', '캐릭터', '페르소나'], ['프롬프트 · 문체', '로어북', '정규식'],
-                      ['행동', '보이스톡 · 페이스톡', '먼저 연락하기'], ['AI 옵션', '기억', '보관함'], ['이 기기']];
+                      ['행동', '보이스톡 · 페이스톡', '먼저 연락하기'], ['AI 옵션', '기억', '보관함'], ['테마', '이 기기']];
     var IOS_HEAD = ['캐릭터', '대화', '연락', '데이터', '기기'];
     var IOS_ICON = {
         '프로필': 'user', '캐릭터': 'chat', '페르소나': 'persona',

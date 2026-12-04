@@ -280,7 +280,8 @@
 
     g.Core = {
         repo: function () { return OWNER + '/' + REPO; },
-        ls: ls, restoreAuth: restoreAuth, idbPut: function (k, v) { return idb('readwrite', function (st) { return v ? st.put(v, k) : st.delete(k); }); }, token: token, keyText: keyText, newKey: newKey, login: login, loginInfo: loginInfo, setLogin: setLogin,
+        ls: ls, restoreAuth: restoreAuth, idbPut: function (k, v) { return idb('readwrite', function (st) { return v ? st.put(v, k) : st.delete(k); }); },
+        idbGet: function (k) { return idb('readonly', function (st) { return st.get(k); }); }, token: token, keyText: keyText, newKey: newKey, login: login, loginInfo: loginInfo, setLogin: setLogin,
         seal: seal, unseal: unseal, b64: b64, unb64: unb64,
         api: api, readJSON: readJSON, modifyJSON: modifyJSON,
         uploadImage: uploadImage, imageURL: imageURL, uploadBytes: uploadBytes, mediaURL: mediaURL,
