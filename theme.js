@@ -96,11 +96,11 @@
             P + ' .row.me .bub a { color: #fff; text-decoration: underline; }\n' +
             // 꼬리: 같은 사람 묶음의 마지막 말풍선
             // 꼬리: 같은 사람 묶음의 마지막 말풍선 (말풍선 안쪽에 그려서 화면 밖으로 안 나감)
-            P + ' .row.me:not(:has(+ .row.me)) .line:last-child .bub::before { content: ""; position: absolute; top: auto; left: auto; bottom: 0; right: -5px; width: 15px; height: 17px; z-index: -1; ' +
-                'background: url("' + tail(BLUE, true) + '") right bottom / 15px 17px no-repeat; }\n' +
-            P + ' .row.ai:not(:has(+ .row.ai)) .line:last-child .bub::before { content: ""; position: absolute; top: auto; right: auto; bottom: 0; left: -5px; width: 15px; height: 17px; z-index: -1; ' +
-                'background: url("' + tail(GRAY, false) + '") left bottom / 15px 17px no-repeat; }\n' +
-            P + ' .row.me { padding-right: 5px; } ' + P + ' .row.ai { padding-left: 5px; }\n' +
+            P + ' .row.me:not(:has(+ .row.me)) .line:last-child .bub::before { content: ""; position: absolute; top: auto; left: auto; bottom: 0; right: -8px; width: 20px; height: 20px; z-index: -1; background: ' + BLUE + '; border-bottom-left-radius: 15px; }\n' +
+            P + ' .row.me:not(:has(+ .row.me)) .line:last-child .bub::after { content: ""; position: absolute; top: auto; left: auto; bottom: 0; right: -10px; width: 10px; height: 20px; z-index: -1; background: #fff; border-bottom-left-radius: 10px; }\n' +
+            P + ' .row.ai:not(:has(+ .row.ai)) .line:last-child .bub::before { content: ""; position: absolute; top: auto; right: auto; bottom: 0; left: -8px; width: 20px; height: 20px; z-index: -1; background: ' + GRAY + '; border-bottom-right-radius: 15px; }\n' +
+            P + ' .row.ai:not(:has(+ .row.ai)) .line:last-child .bub::after { content: ""; position: absolute; top: auto; right: auto; bottom: 0; left: -10px; width: 10px; height: 20px; z-index: -1; background: #fff; border-bottom-right-radius: 10px; }\n' +
+            P + ' .row.me { padding-right: 10px; } ' + P + ' .row.ai { padding-left: 10px; }\n' +
             P + ' #chat .msgs { overflow-x: hidden; }\n' +
             P + ' .bub::after { content: none; }\n' +
             P + ', ' + P + ' body { background: #f9f9f9; }\n' +
