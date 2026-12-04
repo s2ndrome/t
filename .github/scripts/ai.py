@@ -1102,9 +1102,26 @@ def make_nudge(store, cfg, decided=False):
 
 
 # ---------------------------------------------------------------- 프로필 상태메시지 (캐릭터가 2~5일마다 알아서 바꿈)
-STATUS_RULE = ('{ai}의 카카오톡 프로필 상태메시지를 새로 정해. 요즘 기분, 최근에 있었던 일, {user}와의 사이가 은근히 묻어나게. '
-               '진짜 사람이 프사 밑에 적어 두는 것처럼 짧게 (보통 2~20자, 길어도 30자). 가끔은 노래 가사 한 줄, 단어 하나, 이모지 하나여도 돼. '
-               '설명 · 따옴표 · 머리말 없이 상태메시지 글자만 한 줄. 예전 상태메시지와 겹치지 않게.')
+STATUS_RULE = ('지금 {ai}이(가) 카카오톡 프로필 상태메시지를 직접 바꾸는 순간이야. 아무 말이나 지어내지 말고, 반드시 아래를 근거로 써:\n'
+               '1) {ai}의 성격 · 말투 · 처지 (캐릭터 설정 그대로. {ai}이(가) 실제로 쓸 법한 단어와 맞춤법 · 띄어쓰기 습관)\n'
+               '2) 지금 시각과 요일 — 새벽엔 새벽에, 출근길엔 출근길에, 밤엔 밤에 쓸 법한 것. 시간대와 안 맞는 내용은 절대 안 돼\n'
+               '3) 최근 대화에서 있었던 일 · {user}와의 지금 분위기 (대놓고 말하지 말고 은근히 묻어나게)\n'
+               '- 예전 상태메시지와 단어 · 주제 · 형식이 겹치면 안 돼. 비슷한 느낌이면 다른 걸로.\n'
+               '- 진짜 사람이 프사 밑에 적어 두는 것처럼 짧게 (보통 2~20자, 길어도 30자). 노래 가사 한 줄 · 단어 하나 · 이모지 하나도 괜찮아.\n'
+               '- 설명 · 따옴표 · 머리말 없이 상태메시지 글자만 한 줄로.')
+
+
+def part_of_day(h):
+    return ('새벽' if h < 6 else '아침' if h < 9 else '오전' if h < 12 else '점심때' if h < 14 else '오후' if h < 18
+            else '저녁' if h < 21 else '밤')
+
+
+def too_similar(a, b):
+    import difflib
+    a, b = re.sub(r'\s+', '', a), re.sub(r'\s+', '', b)
+    if not a or not b:
+        return False
+    return a == b or a in b or b in a or difflib.SequenceMatcher(None, a, b).ratio() >= 0.6
 
 
 def status_due(store, cfg, t=None):
@@ -1127,23 +1144,41 @@ def status_next(t=None):
 
 def make_status(store, cfg):
     t = now()
-    old = [x.get('text') for x in (store.get('status_log') or [])[-8:] if x.get('text')]
-    cur = (store.get('status') or {}).get('text')
-    if cur:
-        old.append(cur)
-    prompt = (fix_josa(f"지금은 {date_label(t.strftime('%Y-%m-%d'))} {t.strftime('%H:%M')}.\n\n") +
-              f"# 기억\n{memory(store)}\n\n# 최근 대화\n{history(store, cfg, 20)}\n\n"
-              f"# 예전 상태메시지\n{chr(10).join('- ' + x for x in old) or '(없음)'}\n\n"
-              f"# 할 일\n{names(cfg, P(cfg, 'status', STATUS_RULE))}\n" + note(cfg))
+    log_ = [x for x in (store.get('status_log') or []) if x.get('text')]
+    cur = store.get('status') or {}
+    if cur.get('text'):
+        log_.append(cur)
+    olds = [x['text'] for x in log_][-30:]
+    old_block = '\n'.join(f"- {x['text']}  ({(x.get('at') or '')[:10]})" for x in reversed(log_[-30:])) or '(없음 — 이번이 처음)'
+    day = t.strftime('%Y-%m-%d')
+    when = f"{date_label(day)} {part_of_day(t.hour)} {t.strftime('%H:%M')}" + (' (주말)' if t.weekday() >= 5 else ' (평일)')
+    rows = store['view'][-30:]
+    talk_block = history(store, cfg, 30, 3650) if rows else '(아직 대화 없음)'
+    last_gap = ''
+    if rows:
+        g = (t - datetime.fromisoformat(rows[-1]['at'])).total_seconds() / 3600
+        last_gap = f"\n(마지막 대화는 {int(g * 60)}분 전)" if g < 1 else f"\n(마지막 대화는 {int(g)}시간 전)"
+    base = (fix_josa(f"# 지금 시각 (가장 중요)\n{when}\n\n") +
+            f"# 기억\n{memory(store)}\n\n# 최근 대화 (최대 30개)\n{talk_block}{last_gap}\n\n"
+            f"# 예전 상태메시지 (최근 것이 위) — 이것들과 비슷하면 안 됨\n{old_block}\n\n"
+            f"# 할 일\n{names(cfg, P(cfg, 'status', STATUS_RULE))}\n" + note(cfg))
     sp = system_prompt(cfg, scan_text(store, cfg))
     retry = {'status_retry': stamp(t + timedelta(hours=3))}        # 실패하면 20분마다 다시 부르지 않게 3시간 뒤로
-    try:
-        text, model = talk(lambda more: gemini(models(cfg, 'light'), sp, prompt + more, max_tokens=1024, think_level='low'))
-    except (SystemExit, Exception) as e:
-        log(f'[상태메시지 못 바꿈] {str(e)[:200]}')
-        return retry
-    line = next((x.strip() for x in regex(cfg, text).split('\n') if x.strip()), '')
-    line = re.sub(r'^(상태\s*메시지|상메)\s*[:：]\s*', '', line).strip().strip('"“”\'「」')[:40]
+    extra, line, model = '', '', ''
+    for _ in range(3):                                             # 예전 것과 비슷하면 이유를 알려 주고 다시
+        try:
+            text, model = talk(lambda more: gemini(models(cfg, 'light'), sp, base + extra + more, think_level=think(cfg, 'chat'), **gen(cfg, 'chat')))
+        except (SystemExit, Exception) as e:
+            log(f'[상태메시지 못 바꿈] {str(e)[:200]}')
+            return retry
+        line = next((x.strip() for x in regex(cfg, text).split('\n') if x.strip()), '')
+        line = re.sub(r'^(상태\s*메시지|상메)\s*[:：]\s*', '', line).strip().strip('"“”\'「」')[:40]
+        same = next((o for o in olds if too_similar(line, o)), None)
+        if line and not same:
+            break
+        extra = (f"\n\n# 다시\n방금 쓴 '{line}'은(는) 예전 상태메시지 '{same}'와 너무 비슷해. 단어도 주제도 다르게, 지금 시각과 최근 대화에 맞춰서 새로 써."
+                 if line else "\n\n# 다시\n상태메시지 한 줄만 써.")
+        line = ''
     if not line:
         return retry
     log('[상태메시지 바꿈]')
