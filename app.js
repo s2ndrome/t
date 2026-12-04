@@ -147,10 +147,49 @@
         });
         root.addEventListener('click', function (e) { if (fired) { e.preventDefault(); e.stopPropagation(); fired = false; } }, true);
     }
+
+    // ---------------------------------------------------------------- 선 아이콘 (픽토그램)
+    var PG = {
+        user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
+        chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
+        persona: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 20a6.5 6.5 0 0 0-2.5-5.1"/>',
+        pen: '<path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/>',
+        book: '<path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H20v15H5.5A1.5 1.5 0 0 0 4 19.5z"/><path d="M4 19.5A1.5 1.5 0 0 0 5.5 21H20"/>',
+        code: '<path d="m8 7-5 5 5 5M16 7l5 5-5 5"/>',
+        spark: '<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>',
+        phone: '<path d="M5 3h3l2 5-2.5 1.5a11 11 0 0 0 5 5L14 12l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z"/>',
+        video: '<rect x="2.5" y="6" width="13" height="12" rx="2.5"/><path d="m15.5 10.5 6-3.5v10l-6-3.5"/>',
+        bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 21h4"/>',
+        cpu: '<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M10 10h4v4h-4zM9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>',
+        folder: '<path d="M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z"/>',
+        box: '<path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z"/><path d="m3 7.5 9 4.5 9-4.5M12 12v9"/>',
+        device: '<rect x="6.5" y="2.5" width="11" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+        palette: '<path d="M12 3a9 9 0 1 0 0 18c1 0 1.5-.7 1.5-1.5 0-1.2-1-1.5-1-2.5S13.3 15 14.5 15H17a4 4 0 0 0 4-4c0-4.4-4-8-9-8z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7" r="1"/><circle cx="15" cy="7.5" r="1"/>',
+        heart: '<path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.5 2.6C19.5 15.4 12 20 12 20z"/>',
+        image: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="1.8"/><path d="m21 15-5-5L5 21"/>',
+        search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
+        mail: '<rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="m3.5 6.5 8.5 6.5 8.5-6.5"/>',
+        sliders: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
+        refresh: '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/>',
+        gear: '<circle cx="12" cy="12" r="3"/><circle cx="12" cy="12" r="7"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M4.9 19.1 7 17M17 7l2.1-2.1"/>',
+        trash: '<path d="M4 7h16M9 7V4.5h6V7M6 7l1 13h10l1-13M10 11v6M14 11v6"/>',
+        mic: '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/>',
+        micoff: '<path d="M15 9.5V6a3 3 0 0 0-5.6-1.5M9 9v2a3 3 0 0 0 4.5 2.6M18.5 11a6.5 6.5 0 0 1-1 3.4M5.5 11a6.5 6.5 0 0 0 10 5.5M12 17.5V21M3 3l18 18"/>',
+        captions: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M7 11h3M13 11h4M7 15h6M15 15h2"/>',
+        flip: '<path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><path d="M9.5 13.5A2.5 2.5 0 0 1 14 12M14.5 12.5A2.5 2.5 0 0 1 10 14"/>',
+        x: '<path d="M18 6 6 18M6 6l12 12"/>',
+        music: '<path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>',
+        note: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 12h7M9 16h7"/>',
+        camera: '<path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>',
+        check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+        cbox: '<path d="M4 7h16v13H4zM4 7l2-3h12l2 3"/>'
+    };
+    function pg(n, cls) { return '<svg viewBox="0 0 24 24" class="pg' + (cls ? ' ' + cls : '') + '" aria-hidden="true">' + (PG[n] || '') + '</svg>'; }
     function menu(x, y, items) {
         var m = $('#menu'); m.innerHTML = '';
         items.forEach(function (it) {
-            var b = document.createElement('button'); b.textContent = it[0];
+            var b = document.createElement('button');
+            if (it[2]) { b.innerHTML = pg(it[2]); b.appendChild(document.createTextNode(it[0])); } else b.textContent = it[0];
             b.onclick = function () { m.hidden = true; it[1](); }; m.appendChild(b);
         });
         m.hidden = false;
@@ -315,11 +354,11 @@
         e.stopPropagation();
         var light = ((cfg && cfg.models && cfg.models.light) || []).slice(), cur = light[0], r = this.getBoundingClientRect();
         menu(r.left, r.bottom + 4, MODELS.map(function (m) {
-            return [(m[0] === cur ? '✓ ' : '　') + m[1], function () {
+            return [m[1], function () {
                 if (m[0] === cur) return;
                 csSet('models.light', [m[0]].concat(light.filter(function (x) { return x !== m[0]; })));
                 modelChip(); toast(m[1] + '(으)로 바꿨어요', 1500);
-            }];
+            }, m[0] === cur ? 'check' : 'blank'];
         }));
     };
     async function header() {
@@ -385,15 +424,15 @@
         var cm = CALL_RE.exec(vis);
         if (m.call) {
             var ck = m.call === 'face' ? '페이스톡' : '보이스톡';
-            body += '<div class="bub callcard" data-callback="' + m.call + '"><span class="ci">' + (m.call === 'face' ? '📹' : '📞') + '</span><span>' +
+            body += '<div class="bub callcard" data-callback="' + m.call + '"><span class="ci">' + pg(m.call === 'face' ? 'video' : 'phone') + '</span><span>' +
                 (m.dur ? ck + ' 해요<small>' + dur(m.dur) + '</small>' : '취소된 ' + ck + '<small>눌러서 다시 걸기</small>') + '</span></div>';
             vis = '';
         } else if (cm) {
             var st = { answered: '통화함', declined: '거절함', missed: '부재중' }[m.call_state] || (me ? '' : '눌러서 받기');
             body += '<div class="bub callcard" data-callback="' + (cm[1] === '페이스톡' ? 'face' : 'voice') + '"' + (me ? '' : ' data-callin="' + esc(m.id) + '"') + '><span class="ci">' +
-                (cm[1] === '페이스톡' ? '📹' : '📞') + '</span><span>' + (m.call_state === 'missed' || m.call_state === 'declined' ? '부재중 ' : '') + cm[1] + '<small>' + st + '</small></span></div>';
+                pg(cm[1] === '페이스톡' ? 'video' : 'phone') + '</span><span>' + (m.call_state === 'missed' || m.call_state === 'declined' ? '부재중 ' : '') + cm[1] + '<small>' + st + '</small></span></div>';
             vis = '';
-        } else if (!me && PHOTO_RE.test(vis)) body += '<div class="pic photo-card"><span class="cam">📷</span><span>' + esc(PHOTO_RE.exec(vis)[1]) + '</span></div>';
+        } else if (!me && PHOTO_RE.test(vis)) body += '<div class="pic photo-card"><span class="cam">' + pg('camera') + '</span><span>' + esc(PHOTO_RE.exec(vis)[1]) + '</span></div>';
         else if (vis) body += '<div class="bub txt">' + linkify(vis) + '</div>';
         if (m.audio) body += '<div class="bub voice" data-audio="' + esc(m.audio) + '"' + (m._url ? ' data-url="' + m._url + '"' : '') + '><span class="pl">▶</span><span class="wave"></span><span>' + dur(m.dur) + '</span></div>';
         if (!m.img && !m.audio && !vis && !m.call && !cm) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
@@ -467,7 +506,7 @@
     $('#btnSend').addEventListener('mousedown', function (e) { e.preventDefault(); });
     $('#btnPhoto').onclick = function () {
         var r = this.getBoundingClientRect();
-        menu(r.left, r.top - 110, [['🖼  사진', function () { $('#photoIn').click(); }], ['🎵  음성 파일', function () { $('#audioIn').click(); }]]);
+        menu(r.left, r.top - 110, [['사진', function () { $('#photoIn').click(); }, 'image'], ['음성 파일', function () { $('#audioIn').click(); }, 'music']]);
     };
     $('#audioIn').onchange = function () { var f = this.files[0]; this.value = ''; if (f) sendAudio(f); };
     $('#photoIn').onchange = function () { var f = this.files[0]; this.value = ''; if (f) sendPhoto(f); };
@@ -710,7 +749,7 @@
         if (selecting) return;
         var group = store.chat.filter(function (r) { return r.from === m.from && r.at === m.at; });   // 같은 답장 한 번에 온 말풍선들
         var items = [
-            [m.fav ? '♥ 하트 빼기' : '♡ 하트', function () { change(id, function (r) { if (r.fav) delete r.fav; else r.fav = true; }); }],
+            [m.fav ? '하트 빼기' : '하트', function () { change(id, function (r) { if (r.fav) delete r.fav; else r.fav = true; }); }, 'heart'],
             ['수정', function () { editMsg(id); }],
             ['복사', function () { copy(visible(m.text) || m.text || ''); }],
             ['삭제', function () { confirmBox('이 말풍선을 지울까요?', '삭제', true).then(function (ok) { if (ok) change(id, null); }); }]
@@ -720,7 +759,7 @@
                 if (ok) removeIds(group.map(function (r) { return r.id; }));
             });
         }]);
-        if (m.call) items.unshift(['📝 통화 내용 보기', function () { showCalls(id); }]);
+        if (m.call) items.unshift(['통화 내용 보기', function () { showCalls(id); }, 'note']);
         items.push(['여러 개 선택', function () { startSelect(id); }]);
         menu(x, y, items);
     });
@@ -793,7 +832,7 @@
     };
     var showFavs = function () {
         var favs = store.chat.filter(function (m) { return m.fav; }).reverse();
-        sheet('하트', favs.map(function (m) { return hitHTML(m); }).join('') || '<p class="muted">하트한 말풍선이 없어요.<br>말풍선을 꾹 눌러 ♡</p>');
+        sheet('하트', favs.map(function (m) { return hitHTML(m); }).join('') || '<p class="muted">하트한 말풍선이 없어요.<br>말풍선을 꾹 눌러 하트</p>');
     };
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && Core.token() && Core.keyText() && tab !== 'setup' && !running && !revealing) reload(true); });
 
@@ -820,7 +859,7 @@
         if (m.img) return '사진을 보냈습니다.';
         if (m.audio) return '음성메시지';
         if (m.call) return (m.call === 'face' ? '페이스톡' : '보이스톡') + (m.dur ? ' 해요 ' + dur(m.dur) : ' 취소');
-        if (CALL_RE.test(visible(m.text))) return '📞 ' + visible(m.text).replace(/[\[\]\s]/g, '');
+        if (CALL_RE.test(visible(m.text))) return visible(m.text).replace(/[\[\]\s]/g, '');
         var v = visible(m.text);
         if (PHOTO_RE.test(v)) return '사진';
         return v || 'OOC';
@@ -839,10 +878,10 @@
     // 채팅방 서랍 (≡)
     $('#btnDrawer').onclick = function () {
         $('#drawerCard').innerHTML = '<div class="drawer-head"><img class="av" src="' + esc(avURL) + '" alt=""><b>' + esc(C('ai_name') || 'AI') + '</b></div>' +
-            '<button data-d="favs"><span>♡</span>하트 모아 보기</button><button data-d="photos"><span>🖼</span>사진</button><button data-d="calls"><span>📞</span>통화 기록 · 자막</button>' +
-            '<button data-d="search"><span>🔍</span>대화 검색</button><button data-d="letters"><span>✉</span>편지함</button>' +
-            '<button data-d="chatset"><span>🎛</span>채팅 설정 (모델 · 토큰 · 기억)</button>' +
-            '<button data-d="reload"><span>↻</span>새로 고침</button><button data-d="settings"><span>⚙</span>설정</button>';
+            '<button data-d="favs">' + pg('heart') + '하트 모아 보기</button><button data-d="photos">' + pg('image') + '사진</button><button data-d="calls">' + pg('phone') + '통화 기록 · 자막</button>' +
+            '<button data-d="search">' + pg('search') + '대화 검색</button><button data-d="letters">' + pg('mail') + '편지함</button>' +
+            '<button data-d="chatset">' + pg('sliders') + '채팅 설정 (모델 · 토큰 · 기억)</button>' +
+            '<button data-d="reload">' + pg('refresh') + '새로 고침</button><button data-d="settings">' + pg('gear') + '설정</button>';
         $('#drawer').hidden = false;
     };
     $('#drawer').onclick = function (e) {
@@ -865,7 +904,7 @@
         var when = function (at) { var d = new Date(at); return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + d.toLocaleTimeString('ko-KR', { hour: 'numeric', minute: '2-digit' }); };
         var html = rows.map(function (m) {
             var lines = String(m.transcript || '').split('\n').filter(Boolean);
-            return '<div class="calllog"><div class="calllog-h"><b>' + (m.call === 'face' ? '📹 페이스톡' : '📞 보이스톡') + '</b>' +
+            return '<div class="calllog"><div class="calllog-h"><b>' + pg(m.call === 'face' ? 'video' : 'phone') + (m.call === 'face' ? '페이스톡' : '보이스톡') + '</b>' +
                 '<span>' + esc(when(m.at)) + (m.dur ? ' · ' + dur(m.dur) : '') + '</span></div>' +
                 (lines.length ? lines.map(function (l) {
                     var i = l.indexOf(': '), who = i > 0 ? l.slice(0, i) : '', t = i > 0 ? l.slice(i + 2) : l;
@@ -905,7 +944,7 @@
         renderCmdChips();
         var html = rows.map(function (r, i) {
             var me = r.from === 'me';
-            if (r.cmd) return '<div class="rp-cmd rp-msg" data-rp="' + esc(r.id) + '">✦ !' + esc(r.cmd) + (r.hint ? ' · ' + esc(r.hint) : '') + '</div>';
+            if (r.cmd) return '<div class="rp-cmd rp-msg" data-rp="' + esc(r.id) + '">!' + esc(r.cmd) + (r.hint ? ' · ' + esc(r.hint) : '') + '</div>';
             return '<div class="rp-msg ' + (me ? 'me' : 'ai') + '" data-rp="' + esc(r.id) + '">' +
                 (me ? '' : '<div class="rp-who"><img class="av" data-ai src="' + esc(avURL) + '" alt="">' + esc(C('ai_name') || 'AI') + '</div>') +
                 '<div class="rp-body">' + rpFormat(r.text || '') + '<span class="tm">' + timeLabel(r.at) + '</span></div></div>';
@@ -1094,7 +1133,7 @@
     var LIVE_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?access_token=';
     $('#btnCall').onclick = function () {
         var r = this.getBoundingClientRect();
-        menu(r.left - 90, r.bottom + 4, [['📞  보이스톡', function () { startCall('voice'); }], ['📹  페이스톡', function () { startCall('face'); }]]);
+        menu(r.left - 90, r.bottom + 4, [['보이스톡', function () { startCall('voice'); }, 'phone'], ['페이스톡', function () { startCall('face'); }, 'video']]);
     };
     function checkIncoming(rows) {
         if (call) return;
@@ -1113,13 +1152,13 @@
         var B = function (cls, icon, label, fn) { return { cls: cls, icon: icon, label: label, fn: fn }; }, btns;
         if (phase === 'incoming') {
             $('#callState').textContent = (face ? '페이스톡' : '보이스톡') + ' 수신 중…';
-            btns = [B('no', '✕', '거절', function () { declineCall('declined'); }), B('yes', face ? '📹' : '📞', '수락', acceptCall)];
+            btns = [B('no', pg('x'), '거절', function () { declineCall('declined'); }), B('yes', pg(face ? 'video' : 'phone'), '수락', acceptCall)];
         } else {
             if (phase === 'dialing') $('#callState').textContent = '연결 중…';
-            btns = [B(call.muted ? 'off' : '', call.muted ? '🔇' : '🎙', call.muted ? '음소거 해제' : '음소거', function () { call.muted = !call.muted; callUI(call.phase); }),
-                    B(cfgCap() ? 'off' : '', '💬', '자막', function () { capOn(!cfgCap()); callUI(call.phase); })];
-            if (face) btns.push(B('', '🔄', '카메라 전환', flipCam));
-            btns.push(B('end', '✕', '종료', function () { endCall(); }));
+            btns = [B(call.muted ? 'off' : '', pg(call.muted ? 'micoff' : 'mic'), call.muted ? '음소거 해제' : '음소거', function () { call.muted = !call.muted; callUI(call.phase); }),
+                    B(cfgCap() ? 'off' : '', pg('captions'), '자막', function () { capOn(!cfgCap()); callUI(call.phase); })];
+            if (face) btns.push(B('', pg('flip'), '카메라 전환', flipCam));
+            btns.push(B('end', pg('phone', 'hang'), '종료', function () { endCall(); }));
         }
         call.phase = phase;
         var box = $('#callBtns'); box.innerHTML = '';
@@ -1382,7 +1421,7 @@
     // ---------------------------------------------------------------- 편지
     function renderLetters() {
         var days = Object.keys(store.letters || {}).sort().reverse(), today = letterDay(), html = [];
-        if (!store.letters[today]) html.push('<button class="btn primary get-letter" id="getLetter"' + (letterBusy ? ' disabled' : '') + '>' + (letterBusy ? '편지 쓰는 중… (1~2분)' : '오늘 편지 받기 ✉') + '</button>');
+        if (!store.letters[today]) html.push('<button class="btn primary get-letter" id="getLetter"' + (letterBusy ? ' disabled' : '') + '>' + (letterBusy ? '편지 쓰는 중… (1~2분)' : '오늘 편지 받기') + '</button>');
         days.forEach(function (d) {
             var l = store.letters[d], n = (l.replies || []).length;
             html.push('<div class="card letter-item" data-day="' + d + '"><div style="min-width:0"><b>' + dateLabel(d) + '</b><div class="pv">' + esc(String(l.body || '').slice(0, 80)) + '</div></div>' +
@@ -1674,12 +1713,14 @@
     var setPage = null;    // 지금 들어가 있는 항목 이름 (null = 목록)
     var IOS_GROUPS = [['프로필', '캐릭터', '페르소나'], ['프롬프트 · 문체', '로어북', '정규식'],
                       ['행동', '보이스톡 · 페이스톡', '먼저 연락하기'], ['AI 옵션', '기억', '보관함'], ['이 기기']];
+    var IOS_HEAD = ['캐릭터', '대화', '연락', '데이터', '기기'];
     var IOS_ICON = {
-        '프로필': ['👤', '#8e8e93'], '캐릭터': ['💬', '#ff9f0a'], '페르소나': ['🙋', '#ff6482'],
-        '프롬프트 · 문체': ['✍️', '#5e5ce6'], '로어북': ['📖', '#bf5af2'], '정규식': ['🔤', '#64d2ff'],
-        '행동': ['🎭', '#ff453a'], '보이스톡 · 페이스톡': ['📞', '#30d158'], '먼저 연락하기': ['🔔', '#ff9f0a'],
-        'AI 옵션': ['🧠', '#0a84ff'], '기억': ['🗂️', '#ac8e68'], '보관함': ['📦', '#8e8e93'], '이 기기': ['📱', '#636366']
+        '프로필': 'user', '캐릭터': 'chat', '페르소나': 'persona',
+        '프롬프트 · 문체': 'pen', '로어북': 'book', '정규식': 'code',
+        '행동': 'spark', '보이스톡 · 페이스톡': 'phone', '먼저 연락하기': 'bell',
+        'AI 옵션': 'cpu', '기억': 'folder', '보관함': 'box', '이 기기': 'device', '테마': 'palette'
     };
+    var CHEV = '<svg viewBox="0 0 24 24" class="pg"><path d="m9 6 6 6-6 6"/></svg>';
     function iosSettings() {
         var body = $('#setBody'), cards = $$('#setBody > details.card'), byName = {};
         cards.forEach(function (d) {
@@ -1691,9 +1732,8 @@
         });
         var row = function (name) {
             var d = byName[name]; if (!d) return '';
-            var ic = IOS_ICON[name] || ['⚙️', '#8e8e93'];
-            return '<button class="ios-row" data-go="' + esc(name) + '"><span class="ios-ic" style="background:' + ic[1] + '">' + ic[0] + '</span>' +
-                '<span class="ios-t">' + esc(name) + '</span><span class="ios-v">' + esc(d.dataset.sub) + '</span><span class="ios-chev">›</span></button>';
+            return '<button class="ios-row" data-go="' + esc(name) + '"><span class="ios-ic">' + pg(IOS_ICON[name] || 'gear') + '</span>' +
+                '<span class="ios-t">' + esc(name) + '</span><span class="ios-v">' + esc(d.dataset.sub) + '</span><span class="ios-chev">' + CHEV + '</span></button>';
         };
         var used = {}, groups = IOS_GROUPS.map(function (g) { g.forEach(function (n) { used[n] = 1; }); return g; });
         var rest = Object.keys(byName).filter(function (n) { return !used[n]; });
@@ -1701,10 +1741,10 @@
         var name = C('ai_name') || '캐릭터';
         var html = '<div class="ios-list" id="iosList">' +
             '<button class="ios-prof" data-go="프로필"><img class="av" id="iosAv" src="' + esc(avURL || 'theme/profile.png') + '" alt="">' +
-            '<span><b>' + esc(name) + '</b><small>프로필 · 이름 · 프사</small></span><span class="ios-chev">›</span></button>' +
-            groups.map(function (g) {
+            '<span><b>' + esc(name) + '</b><small>프로필 · 이름 · 프사</small></span><span class="ios-edit">' + pg('pen') + '</span></button>' +
+            groups.map(function (g, gi) {
                 var rows = g.filter(function (n) { return n !== '프로필'; }).map(row).join('');
-                return rows ? '<div class="ios-group">' + rows + '</div>' : '';
+                return rows ? '<p class="ios-head">' + esc(IOS_HEAD[gi] || '기타') + '</p><div class="ios-group">' + rows + '</div>' : '';
             }).join('') + '</div>';
         body.insertAdjacentHTML('afterbegin', html);
         body.onclick = function (e) {
@@ -1741,7 +1781,7 @@
             return '<div class="item' + (e.enabled === false ? ' off' : '') + '" data-i="' + i + '"><div class="item-head">' +
                 '<input type="text" data-k="' + p + 'name" data-kind="text" value="' + esc(e.name || '') + '" placeholder="항목 이름">' +
                 '<button class="ic" data-mv="-1" data-list="lorebook" title="위로">↑</button><button class="ic" data-mv="1" data-list="lorebook" title="아래로">↓</button>' +
-                '<button class="ic" data-del="lorebook" title="삭제">🗑</button></div>' +
+                '<button class="ic" data-del="lorebook" title="삭제">' + pg('trash') + '</button></div>' +
                 '<div class="tags"><label class="chk"><input type="checkbox" data-k="' + p + 'enabled" data-kind="chk"' + (e.enabled !== false ? ' checked' : '') + '> 켜기</label>' +
                 '<label class="chk"><input type="checkbox" data-k="' + p + 'always" data-kind="chk"' + (e.always ? ' checked' : '') + '> 항상</label></div>' +
                 '<div class="grid2" style="margin:6px 0 8px">' +
@@ -1759,7 +1799,7 @@
             return '<div class="item' + (e.enabled === false ? ' off' : '') + '" data-i="' + i + '"><div class="item-head">' +
                 '<input type="text" data-k="' + p + 'name" data-kind="text" value="' + esc(e.name || '') + '" placeholder="규칙 이름">' +
                 '<label class="chk" style="margin:0"><input type="checkbox" data-k="' + p + 'enabled" data-kind="chk"' + (e.enabled !== false ? ' checked' : '') + '></label>' +
-                '<button class="ic" data-mv="-1" data-list="regex">↑</button><button class="ic" data-mv="1" data-list="regex">↓</button><button class="ic" data-del="regex">🗑</button></div>' +
+                '<button class="ic" data-mv="-1" data-list="regex">↑</button><button class="ic" data-mv="1" data-list="regex">↓</button><button class="ic" data-del="regex" title="삭제">' + pg('trash') + '</button></div>' +
                 '<div class="fld"><label>찾을 것 (정규식)</label><input type="text" data-k="' + p + 'find" data-kind="text" value="' + esc(e.find || '') + '" placeholder="예: ~+"></div>' +
                 '<div class="grid2"><div class="fld"><label>바꿀 말</label><input type="text" data-k="' + p + 'replace" data-kind="text" value="' + esc(e.replace || '') + '" placeholder="비우면 지움"></div>' +
                 '<div class="fld"><label>플래그</label><input type="text" data-k="' + p + 'flags" data-kind="text" value="' + esc(e.flags || '') + '" placeholder="i s m"></div></div></div>';

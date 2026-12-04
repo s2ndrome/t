@@ -417,3 +417,81 @@ body.selecting .row.picked .bub, body.selecting .row.picked .pic { filter: drop-
 #setBody.ios .btn.primary { background: #0a84ff; border-color: #0a84ff; color: #fff; }
 #settings .savebar { background: rgba(249,249,249,.94); border-top: .5px solid #c6c6c8; }
 #setBody.ios .tags label.chk, #setBody.ios label.chk[style] { background: none; padding: 4px 0; margin: 0 10px 0 0; justify-content: flex-start; }
+
+/* ===================== 소프트 UI (글꼴 · 아이콘 · 설정) ===================== */
+html, body { font-family: "Pretendard Variable", Pretendard, -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+  font-size: 14px; letter-spacing: -.01em; -webkit-font-smoothing: antialiased; }
+input, textarea, select { font-size: 14.5px; letter-spacing: -.01em; }
+.top.plain { font-size: 16px; }
+.top.room .title { font-size: 15.5px; font-weight: 600; }
+.top.big b { font-size: 20px; font-weight: 700; letter-spacing: -.02em; }
+.bub { font-size: 14px; }
+.pg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; flex: none; vertical-align: middle; }
+.ic .pg { width: 19px; height: 19px; }
+/* 메뉴 */
+.menu { border-radius: 16px; padding: 6px; box-shadow: 0 10px 30px rgba(20,20,40,.14), 0 0 0 1px rgba(0,0,0,.04); }
+.menu button { display: flex; align-items: center; gap: 10px; font-size: 14px; color: #1f2937; padding: 9px 12px; }
+.menu button .pg { width: 18px; height: 18px; color: #6b7280; }
+.menu button:active, .menu button:hover { background: #f3f4f6; }
+/* 서랍 */
+.drawer { background: rgba(20, 24, 40, .28); }
+.drawer-card { background: #f4f4f7; padding-left: 10px; padding-right: 10px; }
+.drawer-head { border-bottom: 0; font-size: 15px; font-weight: 600; padding: 0 10px 14px; }
+.drawer-card button { gap: 12px; font-size: 14px; color: #1f2937; padding: 11px 12px; border-radius: 12px; }
+.drawer-card button .pg { color: #4b5563; }
+.drawer-card button:active { background: #fff; }
+/* 통화 */
+.call-btns i .pg { width: 26px; height: 26px; stroke-width: 1.8; color: #fff; }
+.call-btns .end i .pg.hang { transform: rotate(135deg); }
+.bub.callcard .ci .pg { width: 17px; height: 17px; color: #fff; }
+.photo-card .cam .pg { width: 18px; height: 18px; }
+.calllog-h b { display: flex; align-items: center; gap: 6px; }
+.calllog-h b .pg { width: 16px; height: 16px; }
+
+/* 설정 */
+#settings, #settings.paper-bg { background: #ececf1; }
+.set-top { background: rgba(236,236,241,.85) !important; backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); min-height: 52px; }
+.set-top b { font-size: 15.5px; font-weight: 600; color: #111827; }
+#settings:not(.in-page) .set-top b { font-size: 24px; font-weight: 700; letter-spacing: -.03em; padding: 8px 6px 0; }
+.set-back { left: 12px; width: 36px; height: 36px; padding: 0; justify-content: center; border-radius: 50%; background: #fff; color: #111827;
+  box-shadow: 0 2px 8px rgba(20,20,40,.08); }
+.set-back .pg { width: 18px; height: 18px; stroke-width: 1.8; }
+#setBody.ios { padding: 10px 16px 32px; }
+.ios-prof { gap: 12px; border-radius: 20px; padding: 14px 16px; margin: 0 0 8px; background: rgba(255,255,255,.75);
+  border: 1px solid rgba(255,255,255,.9); box-shadow: 0 1px 2px rgba(20,20,40,.04); }
+.ios-prof .av { width: 46px; height: 46px; }
+.ios-prof b { font-size: 15.5px; font-weight: 600; color: #111827; letter-spacing: -.02em; }
+.ios-prof small { color: #6b7280; font-size: 12.5px; }
+.ios-edit { width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; background: #1f2937; color: #fff; flex: none; }
+.ios-edit .pg { width: 17px; height: 17px; }
+.ios-head { margin: 22px 6px 8px; font-size: 12px; font-weight: 600; letter-spacing: .02em; color: #8b8b97; }
+.ios-group { border-radius: 20px; margin: 0; background: rgba(255,255,255,.75); border: 1px solid rgba(255,255,255,.9); box-shadow: 0 1px 2px rgba(20,20,40,.04); }
+.ios-row { background: transparent; gap: 14px; padding: 0 0 0 16px; min-height: 50px; font-size: 14.5px; color: #111827; letter-spacing: -.01em; }
+.ios-row:active, .ios-prof:active { background: rgba(255,255,255,1); }
+.ios-row + .ios-row::before { left: 50px; right: 16px; height: 1px; background: #ececf1; }
+.ios-ic { width: 20px; height: 20px; border-radius: 0; background: none !important; color: #374151; font-size: 0; }
+.ios-ic .pg { width: 20px; height: 20px; }
+.ios-v { color: #9ca3af; font-size: 12.5px; }
+.ios-chev { color: #b8b8c2; padding: 0 12px 0 2px; display: grid; place-items: center; }
+.ios-chev .pg { width: 16px; height: 16px; stroke-width: 1.8; }
+/* 들어간 화면 */
+#setBody.ios .fld { border-radius: 18px; padding: 14px 16px; background: rgba(255,255,255,.8); border: 1px solid rgba(255,255,255,.9); box-shadow: 0 1px 2px rgba(20,20,40,.04); }
+#setBody.ios .fld > label, #setBody.ios .fld > .lbl { font-size: 13.5px; font-weight: 600; color: #111827; }
+#setBody.ios .fld .desc { font-size: 12px; color: #8b8b97; line-height: 1.5; }
+#setBody.ios .fld input[type=text], #setBody.ios .fld input[type=number], #setBody.ios .fld input[type=password],
+#setBody.ios .fld textarea, #setBody.ios .fld select { background: #fff; border: 1px solid #e4e4ea; border-radius: 12px; padding: 10px 12px; font-size: 14px; color: #111827; }
+#setBody.ios .fld input:focus, #setBody.ios .fld textarea:focus, #setBody.ios .fld select:focus { border-color: #2563eb; box-shadow: 0 0 0 3px rgba(37,99,235,.1); outline: 0; }
+#setBody.ios label.chk { border-radius: 18px; padding: 12px 16px; font-size: 14px; color: #111827; background: rgba(255,255,255,.8); border: 1px solid rgba(255,255,255,.9); }
+#setBody.ios label.chk input[type=checkbox] { width: 44px; height: 26px; border-radius: 13px; background: #e4e4ea; }
+#setBody.ios label.chk input[type=checkbox]::before { width: 22px; height: 22px; box-shadow: 0 1px 3px rgba(0,0,0,.18); }
+#setBody.ios label.chk input[type=checkbox]:checked { background: #1f2937; }
+#setBody.ios label.chk input[type=checkbox]:checked::before { transform: translateX(18px); }
+#setBody.ios details:not(.ios-page) > summary { color: #2563eb; font-size: 13.5px; }
+#setBody.ios .btn { border-radius: 999px; border: 1px solid #e4e4ea; background: #fff; color: #111827; font-weight: 500; font-size: 13.5px; padding: 8px 16px; }
+#setBody.ios .btn.primary { background: #1f2937; border-color: #1f2937; color: #fff; }
+#setBody.ios .btn.danger { color: #dc2626; border-color: #fbd5d5; }
+#setBody.ios .item { background: rgba(255,255,255,.8); border-radius: 18px; border: 1px solid rgba(255,255,255,.9); }
+#setBody.ios .ic { color: #6b7280; }
+#settings .savebar { background: rgba(236,236,241,.9); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-top: 1px solid #e0e0e7; }
+#settings .savebar .btn.primary { background: #1f2937; border-color: #1f2937; border-radius: 999px; }
+.sheet-card header { font-size: 15px; }
