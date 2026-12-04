@@ -371,3 +371,49 @@ body.selecting .row.picked .bub, body.selecting .row.picked .pic { filter: drop-
 .calllog-l { margin: 4px 0; font-size: 14px; line-height: 1.45; }
 .calllog-l b { color: #4a7fa3; margin-right: 2px; }
 .calllog-l.me b { color: #c7787a; }
+
+/* ===================== 설정: 아이폰 설정처럼 ===================== */
+#settings { background: #f2f2f7; }
+#settings.paper-bg { background: #f2f2f7; }
+.set-top { position: relative; justify-content: center !important; background: rgba(242,242,247,.92) !important; min-height: 48px; }
+.set-top b { font-size: 17px; font-weight: 600; }
+#settings:not(.in-page) .set-top { justify-content: flex-start !important; }
+#settings:not(.in-page) .set-top b { font-size: 30px; font-weight: 800; padding: 6px 4px 2px; }
+.set-back { position: absolute; left: 6px; top: 50%; transform: translateY(-50%); display: flex; align-items: center; gap: 0; border: 0; background: none; color: #0a84ff; font-size: 17px; padding: 6px 4px; }
+#setBody.ios { padding: 8px 16px 28px; }
+.ios-list { padding-top: 4px; }
+.ios-prof { display: flex; align-items: center; gap: 14px; width: 100%; border: 0; background: #fff; border-radius: 12px; padding: 12px 14px; margin: 0 0 22px; text-align: left; }
+.ios-prof .av { width: 60px; height: 60px; border-radius: 50%; object-fit: cover; flex: none; }
+.ios-prof span:nth-child(2) { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ios-prof b { font-size: 20px; font-weight: 600; color: #000; }
+.ios-prof small { color: #8e8e93; font-size: 13px; margin-top: 2px; }
+.ios-group { background: #fff; border-radius: 12px; overflow: hidden; margin: 0 0 22px; }
+.ios-row { display: flex; align-items: center; gap: 12px; width: 100%; border: 0; background: #fff; padding: 0 0 0 14px; min-height: 46px; text-align: left; font-size: 16px; color: #000; position: relative; }
+.ios-row:active, .ios-prof:active { background: #e5e5ea; }
+.ios-row + .ios-row::before { content: ""; position: absolute; top: 0; left: 56px; right: 0; height: .5px; background: #c6c6c8; }
+.ios-ic { width: 29px; height: 29px; border-radius: 7px; display: grid; place-items: center; font-size: 16px; flex: none; }
+.ios-t { flex: none; padding: 12px 0; }
+.ios-v { flex: 1; min-width: 0; text-align: right; color: #8e8e93; font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 2px 0 8px; }
+.ios-chev { color: #c4c4c7; font-size: 22px; line-height: 1; padding: 0 14px 2px 4px; }
+/* 들어간 화면 */
+#setBody.ios > details.ios-page { background: none; box-shadow: none; padding: 0; margin: 0; border-radius: 0; }
+#setBody.ios > details.ios-page > summary { display: none; }
+#setBody.ios .fld { background: #fff; border-radius: 12px; padding: 12px 14px; margin: 0 0 12px; }
+#setBody.ios .fld:last-child { margin-bottom: 12px; }
+#setBody.ios .fld > label, #setBody.ios .fld > .lbl { font-size: 15px; font-weight: 600; color: #000; }
+#setBody.ios .fld .desc { font-size: 12.5px; color: #8e8e93; margin: 2px 0 8px; }
+#setBody.ios .fld input[type=text], #setBody.ios .fld input[type=number], #setBody.ios .fld input[type=password],
+#setBody.ios .fld textarea, #setBody.ios .fld select { background: #f2f2f7; border: 0; border-radius: 10px; padding: 10px 12px; }
+#setBody.ios .grid2 { gap: 0 10px; }
+#setBody.ios .grid2 .fld { margin-bottom: 12px; }
+/* 스위치 (체크박스 → 아이폰 토글) */
+#setBody.ios label.chk { display: flex; justify-content: space-between; align-items: center; gap: 12px; background: #fff; border-radius: 12px; padding: 10px 14px; margin: 0 0 12px; font-size: 15px; color: #000; }
+#setBody.ios .fld label.chk { padding: 6px 0; margin: 4px 0; background: none; }
+#setBody.ios label.chk input[type=checkbox] { order: 2; flex: none; appearance: none; -webkit-appearance: none; width: 51px; height: 31px; border-radius: 16px; background: #e9e9eb; position: relative; margin: 0; transition: background .2s; cursor: pointer; }
+#setBody.ios label.chk input[type=checkbox]::before { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 4px rgba(0,0,0,.2), 0 0 1px rgba(0,0,0,.15); transition: transform .2s; }
+#setBody.ios label.chk input[type=checkbox]:checked { background: #34c759; }
+#setBody.ios label.chk input[type=checkbox]:checked::before { transform: translateX(20px); }
+#setBody.ios details:not(.ios-page) > summary { color: #0a84ff; }
+#setBody.ios .btn.primary { background: #0a84ff; border-color: #0a84ff; color: #fff; }
+#settings .savebar { background: rgba(249,249,249,.94); border-top: .5px solid #c6c6c8; }
+#setBody.ios .tags label.chk, #setBody.ios label.chk[style] { background: none; padding: 4px 0; margin: 0 10px 0 0; justify-content: flex-start; }

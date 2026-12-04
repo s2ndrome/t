@@ -190,7 +190,7 @@
         if (name === 'rooms') renderRooms();
         if (name === 'rp') { renderRp(); rpBottom(); rpFirst(); }
         if (name === 'letters') renderLetters();
-        if (name === 'settings') renderSettings();
+        if (name === 'settings') { setPage = null; renderSettings(); }
     }
     $$('#tabs button').forEach(function (b) {
         b.onclick = function () {
@@ -1667,7 +1667,67 @@
         $$('#setBody textarea').forEach(autoGrow);
         $$('#setBody details').forEach(function (d) { d.addEventListener('toggle', function () { $$('textarea', d).forEach(autoGrow); }); });
         setAvatar();
+        iosSettings();
     }
+
+    // ---------------------------------------------------------------- 아이폰 설정처럼: 목록 → 눌러서 들어가기
+    var setPage = null;    // 지금 들어가 있는 항목 이름 (null = 목록)
+    var IOS_GROUPS = [['프로필', '캐릭터', '페르소나'], ['프롬프트 · 문체', '로어북', '정규식'],
+                      ['행동', '보이스톡 · 페이스톡', '먼저 연락하기'], ['AI 옵션', '기억', '보관함'], ['이 기기']];
+    var IOS_ICON = {
+        '프로필': ['👤', '#8e8e93'], '캐릭터': ['💬', '#ff9f0a'], '페르소나': ['🙋', '#ff6482'],
+        '프롬프트 · 문체': ['✍️', '#5e5ce6'], '로어북': ['📖', '#bf5af2'], '정규식': ['🔤', '#64d2ff'],
+        '행동': ['🎭', '#ff453a'], '보이스톡 · 페이스톡': ['📞', '#30d158'], '먼저 연락하기': ['🔔', '#ff9f0a'],
+        'AI 옵션': ['🧠', '#0a84ff'], '기억': ['🗂️', '#ac8e68'], '보관함': ['📦', '#8e8e93'], '이 기기': ['📱', '#636366']
+    };
+    function iosSettings() {
+        var body = $('#setBody'), cards = $$('#setBody > details.card'), byName = {};
+        cards.forEach(function (d) {
+            var sm = d.querySelector('summary'), sub = sm.querySelector('.sum-sub');
+            var name = (sm.childNodes[0] && sm.childNodes[0].textContent || '').trim();
+            d.dataset.page = name; byName[name] = d; d.classList.add('ios-page');
+            d.dataset.sub = sub ? sub.textContent : '';
+            d.open = false;
+        });
+        var row = function (name) {
+            var d = byName[name]; if (!d) return '';
+            var ic = IOS_ICON[name] || ['⚙️', '#8e8e93'];
+            return '<button class="ios-row" data-go="' + esc(name) + '"><span class="ios-ic" style="background:' + ic[1] + '">' + ic[0] + '</span>' +
+                '<span class="ios-t">' + esc(name) + '</span><span class="ios-v">' + esc(d.dataset.sub) + '</span><span class="ios-chev">›</span></button>';
+        };
+        var used = {}, groups = IOS_GROUPS.map(function (g) { g.forEach(function (n) { used[n] = 1; }); return g; });
+        var rest = Object.keys(byName).filter(function (n) { return !used[n]; });
+        if (rest.length) groups.push(rest);
+        var name = C('ai_name') || '캐릭터';
+        var html = '<div class="ios-list" id="iosList">' +
+            '<button class="ios-prof" data-go="프로필"><img class="av" id="iosAv" src="' + esc(avURL || 'theme/profile.png') + '" alt="">' +
+            '<span><b>' + esc(name) + '</b><small>프로필 · 이름 · 프사</small></span><span class="ios-chev">›</span></button>' +
+            groups.map(function (g) {
+                var rows = g.filter(function (n) { return n !== '프로필'; }).map(row).join('');
+                return rows ? '<div class="ios-group">' + rows + '</div>' : '';
+            }).join('') + '</div>';
+        body.insertAdjacentHTML('afterbegin', html);
+        body.onclick = function (e) {
+            var go = e.target.closest('[data-go]'); if (go) openSetPage(go.dataset.go);
+        };
+        openSetPage(setPage && byName[setPage] ? setPage : null, true);
+    }
+    function openSetPage(name, keepScroll) {
+        setPage = name;
+        var body = $('#setBody');
+        $('#iosList').hidden = !!name;
+        $$('#setBody > details.ios-page').forEach(function (d) {
+            var on = d.dataset.page === name;
+            d.hidden = !on;
+            if (on && !d.open) d.open = true;
+            if (!on && d.open) d.open = false;
+        });
+        $('#setBack').hidden = !name;
+        $('#setTitle').textContent = name || '설정';
+        $('#settings').classList.toggle('in-page', !!name);
+        if (!keepScroll) body.scrollTop = 0;
+    }
+    $('#setBack').onclick = function () { openSetPage(null); };
     async function setAvatar() {
         var p = draft.ai_photo, el = $('#setAv'); if (!el) return;
         el.src = 'theme/profile.png';

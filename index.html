@@ -115,8 +115,11 @@
 
   <!-- 설정 -->
   <section id="settings" class="view paper-bg" hidden>
-    <header class="top plain"><b>설정</b></header>
-    <div class="scroll" id="setBody"></div>
+    <header class="top plain set-top">
+      <button class="set-back" id="setBack" hidden><svg viewBox="0 0 24 24" width="22" height="22"><path d="M15 4l-8 8 8 8" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>설정</button>
+      <b id="setTitle">설정</b>
+    </header>
+    <div class="scroll ios" id="setBody"></div>
     <div class="savebar" id="saveBar" hidden>
       <button class="btn" id="setRevert">되돌리기</button>
       <button class="btn primary" id="setSave">저장</button>
