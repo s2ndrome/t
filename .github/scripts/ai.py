@@ -163,6 +163,7 @@ DEFAULTS = {
     'youtube_minutes': 10,
     'provider': 'vertex',
     'vertex_location': 'global',
+    'status_auto': True,
 }
 
 
@@ -1100,6 +1101,55 @@ def make_nudge(store, cfg, decided=False):
                      for b in bubbles(cfg, regex(cfg, text))]}
 
 
+# ---------------------------------------------------------------- 프로필 상태메시지 (캐릭터가 2~5일마다 알아서 바꿈)
+STATUS_RULE = ('{ai}의 카카오톡 프로필 상태메시지를 새로 정해. 요즘 기분, 최근에 있었던 일, {user}와의 사이가 은근히 묻어나게. '
+               '진짜 사람이 프사 밑에 적어 두는 것처럼 짧게 (보통 2~20자, 길어도 30자). 가끔은 노래 가사 한 줄, 단어 하나, 이모지 하나여도 돼. '
+               '설명 · 따옴표 · 머리말 없이 상태메시지 글자만 한 줄. 예전 상태메시지와 겹치지 않게.')
+
+
+def status_due(store, cfg, t=None):
+    """정해 둔 '다음 변경 날짜'가 지났는지 (처음이면 바로)"""
+    if not C(cfg, 'status_auto'):
+        return False
+    nx = (store.get('status') or {}).get('next')
+    if not nx:
+        return True
+    try:
+        return (t or now()) >= datetime.fromisoformat(nx)
+    except ValueError:
+        return True
+
+
+def status_next(t=None):
+    """다음 변경 날짜: 2~5일 뒤 아무 시각"""
+    return stamp((t or now()) + timedelta(seconds=random.randint(2 * 86400, 5 * 86400)))
+
+
+def make_status(store, cfg):
+    t = now()
+    old = [x.get('text') for x in (store.get('status_log') or [])[-8:] if x.get('text')]
+    cur = (store.get('status') or {}).get('text')
+    if cur:
+        old.append(cur)
+    prompt = (fix_josa(f"지금은 {date_label(t.strftime('%Y-%m-%d'))} {t.strftime('%H:%M')}.\n\n") +
+              f"# 기억\n{memory(store)}\n\n# 최근 대화\n{history(store, cfg, 20)}\n\n"
+              f"# 예전 상태메시지\n{chr(10).join('- ' + x for x in old) or '(없음)'}\n\n"
+              f"# 할 일\n{names(cfg, P(cfg, 'status', STATUS_RULE))}\n" + note(cfg))
+    sp = system_prompt(cfg, scan_text(store, cfg))
+    retry = {'status_retry': stamp(t + timedelta(hours=3))}        # 실패하면 20분마다 다시 부르지 않게 3시간 뒤로
+    try:
+        text, model = talk(lambda more: gemini(models(cfg, 'light'), sp, prompt + more, max_tokens=1024, think_level='low'))
+    except (SystemExit, Exception) as e:
+        log(f'[상태메시지 못 바꿈] {str(e)[:200]}')
+        return retry
+    line = next((x.strip() for x in regex(cfg, text).split('\n') if x.strip()), '')
+    line = re.sub(r'^(상태\s*메시지|상메)\s*[:：]\s*', '', line).strip().strip('"“”\'「」')[:40]
+    if not line:
+        return retry
+    log('[상태메시지 바꿈]')
+    return {'status': {'text': line, 'at': stamp(t), 'next': status_next(t), 'model': model}}
+
+
 # ---------------------------------------------------------------- 알림 (웹 푸시: 저장이 끝난 뒤 등록된 기기로)
 PUSH = 'data/push.json'
 
@@ -1361,6 +1411,14 @@ def apply(store, patch):
         store['short'] = patch['short']
     if patch.get('filtered'):
         store['filtered'] = patch['filtered']
+    if patch.get('status'):
+        old = store.get('status') or {}
+        if old.get('text'):
+            store['status_log'] = (store.get('status_log') or []) + [old]
+            store['status_log'] = store['status_log'][-30:]
+        store['status'] = patch['status']
+    if patch.get('status_retry'):
+        store.setdefault('status', {})['next'] = patch['status_retry']
     archive(store['chat'])                       # 지난달까지 대화는 월별 기록으로 (지워지기 전에)
     cut = (now() - timedelta(days=KEEP_DAYS)).strftime('%Y-%m-%d')
     store['chat'] = sorted((r for r in store['chat'] if r['at'][:10] >= cut), key=lambda r: r['at'])
@@ -1373,7 +1431,7 @@ def apply(store, patch):
 def main():
     global TZ
     ap = argparse.ArgumentParser()
-    ap.add_argument('mode', choices=['run', 'chat', 'letter', 'reply', 'memory', 'nudge', 'ping', 'rp', 'call', 'tick', 'apply', 'notify'])
+    ap.add_argument('mode', choices=['run', 'chat', 'letter', 'reply', 'memory', 'nudge', 'ping', 'rp', 'call', 'tick', 'apply', 'notify', 'status'])
     ap.add_argument('--action', default='reply')
     ap.add_argument('patch', nargs='?')
     ap.add_argument('--date', default='')
@@ -1384,12 +1442,14 @@ def main():
     if a.mode == 'run' and not (os.environ.get('Q') or '').strip():
         a.mode = 'nudge'            # tick 이 보내기로 정했거나(K=nudge), 요청 없는 실행 → 먼저 연락
         decided = os.environ.get('K') == 'nudge'
+        if os.environ.get('K') == 'status':
+            a.mode = 'status'       # tick: 상태메시지 바꿀 때가 됨
     if a.mode == 'run':             # 사이트가 보낸 요청 (암호화돼 있어서 기록엔 무슨 요청인지 안 보임)
         try:
             q = json.loads(unseal(os.environ.get('Q') or ''))
         except Exception:
             sys.exit('요청을 풀지 못했어요. 사이트의 열쇠와 Secret VAULT_KEY 가 같은지 확인해 주세요.')
-        a.mode = q.get('mode') if q.get('mode') in ('chat', 'letter', 'reply', 'memory', 'ping', 'rp', 'call') else 'chat'
+        a.mode = q.get('mode') if q.get('mode') in ('chat', 'letter', 'reply', 'memory', 'ping', 'rp', 'call', 'status') else 'chat'
         a.action = str(q.get('action') or 'reply')
         a.date = str(q.get('date') or '')
         a.force = str(q.get('force')).lower() == 'true'
@@ -1443,12 +1503,15 @@ def run_mode(a, store, cfg, decided):
         patch = make_nudge(store, cfg, decided)
     elif a.mode == 'tick':
         go = should_nudge(store, cfg)
+        st = not go and status_due(store, cfg)       # 먼저 연락이랑 겹치면 상태메시지는 다음 확인 때
         if a.out:
             with open(a.out, 'a', encoding='utf-8') as f:
-                f.write(f"go={'1' if go else '0'}\n")
+                f.write(f"go={'1' if go else '0'}\nstatus={'1' if st else '0'}\n")
         return 'tick'
     elif a.mode == 'ping':
         patch = {'ping': True}
+    elif a.mode == 'status':
+        patch = make_status(store, cfg)
     elif a.mode == 'rp':
         patch = make_rp(store, cfg, a.action)
     elif a.mode == 'call':

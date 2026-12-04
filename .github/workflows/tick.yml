@@ -1,4 +1,4 @@
-# 먼저 연락하기 확인 (가벼움: AI 안 부름). 보내기로 정하면 ai.yml 을 'nudge' 로 실행
+# 먼저 연락하기 · 상태메시지 확인 (가벼움: AI 안 부름). 때가 되면 ai.yml 을 nudge / status 로 실행
 # 깨우는 곳: ① 구글 Cloud Scheduler (20분마다, 정확함 — README 참고)  ② 아래 GitHub 예약 (예비, 자주 건너뜀)
 name: tick
 
@@ -42,3 +42,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run ai.yml --ref main -f k=nudge
+      # 프로필 상태메시지: 정해 둔 다음 변경 날짜(2~5일 뒤)가 지났으면 바꿈
+      - name: status
+        if: steps.check.outputs.status == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ai.yml --ref main -f k=status

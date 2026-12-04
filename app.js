@@ -23,7 +23,7 @@
         max_bubbles: 4, one_sentence: false, max_chat_replies_per_day: 60, max_letter_replies: 5,
         memory_every: 40, memory_chars: 600, history: 30, history_days: 3, lore_scan: 8, lore_budget: 4000,
         provider: 'vertex', vertex_location: 'global', youtube: true, youtube_minutes: 10,
-        nudge: false, nudge_hours: 6, nudge_quiet: '0-8', nudge_max: 2, nudge_mode: 'gap', nudge_per_day: 3, short_style: 'some',
+        nudge: false, nudge_hours: 6, nudge_quiet: '0-8', nudge_max: 2, nudge_mode: 'gap', nudge_per_day: 3, short_style: 'some', status_auto: true,
         short_every: 10, short_count: 12, short_chars: 150, web_search: false, safety: 'off',
         call_model: 'gemini-3.8-live', call_voice: 'Charon', call_ai: 'some', call_note: '', call_captions: true, call_provider: 'auto', call_location: 'us-central1', eleven_agent: '', eleven_voice: '', call_face: 'same',
         call_bargein: false, call_first_out: '응, 여보세요?', call_first_in: '어, 받았네.',
@@ -479,12 +479,58 @@
             if (im && !im.call_state && Date.now() - new Date(im.at).getTime() < 3 * 60000) ringIn(im); else startCall(cc.dataset.callback);
             return;
         }
-        if (e.target.closest('img.av[data-ai]')) { var pv = $('#viewer'); $('img', pv).src = avURL; pv.hidden = false; return; }
+        if (e.target.closest('img.av[data-ai]')) { showProfile(); return; }
         var chip = e.target.closest('.ooc');
         if (chip) { var now = Date.now(); if (now - lastTap < 400) editMsg(chip.closest('.row').dataset.id); lastTap = now; }
     });
     $('#msgs').addEventListener('dblclick', function (e) { var chip = e.target.closest('.ooc'); if (chip && isPC()) editMsg(chip.closest('.row').dataset.id); });
     $('#viewer').onclick = function () { this.hidden = true; };
+
+    // ---------------------------------------------------------------- 프로필 · 상태메시지 (캐릭터가 2~5일마다 알아서 바꿈)
+    function statusText() { return ((store.status || {}).text || '').trim(); }
+    function whenLabel(at) {
+        if (!at) return '';
+        var d = new Date(at), h = d.getHours();
+        return (d.getMonth() + 1) + '월 ' + d.getDate() + '일 ' + (h < 12 ? '오전 ' : '오후 ') + (h % 12 || 12) + '시쯤';
+    }
+    function showProfile() {
+        $('#profBg').style.backgroundImage = 'url("' + avURL + '")';
+        $('#profAv').src = avURL;
+        $('#profName').textContent = C('ai_name') || 'AI';
+        var st = statusText(); $('#profSt').textContent = st; $('#profSt').hidden = !st;
+        var b = function (k, ic, t) { return '<button data-p="' + k + '"><i>' + pg(ic) + '</i>' + t + '</button>'; };
+        $('#profActs').innerHTML = b('chat', 'chat', '1:1 채팅') + b('voice', 'phone', '보이스톡') + b('face', 'video', '페이스톡');
+        $('#profile').hidden = false;
+    }
+    $('#profX').onclick = function () { $('#profile').hidden = true; };
+    $('#profAv').onclick = function () { var v = $('#viewer'); $('img', v).src = avURL; v.hidden = false; };
+    $('#profActs').onclick = function (e) {
+        var b = e.target.closest('[data-p]'); if (!b) return;
+        $('#profile').hidden = true;
+        if (b.dataset.p === 'chat') show('chat'); else startCall(b.dataset.p);
+    };
+    $('#profSt').onclick = function () {      // 지난 상태메시지
+        var log = (store.status_log || []).slice().reverse();
+        sheet('상태메시지', '<div class="st-now"><b>' + esc(statusText() || '없음') + '</b><small>' + (store.status && store.status.at ? esc(whenLabel(store.status.at)) + ' 바꿈' : '') + '</small></div>' +
+            (log.length ? '<p class="st-h">지난 상태메시지</p>' + log.map(function (x) { return '<div class="st-old"><span>' + esc(x.text) + '</span><small>' + esc(whenLabel(x.at)) + '</small></div>'; }).join('') : ''));
+    };
+    async function changeStatus(btn) {
+        if (!cfgReady()) return;
+        if (btn) btn.disabled = true;
+        toast('상태메시지 정하는 중… (1분쯤)', 3000);
+        var old = store.updated_at, res;
+        try { res = await Core.runAI('status', {}); } catch (e) { res = 'error'; fail(e); }
+        if (res === 'success') { try { setStore(await Core.reloadUntilChanged(CHAT, STORE0(), old)); } catch (e) {} }
+        if (btn) btn.disabled = false;
+        if (res === 'success') toast(statusText() ? '‘' + statusText() + '’' : '바꿨어요', 2500);
+        else if (res !== 'error') toast('못 바꿨어요. 잠시 뒤 다시 눌러 주세요', 3000);
+        var s = $('#stState'); if (s) s.innerHTML = statusInfo();
+        var ps = $('.ios-prof small'); if (ps && statusText()) ps.textContent = statusText();
+    }
+    function statusInfo() {
+        var st = store.status || {};
+        return '<b>' + esc(statusText() || '아직 없어요') + '</b>' + (st.next && C('status_auto') ? '<small>다음 변경: ' + esc(whenLabel(st.next)) + '</small>' : '');
+    }
 
     // ---------------------------------------------------------------- 채팅: 보내기
     var input = $('#input');
@@ -879,7 +925,7 @@
     // 채팅방 서랍 (≡)
     $('#btnDrawer').onclick = function () {
         var dr = function (d, ic, t, sub) { return '<button data-d="' + d + '"><span class="dr-ic">' + pg(ic) + '</span><span class="dr-t">' + t + '</span>' + (sub ? '<span class="dr-v">' + sub + '</span>' : '') + '<span class="dr-chev">' + CHEV + '</span></button>'; };
-        $('#drawerCard').innerHTML = '<div class="drawer-head"><img class="av" src="' + esc(avURL) + '" alt=""><span><b>' + esc(C('ai_name') || 'AI') + '</b><small>채팅방 메뉴</small></span></div>' +
+        $('#drawerCard').innerHTML = '<div class="drawer-head"><img class="av" src="' + esc(avURL) + '" alt=""><span><b>' + esc(C('ai_name') || 'AI') + '</b><small>' + esc(statusText() || '채팅방 메뉴') + '</small></span></div>' +
             '<p class="dr-head">모아 보기</p><div class="dr-group">' + dr('favs', 'heart', '하트') + dr('photos', 'image', '사진') + dr('calls', 'phone', '통화 기록', '자막') + '</div>' +
             '<p class="dr-head">찾기</p><div class="dr-group">' + dr('search', 'search', '대화 검색') + dr('letters', 'mail', '편지함') + '</div>' +
             '<p class="dr-head">설정</p><div class="dr-group">' + dr('chatset', 'sliders', '채팅 설정', '모델 · 기억') + dr('settings', 'gear', '전체 설정') + dr('reload', 'refresh', '새로 고침') + '</div>';
@@ -1557,7 +1603,10 @@
             '<div class="row-prof"><img class="av" id="setAv" src="theme/profile.png" alt=""><div class="btns"><button class="btn small" id="pickAv">프사 바꾸기</button>' +
             '<button class="btn small" id="clearAv">기본 그림</button><input type="file" id="avIn" accept="image/*" hidden></div></div>' +
             '<div class="grid2">' + fld('ai_name', 'AI 이름', '', 'text') + fld('user_name', 'AI가 나를 부를 이름', '', 'text') + '</div><br>' +
-            fld('timezone', '시간대', '이 기기의 시간대: ' + esc(deviceTZ()) + ' (같아야 해요)', 'text', { ph: 'Asia/Seoul' }) + '</details>');
+            fld('timezone', '시간대', '이 기기의 시간대: ' + esc(deviceTZ()) + ' (같아야 해요)', 'text', { ph: 'Asia/Seoul' }) +
+            '<div class="fld"><div class="lbl">상태메시지</div><p class="desc">캐릭터가 요즘 기분이나 대화를 보고 2~5일에 한 번씩 아무 때나 알아서 바꿔요. 채팅방에서 프사를 누르면 보여요.</p>' +
+            '<div class="st-state" id="stState">' + statusInfo() + '</div><div class="btns"><button class="btn small" id="stNow">지금 바꾸기</button></div></div>' +
+            fld('status_auto', '상태메시지 자동으로 바꾸기', '', 'chk') + '</details>');
 
         // 2. 캐릭터
         h.push('<details class="card" open><summary>캐릭터<span class="sum-sub">설명 · 세계관 · 첫 메시지 · 예시</span></summary>' +
@@ -1756,7 +1805,7 @@
         var name = C('ai_name') || '캐릭터';
         var html = '<div class="ios-list" id="iosList">' +
             '<button class="ios-prof" data-go="프로필"><img class="av" id="iosAv" src="' + esc(avURL || 'theme/profile.png') + '" alt="">' +
-            '<span><b>' + esc(name) + '</b><small>프로필 · 이름 · 프사</small></span><span class="ios-edit">' + pg('pen') + '</span></button>' +
+            '<span><b>' + esc(name) + '</b><small>' + esc(statusText() || '프로필 · 이름 · 프사') + '</small></span><span class="ios-edit">' + pg('pen') + '</span></button>' +
             groups.map(function (g, gi) {
                 var rows = g.filter(function (n) { return n !== '프로필'; }).map(row).join('');
                 return rows ? '<p class="ios-head">' + esc(IOS_HEAD[gi] || '기타') + '</p><div class="ios-group">' + rows + '</div>' : '';
@@ -1855,6 +1904,7 @@
 
         // 프사
         $('#pickAv').onclick = function () { $('#avIn').click(); };
+        $('#stNow').onclick = function () { changeStatus(this); };
         $('#avIn').onchange = async function () {
             var f = this.files[0]; this.value = ''; if (!f) return;
             toast('프사 올리는 중…');

@@ -605,3 +605,27 @@ input, textarea, select { font-size: 14px; }
 .tabs button { font-size: 10px; }
 .sheet-card header { font-size: 14.5px; }
 .toast { font-size: 13px; }
+
+/* 프로필 (카톡처럼) */
+.prof { position: fixed; inset: 0; z-index: 28; display: flex; flex-direction: column; justify-content: flex-end; color: #fff; overflow: hidden; background: #3a3f45; animation: profIn .2s ease; }
+@keyframes profIn { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+.prof-bg { position: absolute; inset: -40px; background: center / cover no-repeat; filter: blur(28px) brightness(.62) saturate(1.1); transform: scale(1.1); }
+.prof-x { position: absolute; top: calc(env(safe-area-inset-top) + 10px); left: 10px; z-index: 2; border: 0; background: none; color: #fff; padding: 8px; }
+.prof-x .pg { width: 24px; height: 24px; stroke-width: 1.8; }
+.prof-main { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0 24px 26px; }
+.prof-av { width: 96px; height: 96px; border-radius: 38px; object-fit: cover; margin-bottom: 8px; cursor: pointer; box-shadow: 0 4px 18px rgba(0,0,0,.25); }
+.prof-main b { font-size: 18px; font-weight: 600; letter-spacing: -.02em; }
+.prof-st { border: 0; background: none; color: rgba(255,255,255,.85); font-size: 13.5px; max-width: 100%; text-align: center; padding: 2px 8px; white-space: pre-wrap; word-break: break-word; }
+.prof-acts { position: relative; display: flex; justify-content: center; gap: 34px; padding: 18px 0 calc(28px + env(safe-area-inset-bottom)); border-top: 1px solid rgba(255,255,255,.18); }
+.prof-acts button { border: 0; background: none; color: #fff; display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 11.5px; }
+.prof-acts i { display: grid; place-items: center; }
+.prof-acts .pg { width: 26px; height: 26px; stroke-width: 1.6; }
+.st-state { background: #f2f2f7; border-radius: 12px; padding: 10px 12px; margin: 4px 0 8px; }
+.st-state b { display: block; font-size: 14px; font-weight: 600; color: #111827; }
+.st-state small { display: block; font-size: 11.5px; color: #8e8e93; margin-top: 2px; }
+.st-now { text-align: center; padding: 10px 0 14px; }
+.st-now b { display: block; font-size: 16px; font-weight: 600; }
+.st-now small { display: block; font-size: 11.5px; color: #8e8e93; margin-top: 4px; }
+.st-h { font-size: 12px; font-weight: 600; color: #8e8e93; margin: 6px 2px 6px; }
+.st-old { display: flex; justify-content: space-between; gap: 10px; padding: 9px 2px; border-top: .5px solid #e5e5ea; font-size: 13.5px; }
+.st-old small { flex: none; color: #8e8e93; font-size: 11.5px; }
