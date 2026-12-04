@@ -95,10 +95,16 @@
             P + ' .row.me .bub { background: ' + BLUE + '; color: #fff; }\n' +
             P + ' .row.me .bub a { color: #fff; text-decoration: underline; }\n' +
             // 꼬리: 같은 사람 묶음의 마지막 말풍선
-            P + ' .row.me:not(:has(+ .row.me)) .line:last-child .bub::before { content: ""; position: absolute; bottom: 0; right: -7px; width: 20px; height: 20px; background: ' + BLUE + '; border-bottom-left-radius: 16px 14px; z-index: -1; }\n' +
-            P + ' .row.me:not(:has(+ .row.me)) .line:last-child .bub::after { content: ""; position: absolute; top: auto; bottom: 0; right: -26px; width: 26px; height: 20px; background: #fff; border-bottom-left-radius: 10px; z-index: -1; }\n' +
-            P + ' .row.ai:not(:has(+ .row.ai)) .line:last-child .bub::before { content: ""; position: absolute; bottom: 0; left: -7px; width: 20px; height: 20px; background: ' + GRAY + '; border-bottom-right-radius: 16px 14px; z-index: -1; }\n' +
-            P + ' .row.ai:not(:has(+ .row.ai)) .line:last-child .bub::after { content: ""; position: absolute; top: auto; bottom: 0; left: -26px; width: 26px; height: 20px; background: #fff; border-bottom-right-radius: 10px; z-index: -1; }\n' +
+            // 꼬리: 같은 사람 묶음의 마지막 말풍선 (말풍선 안쪽에 그려서 화면 밖으로 안 나감)
+            P + ' .row.me:not(:has(+ .row.me)) .line:last-child .bub::before { content: ""; position: absolute; top: auto; left: auto; bottom: 0; right: -5px; width: 15px; height: 17px; z-index: -1; ' +
+                'background: url("' + tail(BLUE, true) + '") right bottom / 15px 17px no-repeat; }\n' +
+            P + ' .row.ai:not(:has(+ .row.ai)) .line:last-child .bub::before { content: ""; position: absolute; top: auto; right: auto; bottom: 0; left: -5px; width: 15px; height: 17px; z-index: -1; ' +
+                'background: url("' + tail(GRAY, false) + '") left bottom / 15px 17px no-repeat; }\n' +
+            P + ' .row.me { padding-right: 5px; } ' + P + ' .row.ai { padding-left: 5px; }\n' +
+            P + ' #chat .msgs { overflow-x: hidden; }\n' +
+            P + ' .bub::after { content: none; }\n' +
+            P + ', ' + P + ' body { background: #f9f9f9; }\n' +
+            P + ' .bub { max-width: 100%; }\n' +
             P + ' .bub { isolation: isolate; }\n' +
             P + ' .typing .dots i { background: #8e8e93; }\n' +
             P + ' .meta { color: #8e8e93; }\n' +
@@ -118,6 +124,11 @@
             P + ' .room-row:active { background: #f2f2f7; }\n';
     }
 
+    // 아이메시지 꼬리 그림 (오른쪽 = 내 것)
+    function tail(c, right) {
+        var d = right ? 'M0 0 C1 8 3 13 0 17 C5 17 10 15 15 12.5 C10 10 8 5 8 0 Z' : 'M15 0 C14 8 12 13 15 17 C10 17 5 15 0 12.5 C5 10 7 5 7 0 Z';
+        return 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 15 17"><path fill="' + c + '" d="' + d + '"/></svg>');
+    }
     // ---------------------------------------------------------------- 색 도우미
     function hex(c) { c = String(c || '').trim(); if (!c) return ''; if (/^[0-9a-f]{3,8}$/i.test(c)) c = '#' + c; return /^#[0-9a-f]{3,8}$/i.test(c) ? c : ''; }
     function rgb(c) { c = hex(c).slice(1); if (c.length === 3) c = c.replace(/./g, '$&$&'); var n = parseInt(c.slice(0, 6), 16) || 0; return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
