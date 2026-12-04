@@ -441,7 +441,7 @@ input, textarea, select { font-size: 14.5px; letter-spacing: -.01em; }
 .drawer-card button .pg { color: #4b5563; }
 .drawer-card button:active { background: #fff; }
 /* 통화 */
-.call-btns i .pg { width: 26px; height: 26px; stroke-width: 1.8; color: #fff; }
+.call-btns i .pg { width: 26px; height: 26px; stroke-width: 1.8; }
 .call-btns .end i .pg.hang { transform: rotate(135deg); }
 .bub.callcard .ci .pg { width: 17px; height: 17px; color: #fff; }
 .photo-card .cam .pg { width: 18px; height: 18px; }
