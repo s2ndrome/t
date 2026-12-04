@@ -1108,7 +1108,7 @@ STATUS_RULE = ('지금 {ai}이(가) 카카오톡 프로필 상태메시지를 �
                '3) 최근 대화에서 있었던 일 · {user}와의 지금 분위기 (대놓고 말하지 말고 은근히 묻어나게)\n'
                '- 예전 상태메시지와 단어 · 주제 · 형식이 겹치면 안 돼. 비슷한 느낌이면 다른 걸로.\n'
                '- 진짜 사람이 프사 밑에 적어 두는 것처럼 짧게 (보통 2~20자, 길어도 30자). 노래 가사 한 줄 · 단어 하나 · 이모지 하나도 괜찮아.\n'
-               '- 설명 · 따옴표 · 머리말 없이 상태메시지 글자만 한 줄로.')
+               '- 설명 · 따옴표 · 머리말 없이 상태메시지 글자만 한 줄로. 생각·초안은 쓰지 말고 <reply>와 </reply> 사이에 상태메시지만.')
 
 
 def part_of_day(h):
@@ -1169,7 +1169,7 @@ def make_status(store, cfg):
         try:
             text, model = talk(lambda more: gemini(models(cfg, 'light'), sp, base + extra + more, think_level=think(cfg, 'chat'), **gen(cfg, 'chat')))
         except (SystemExit, Exception) as e:
-            log(f'[상태메시지 못 바꿈] {str(e)[:200]}')
+            print(f'[상태메시지 못 바꿈] {type(e).__name__}: {str(getattr(e, "code", "") or e)[:300]}')   # 오류 이유만 (대화 내용 아님)
             return retry
         line = next((x.strip() for x in regex(cfg, text).split('\n') if x.strip()), '')
         line = re.sub(r'^(상태\s*메시지|상메)\s*[:：]\s*', '', line).strip().strip('"“”\'「」')[:40]
@@ -1180,6 +1180,7 @@ def make_status(store, cfg):
                  if line else "\n\n# 다시\n상태메시지 한 줄만 써.")
         line = ''
     if not line:
+        print('[상태메시지 못 바꿈] 빈 답이거나 예전 것과 너무 비슷함')
         return retry
     log('[상태메시지 바꿈]')
     return {'status': {'text': line, 'at': stamp(t), 'next': status_next(t), 'model': model}}
