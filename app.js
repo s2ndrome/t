@@ -1307,7 +1307,7 @@
             if (lv < 2) setup.realtimeInputConfig = { automaticActivityDetection: {      // 말 끝난 걸 빨리 알아채고 바로 대답
                 startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH', endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH',
                 prefixPaddingMs: 20, silenceDurationMs: +C('call_wait') || 450 } };
-            if (lv < 1) { gc.thinkingConfig = { thinkingBudget: 0 }; setup.enableAffectiveDialog = true; }   // 대답 전에 생각 안 함(빠름) · 내 말투·감정에 맞춰 말함
+            if (lv < 1) gc.thinkingConfig = { thinkingBudget: 0 };   // 대답 전에 생각 안 함(빠름)
             ws.send(JSON.stringify({ setup: setup }));
         };
         ws.onmessage = async function (ev) {
@@ -1404,7 +1404,8 @@
             '- 위의 카톡 문체 규칙(말풍선 개수 · 길이 · 형식)은 통화엔 안 맞으니 무시하고, 말투와 성격만 가져와.\n' +
             '- 매번 질문으로 끝내지 마. 맞장구, 혼잣말, 하던 얘기 이어 가기, 잠깐 말 끊겼다 다시 말하기처럼 사람 통화의 리듬으로.\n' +
             '- {user} 말을 그대로 되풀이하거나 요약하지 마. 바로 네 반응부터.\n' +
-            '- 음, 아, 그니까, 뭐랄까 같은 말버릇이나 웃음·한숨을 캐릭터답게 섞어. 기분에 따라 목소리 톤과 빠르기도 달라져.\n' +
+            '- 음, 아, 그니까 같은 말버릇은 캐릭터답게 가끔만. 목소리 톤은 차분하고 일정하게. 감정은 크게 오르내리지 말고 말 내용으로만 살짝 묻어나게.\n' +
+            '- 대괄호 태그([웃음] 등)나 소리 묘사는 쓰지 마.\n' +
             '- 잘 못 알아들었으면 \'어? 뭐라고?\'처럼 되물어. 지어내서 대답하지 마.\n' +
             '- 지문·괄호·별표·이모티콘·목록은 절대 쓰지 마. 소리로 나가는 말만. 웃음, 한숨, 말끝 흐리기 같은 자연스러운 말투는 좋아.\n' +
             '- 한국어로, 캐릭터의 말투 그대로.\n' +
