@@ -69,7 +69,9 @@
             P + ' .tabs { background: #fff; border-top: 1px solid #eee; }\n' +
             P + ' .tabs .on { color: #191919; }\n' +
             tabCSS(P, '#9a9a9a', '#191919') + '\n' +
-            P + ' .model-chip { background: rgba(255,255,255,.8); color: #3c1e1e; }\n';
+            P + ' .model-chip { background: rgba(255,255,255,.8); color: #3c1e1e; }\n' +
+            P + ' .top:not(.room):not(.set-top) { background: #fff; }\n' +
+            P + ' .paper-bg:not(#settings), ' + P + ' #rp { background: #fff; }\n';
     }
 
     // ---------------------------------------------------------------- 아이메시지
@@ -106,6 +108,16 @@
             P + ', ' + P + ' body { background: #f9f9f9; }\n' +
             P + ' .bub { max-width: 100%; }\n' +
             P + ' .bub { isolation: isolate; }\n' +
+            // 선택 모드: 그림자 대신 살짝 어둡게 (꼬리 조각이 비치지 않게)
+            P + ' body.selecting .row.picked .bub, ' + P + ' body.selecting .row.picked .pic { filter: none; opacity: .55; }\n' +
+            P + ' .bub.hl { animation: none; filter: brightness(.9); }\n' +
+            // 음성 · 통화 말풍선
+            P + ' .row.me .bub.voice .pl, ' + P + ' .row.me .bub.callcard .ci { background: rgba(255,255,255,.28); }\n' +
+            P + ' .row.me .bub.voice .wave { background: repeating-linear-gradient(90deg, rgba(255,255,255,.85) 0 2px, transparent 2px 5px); }\n' +
+            P + ' .row.me .bub.callcard small { color: rgba(255,255,255,.8); }\n' +
+            P + ' .row.ai .bub.voice .pl, ' + P + ' .row.ai .bub.callcard .ci { background: ' + BLUE + '; }\n' +
+            P + ' .row.ai .bub.voice .wave { background: repeating-linear-gradient(90deg, #a1a1a6 0 2px, transparent 2px 5px); }\n' +
+            P + ' .bub.callcard small { color: #8e8e93; }\n' +
             P + ' .typing .dots i { background: #8e8e93; }\n' +
             P + ' .meta { color: #8e8e93; }\n' +
             P + ' .meta .one { color: ' + BLUE + '; }\n' +
@@ -121,7 +133,9 @@
             P + ' .tabs { background: rgba(249,249,249,.94); border-top: .5px solid #d1d1d6; }\n' +
             P + ' .tabs .on { color: ' + BLUE + '; }\n' +
             tabCSS(P, '#8e8e93', BLUE) + '\n' +
-            P + ' .room-row:active { background: #f2f2f7; }\n';
+            P + ' .room-row:active { background: #f2f2f7; }\n' +
+            P + ' .top:not(.room):not(.set-top) { background: rgba(249,249,249,.94); border-bottom: .5px solid #d1d1d6; }\n' +
+            P + ' .paper-bg:not(#settings), ' + P + ' #rp { background: #fff; }\n';
     }
 
     // 아이메시지 꼬리 그림 (오른쪽 = 내 것)
