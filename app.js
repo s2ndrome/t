@@ -877,11 +877,11 @@
 
     // 채팅방 서랍 (≡)
     $('#btnDrawer').onclick = function () {
-        $('#drawerCard').innerHTML = '<div class="drawer-head"><img class="av" src="' + esc(avURL) + '" alt=""><b>' + esc(C('ai_name') || 'AI') + '</b></div>' +
-            '<button data-d="favs">' + pg('heart') + '하트 모아 보기</button><button data-d="photos">' + pg('image') + '사진</button><button data-d="calls">' + pg('phone') + '통화 기록 · 자막</button>' +
-            '<button data-d="search">' + pg('search') + '대화 검색</button><button data-d="letters">' + pg('mail') + '편지함</button>' +
-            '<button data-d="chatset">' + pg('sliders') + '채팅 설정 (모델 · 토큰 · 기억)</button>' +
-            '<button data-d="reload">' + pg('refresh') + '새로 고침</button><button data-d="settings">' + pg('gear') + '설정</button>';
+        var dr = function (d, ic, t, sub) { return '<button data-d="' + d + '"><span class="dr-ic">' + pg(ic) + '</span><span class="dr-t">' + t + '</span>' + (sub ? '<span class="dr-v">' + sub + '</span>' : '') + '<span class="dr-chev">' + CHEV + '</span></button>'; };
+        $('#drawerCard').innerHTML = '<div class="drawer-head"><img class="av" src="' + esc(avURL) + '" alt=""><span><b>' + esc(C('ai_name') || 'AI') + '</b><small>채팅방 메뉴</small></span></div>' +
+            '<p class="dr-head">모아 보기</p><div class="dr-group">' + dr('favs', 'heart', '하트') + dr('photos', 'image', '사진') + dr('calls', 'phone', '통화 기록', '자막') + '</div>' +
+            '<p class="dr-head">찾기</p><div class="dr-group">' + dr('search', 'search', '대화 검색') + dr('letters', 'mail', '편지함') + '</div>' +
+            '<p class="dr-head">설정</p><div class="dr-group">' + dr('chatset', 'sliders', '채팅 설정', '모델 · 기억') + dr('settings', 'gear', '전체 설정') + dr('reload', 'refresh', '새로 고침') + '</div>';
         $('#drawer').hidden = false;
     };
     $('#drawer').onclick = function (e) {
@@ -1747,8 +1747,10 @@
                 return rows ? '<p class="ios-head">' + esc(IOS_HEAD[gi] || '기타') + '</p><div class="ios-group">' + rows + '</div>' : '';
             }).join('') + '</div>';
         body.insertAdjacentHTML('afterbegin', html);
+        var prev = body.onclick;      // 로어북 · 정규식 삭제/이동 버튼 처리도 같이
         body.onclick = function (e) {
-            var go = e.target.closest('[data-go]'); if (go) openSetPage(go.dataset.go);
+            var go = e.target.closest('[data-go]'); if (go) return openSetPage(go.dataset.go);
+            if (prev) return prev.call(this, e);
         };
         openSetPage(setPage && byName[setPage] ? setPage : null, true);
     }
