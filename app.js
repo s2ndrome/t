@@ -2264,6 +2264,8 @@
             '<div class="btns"><button class="btn small primary" id="wgScript">스크립트 복사</button><button class="btn small" id="wgKey">열쇠 복사</button></div>' +
             '<p class="desc">열쇠가 있으면 대화를 볼 수 있으니 복사한 다음엔 다른 데 붙여 넣지 마세요.</p>' +
             wgColorsHTML() +
+            fld('wcss', '위젯 CSS', '진짜 CSS 를 아이폰 위젯에 맞게 비슷하게 읽어서 입혀요 (Scriptable 은 원래 CSS 를 못 써서 자주 쓰는 속성만 돼요). 위 색보다 나중에 적용돼요.', 'area', { ph: "/* 예시 */\n.widget { background: linear-gradient(#fff0f5, #ffd6e7); }\n.now { background: rgba(255,255,255,.7); border: 2px solid #ff8fb1; border-radius: 22px; }\n.doing { font-size: 17px; color: #5a2340; }\n.heart { color: #ff3366; }\n.medium .think { display: none; }" }) +
+            '<details class="dc-help"><summary>위젯 클래스 · 속성 보기</summary><table><tr><td><code>.widget</code></td><td>위젯 전체 (배경 · padding · background-image)</td></tr><tr><td><code>.header</code></td><td>위쪽 줄 (프사 · 이름 · D+)</td></tr><tr><td><code>.avatar</code></td><td>프사 (width · border-radius)</td></tr><tr><td><code>.name / .status</code></td><td>이름 / 상태메시지</td></tr><tr><td><code>.dday</code></td><td>D+ 칩 (배경 · 글자색)</td></tr><tr><td><code>.now</code></td><td>지금 카드 (상자)</td></tr><tr><td><code>.now-label / .now-time</code></td><td>"지금 OO은" / "몇 분 전"</td></tr><tr><td><code>.doing / .place</code></td><td>하는 일 / 있는 곳</td></tr><tr><td><code>.think</code></td><td>속마음 한 줄</td></tr><tr><td><code>.mood</code></td><td>기분 칩</td></tr><tr><td><code>.miss</code></td><td>"보고 싶음" 글자</td></tr><tr><td><code>.hearts / .heart / .heart-empty</code></td><td>하트 줄 / 찬 하트 / 빈 하트</td></tr><tr><td><code>.song</code></td><td>오늘의 노래 카드 (상자)</td></tr><tr><td><code>.song-cover / .song-play</code></td><td>앨범 그림 / 재생 아이콘</td></tr><tr><td><code>.song-label / .song-title / .song-artist / .song-say</code></td><td>노래 글자들</td></tr><tr><td><code>.todos / .todo-title / .todo-left</code></td><td>할 일 묶음 / 제목 / 남은 개수</td></tr><tr><td><code>.todo / .todo-done / .todo-icon / .todo-by</code></td><td>할 일 줄 / 끝낸 것 / 동그라미 / 누가 넣었는지</td></tr><tr><td><code>.footer</code></td><td>맨 아래 줄</td></tr><tr><td><code>.weather / .weather-icon</code></td><td>날씨 글자 / 아이콘</td></tr><tr><td><code>.distance / .last-talk</code></td><td>거리 / 마지막 연락</td></tr><tr><td><code>.small .X / .medium .X / .large .X</code></td><td>그 크기 위젯에서만</td></tr></table><p class="desc"><b>되는 속성</b>: background (색 · linear-gradient(to right, 색, 색)) · background-image: url(https://…) (.widget 만) · color · border (2px solid 색) · border-color · border-width · border-radius · padding · font-size · font-weight · font-family (아이폰 글꼴 이름 · rounded) · opacity · text-align · max-lines · width (그림) · display: none (숨기기)</p></details>' +
             fld('anniv', '처음 만난 날 (D+)', '비우면 첫 대화 날부터 세요', 'text', { ph: '2026-01-01' }) +
             fld('now_auto', '캐릭터의 지금 · 속마음 정하기', '2~4시간마다 캐릭터 설정 · 시각 · 날씨 · 최근 대화를 보고 AI가 한 번 정해요 (가벼운 모델로 하루 6~10번)', 'chk') +
             fld('song_auto', '오늘의 노래', '아침마다 캐릭터가 실제로 있는 곡을 하나 골라요 (검색해서 확인). 위젯에서 누르면 스포티파이로 열려요. 위젯 편집 → Parameter 에 노래 라고 쓰면 노래만 크게 보여요', 'chk') +
@@ -2332,9 +2334,9 @@
         $$('.wg-pre').forEach(function (b) { b.onclick = function () { draft.wcolor = clone(WG_PRESETS[+b.dataset.pre][1]); wgPrev(); updateBar(); }; });
         $('#wgReset').onclick = function () { draft.wcolor = {}; wgPrev(); updateBar(); };
     }
-    async function wgPush(colors) {     // 위젯 파일에도 바로 (다음 tick 을 안 기다려도 되게)
+    async function wgPush(colors, css) {     // 위젯 파일에도 바로 (다음 tick 을 안 기다려도 되게)
         var c = {}; WG_KEYS.forEach(function (k) { if (/^#[0-9a-f]{6}$/i.test((colors || {})[k[0]] || '')) c[k[0]] = colors[k[0]].toLowerCase(); });
-        try { await Core.modifyJSON('data/widget.json', {}, function (d) { d.colors = c; }, '위젯 색'); } catch (e) {}
+        try { await Core.modifyJSON('data/widget.json', {}, function (d) { d.colors = c; d.css = String(css || '').slice(0, 8000); }, '위젯 꾸미기'); } catch (e) {}
     }
 
     // ---------------------------------------------------------------- 아이폰 설정처럼: 목록 → 눌러서 들어가기
@@ -2618,7 +2620,7 @@
                     } else d[k] = changed[k];
                 });
             }, '설정');
-            if (changed.wcolor) wgPush(changed.wcolor);
+            if (changed.wcolor || 'wcss' in changed) wgPush(cfg.wcolor, cfg.wcss);
             cfgExists = true; draft = null; toast('저장했어요');
             renderSettings(); header(); firstMessage();
         } catch (e) { fail(e); }

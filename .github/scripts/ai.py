@@ -1722,6 +1722,7 @@ def widget_data(store, cfg):
         'weather': wx,
         'letter': {'date': lt, 'line': clip(first, 80)} if lt else None,
         'colors': widget_colors(cfg),
+        'css': str(cfg.get('wcss') or '')[:8000],
     }
 
 

@@ -169,13 +169,113 @@ function useColors(c) {           // 사이트 설정 → 위젯 → 위젯 색 
   if (H('text')) C.text = new Color(H('text'));
   if (H('sub')) C.sub = new Color(H('sub'));
 }
+
+// ---------------------------------------------------------------- 위젯 CSS (사이트 설정 → 위젯 → 위젯 CSS)
+// 진짜 CSS 가 아니라 비슷하게 읽어서 Scriptable 위젯에 입혀요. .클래스 { 속성: 값; } · .small/.medium/.large 를 앞에 붙이면 그 크기만
+const RULES = {};
+let FAM = '';
+function parseCSS(src) {
+  String(src || '').replace(/\/\*[\s\S]*?\*\//g, '').replace(/([^{}]+)\{([^{}]*)\}/g, (_, sel, body) => {
+    const decl = {};
+    body.split(';').forEach((x) => { const i = x.indexOf(':'); if (i > 0) decl[x.slice(0, i).trim().toLowerCase()] = x.slice(i + 1).replace(/!important/i, '').trim(); });
+    sel.split(',').forEach((s) => { s = s.trim().replace(/\s+/g, ' '); if (s) RULES[s] = Object.assign(RULES[s] || {}, decl); });
+    return '';
+  });
+}
+function S(cls) {                 // 'now-label' → 합친 속성
+  const o = {};
+  (cls || '').split(' ').filter(Boolean).forEach((c) => Object.assign(o, RULES['.' + c] || {}, RULES['.' + FAM + ' .' + c] || {}));
+  return o;
+}
+const NAMED = { white: '#ffffff', black: '#000000', red: '#ff3b30', pink: '#ff8fb1', blue: '#0a84ff', gray: '#8e8e93', grey: '#8e8e93' };
+function col(v) {
+  v = String(v || '').trim().toLowerCase(); if (!v) return null;
+  if (v === 'transparent' || v === 'none') return new Color('#000000', 0);
+  if (NAMED[v]) v = NAMED[v];
+  let m = v.match(/^#([0-9a-f]{3,8})$/);
+  if (m) {
+    let h = m[1]; if (h.length === 3 || h.length === 4) h = h.replace(/./g, '$&$&');
+    return h.length === 8 ? new Color('#' + h.slice(0, 6), parseInt(h.slice(6), 16) / 255) : new Color('#' + h.slice(0, 6));
+  }
+  m = v.match(/^rgba?\(([^)]+)\)$/);
+  if (m) {
+    const p = m[1].split(/[\s,/]+/).filter(Boolean).map(parseFloat);
+    const hx = '#' + p.slice(0, 3).map((n) => Math.max(0, Math.min(255, Math.round(n || 0))).toString(16).padStart(2, '0')).join('');
+    return new Color(hx, p.length > 3 ? (p[3] > 1 ? p[3] / 100 : p[3]) : 1);
+  }
+  return null;
+}
+function grad(v) {                // linear-gradient(to right, #a, #b, …)
+  const m = String(v || '').match(/linear-gradient\((.*)\)/i); if (!m) return null;
+  const parts = m[1].split(/,(?![^(]*\))/).map((x) => x.trim());
+  let dir = 'bottom';
+  if (/^to |deg$/.test(parts[0])) { const d = parts.shift(); dir = /right|90deg/.test(d) ? 'right' : /left|270deg/.test(d) ? 'left' : /top|^0deg/.test(d) ? 'top' : 'bottom'; }
+  const cs = parts.map(col).filter(Boolean); if (cs.length < 2) return null;
+  const g = new LinearGradient(); g.colors = cs; g.locations = cs.map((_, i) => i / (cs.length - 1));
+  const P = { bottom: [0, 0, 0, 1], top: [0, 1, 0, 0], right: [0, 0, 1, 0], left: [1, 0, 0, 0] }[dir];
+  g.startPoint = new Point(P[0], P[1]); g.endPoint = new Point(P[2], P[3]);
+  return g;
+}
+const num = (v) => { const n = parseFloat(v); return isNaN(n) ? null : n; };
+function pads(v) { const a = String(v || '').match(/-?[\d.]+/g); if (!a) return null; const n = a.map(Number); return n.length === 1 ? [n[0], n[0], n[0], n[0]] : n.length === 2 ? [n[0], n[1], n[0], n[1]] : n.length === 3 ? [n[0], n[1], n[2], n[1]] : n; }
+const hidden = (cls) => { const d = S(cls).display; return d === 'none' || S(cls).visibility === 'hidden'; };
+// 상자(스택 · 위젯)에 입히기
+function box(st, cls, def) {
+  def = def || {};
+  if (def.bg) st.backgroundColor = def.bg;
+  if (def.border) { st.borderColor = def.border; st.borderWidth = 1; }
+  if (def.radius != null) st.cornerRadius = def.radius;
+  if (def.pad) st.setPadding(...def.pad);
+  const s = S(cls);
+  const bgv = s.background || s['background-color'];
+  if (bgv) { const g = grad(bgv); if (g) st.backgroundGradient = g; else { const c = col(bgv); if (c) { st.backgroundColor = c; if (st.backgroundGradient && st === WROOT) st.backgroundGradient = null; } } }
+  if (s.border) { const c = col((s.border.match(/(#[0-9a-f]+|rgba?\([^)]*\)|[a-z]+)\s*$/i) || [])[1]); const w = num(s.border); if (c) st.borderColor = c; if (w != null) st.borderWidth = w; if (/^none$/i.test(s.border)) st.borderWidth = 0; }
+  if (s['border-color']) { const c = col(s['border-color']); if (c) st.borderColor = c; }
+  if (s['border-width'] != null && num(s['border-width']) != null) st.borderWidth = num(s['border-width']);
+  if (s['border-radius'] != null && num(s['border-radius']) != null) st.cornerRadius = num(s['border-radius']);
+  if (s.padding) { const p = pads(s.padding); if (p) st.setPadding(p[0], p[3], p[2], p[1]); }
+  return st;
+}
+let WROOT = null;
+const F = (s, w) => (w === 'b' ? Font.semiboldSystemFont(s) : w === 'r' ? Font.boldRoundedSystemFont(s) : Font.systemFont(s));
+const DUMMY = { centerAlignText() {}, rightAlignText() {}, leftAlignText() {} };
+function txt(st, s, size, color, w, lines, cls) {
+  if (cls && hidden(cls)) return DUMMY;
+  const c = S(cls);
+  const t = st.addText(s);
+  size = num(c['font-size']) || size;
+  const fw = String(c['font-weight'] || '');
+  if (/bold|[6-9]00/.test(fw)) w = /[89]00|bolder/.test(fw) ? 'B' : 'b'; else if (/normal|[1-4]00/.test(fw)) w = '';
+  if (/round/i.test(c['font-family'] || '')) w = 'r';
+  t.font = c['font-family'] && !/round|system/i.test(c['font-family']) ? new Font(c['font-family'].replace(/["']/g, '').split(',')[0].trim(), size)
+    : w === 'B' ? Font.boldSystemFont(size) : F(size, w);
+  t.textColor = col(c.color) || color || C.text;
+  if (c.opacity != null && num(c.opacity) != null) t.textOpacity = num(c.opacity);
+  const ml = num(c['max-lines'] || c['-webkit-line-clamp']); if (ml != null) t.lineLimit = ml; else if (lines) t.lineLimit = lines;
+  if (c['text-align'] === 'center') t.centerAlignText(); else if (c['text-align'] === 'right') t.rightAlignText();
+  return t;
+}
+function icon(st, img, sz, tint, cls) {
+  if (cls && hidden(cls)) return null;
+  const c = S(cls), i = st.addImage(img), s = num(c.width || c.size) || sz;
+  i.imageSize = new Size(s, s);
+  const t = col(c.color) || tint; if (t) i.tintColor = t;
+  if (c['border-radius'] != null && num(c['border-radius']) != null) i.cornerRadius = num(c['border-radius']);
+  if (c.opacity != null && num(c.opacity) != null) i.imageOpacity = num(c.opacity);
+  return i;
+}
 function paint(w) {             // 위에서 아래로 아주 옅은 하늘색
   const g = new LinearGradient(); g.colors = [C.bg, C.bg2]; g.locations = [0, 1];
   g.startPoint = new Point(0, 0); g.endPoint = new Point(0, 1); w.backgroundGradient = g;
 }
-const F = (s, w) => (w === 'b' ? Font.semiboldSystemFont(s) : w === 'r' ? Font.boldRoundedSystemFont(s) : Font.systemFont(s));
-function txt(st, s, size, color, w, lines) {
-  const t = st.addText(s); t.font = F(size, w); t.textColor = color || C.text; if (lines) t.lineLimit = lines; return t;
+async function bgImage(w) {       // .widget { background-image: url(https://…) }
+  const m = String(S('widget')['background-image'] || '').match(/url\(\s*['"]?([^'")]+)/); if (!m) return;
+  const f = fm.joinPath(CACHE, 'bgi_' + m[1].replace(/\W/g, '').slice(-40) + '.img');
+  try {
+    let img = fm.fileExists(f) ? fm.readImage(f) : null;
+    if (!img) { img = await new Request(m[1]).loadImage(); fm.listContents(CACHE).filter((x) => x.indexOf('bgi_') === 0).forEach((x) => fm.remove(fm.joinPath(CACHE, x))); fm.writeImage(f, img); }
+    w.backgroundImage = img;
+  } catch (e) {}
 }
 function ago(at) {
   if (!at) return '';
@@ -189,45 +289,48 @@ function wxIcon(w) {
   const sym = SFSymbol.named(s); sym.applyFont(Font.systemFont(12)); return sym.image;
 }
 function header(w, d, av, big) {
-  const h = w.addStack(); h.centerAlignContent();
-  if (av) { const i = h.addImage(av); i.imageSize = new Size(big ? 38 : 30, big ? 38 : 30); i.cornerRadius = big ? 19 : 15; h.addSpacer(9); }
-  const col = h.addStack(); col.layoutVertically();
-  txt(col, d.name || '', big ? 15 : 13, C.text, 'b', 1);
-  if (d.status) txt(col, d.status, 11, C.sub, '', 1);
+  if (hidden('header')) return;
+  const h = box(w.addStack(), 'header'); h.centerAlignContent();
+  if (av && !hidden('avatar')) { const s = big ? 38 : 30; const i = icon(h, av, s, null, 'avatar'); if (i && S('avatar')['border-radius'] == null) i.cornerRadius = (num(S('avatar').width || S('avatar').size) || s) / 2; h.addSpacer(9); }
+  const col2 = h.addStack(); col2.layoutVertically();
+  txt(col2, d.name || '', big ? 15 : 13, C.text, 'b', 1, 'name');
+  if (d.status) txt(col2, d.status, 11, C.sub, '', 1, 'status');
   h.addSpacer();
-  if (d.dday > 0) {
-    const chip = h.addStack(); chip.backgroundColor = C.chip; chip.cornerRadius = 9; chip.setPadding(3, 8, 3, 8);
-    txt(chip, 'D+' + d.dday, 11, C.acc, 'r');
+  if (d.dday > 0 && !hidden('dday')) {
+    const chip = box(h.addStack(), 'dday', { bg: C.chip, radius: 9, pad: [3, 8, 3, 8] });
+    txt(chip, 'D+' + d.dday, 11, C.acc, 'r', 0, 'dday');
   }
 }
 function josa(name, a, b) { const c = (name || '').charCodeAt(name.length - 1) - 0xac00; return name + (c >= 0 && c < 11172 && c % 28 ? a : b); }
 function hearts(st, v) {                 // 보고 싶은 정도 (하트 5칸)
+  if (hidden('hearts')) return;
   const n = Math.round((v || 0) / 20);
   for (let i = 0; i < 5; i++) {
     const s = SFSymbol.named(i < n ? 'heart.fill' : 'heart'); s.applyFont(Font.systemFont(9));
-    const im = st.addImage(s.image); im.imageSize = new Size(10, 10); im.tintColor = i < n ? C.acc : C.heart;
+    icon(st, s.image, 10, i < n ? C.acc : C.heart, i < n ? 'heart' : 'heart-empty');
     if (i < 4) st.addSpacer(2);
   }
 }
 // 지금 {이름}은(는): 하는 일 · 있는 곳 · 기분 · 속마음 (캐릭터가 2~4시간마다 정함)
 function nowCard(w, d, big) {
+  if (hidden('now')) return;
   const n = d.now || {};
-  const box = w.addStack(); box.layoutVertically(); box.backgroundColor = C.bub; box.cornerRadius = 16; box.borderColor = C.line; box.borderWidth = 1; box.setPadding(big ? 10 : 8, 12, big ? 10 : 8, 12);
-  const top = box.addStack(); top.centerAlignContent();
-  txt(top, '지금 ' + josa(d.first || d.name || '', '은', '는'), 10.5, C.acc, 'b'); top.addSpacer();
-  if (n.at) txt(top, ago(n.at), 9.5, C.sub);
-  box.addSpacer(3);
-  if (!n.doing) { txt(box, '아직 몰라요 (몇 시간 안에 알려 줘요)', 12, C.sub); return; }
-  const r = box.addStack(); r.centerAlignContent();
-  txt(r, n.doing, big ? 15 : 13.5, C.text, 'b', 1);
-  if (n.place) { r.addSpacer(5); txt(r, n.place, 10.5, C.sub, '', 1); }
+  const bx = box(w.addStack(), 'now', { bg: C.bub, border: C.line, radius: 16, pad: [big ? 10 : 8, 12, big ? 10 : 8, 12] }); bx.layoutVertically();
+  const top = bx.addStack(); top.centerAlignContent();
+  txt(top, '지금 ' + josa(d.first || d.name || '', '은', '는'), 10.5, C.acc, 'b', 0, 'now-label'); top.addSpacer();
+  if (n.at) txt(top, ago(n.at), 9.5, C.sub, '', 0, 'now-time');
+  bx.addSpacer(3);
+  if (!n.doing) { txt(bx, '아직 몰라요 (몇 시간 안에 알려 줘요)', 12, C.sub, '', 0, 'doing'); return; }
+  const r = bx.addStack(); r.centerAlignContent();
+  txt(r, n.doing, big ? 15 : 13.5, C.text, 'b', 1, 'doing');
+  if (n.place) { r.addSpacer(5); txt(r, n.place, 10.5, C.sub, '', 1, 'place'); }
   r.addSpacer();
-  if (n.think) { box.addSpacer(big ? 5 : 3); txt(box, '“' + n.think + '”', big ? 12.5 : 11.5, C.text, '', 2); }
+  if (n.think && !hidden('think')) { bx.addSpacer(big ? 5 : 3); txt(bx, '“' + n.think + '”', big ? 12.5 : 11.5, C.text, '', 2, 'think'); }
   if (n.mood || n.miss != null) {
-    box.addSpacer(big ? 6 : 4);
-    const f = box.addStack(); f.centerAlignContent();
-    if (n.mood) { const chip = f.addStack(); chip.backgroundColor = C.soft; chip.cornerRadius = 7; chip.setPadding(2, 6, 2, 6); txt(chip, n.mood, 9.5, C.sub); f.addSpacer(8); }
-    if (n.miss != null) { txt(f, '보고 싶음', 9.5, C.sub); f.addSpacer(4); hearts(f, n.miss); }
+    bx.addSpacer(big ? 6 : 4);
+    const f = bx.addStack(); f.centerAlignContent();
+    if (n.mood && !hidden('mood')) { const chip = box(f.addStack(), 'mood', { bg: C.soft, radius: 7, pad: [2, 6, 2, 6] }); txt(chip, n.mood, 9.5, C.sub, '', 0, 'mood'); f.addSpacer(8); }
+    if (n.miss != null && !hidden('hearts')) { txt(f, '보고 싶음', 9.5, C.sub, '', 0, 'miss'); f.addSpacer(4); hearts(f, n.miss); }
     f.addSpacer();
   }
 }
@@ -243,105 +346,114 @@ async function art(url) {
   } catch (e) { return null; }
 }
 function songCard(w, d, cover, size) {      // size: 's' 한 줄 · 'm' 보통 · 'l' 크게
-  const g = d.song; if (!g) return;
-  const box = w.addStack(); box.centerAlignContent(); if (g.url) box.url = g.url;
-  if (size !== 's') { box.backgroundColor = C.soft; box.borderColor = C.line; box.borderWidth = 1; box.cornerRadius = 16; box.setPadding(8, 8, 8, 12); }
+  const g = d.song; if (!g || hidden('song')) return;
+  const bx = w.addStack(); bx.centerAlignContent(); if (g.url) bx.url = g.url;
+  if (size !== 's') box(bx, 'song', { bg: C.soft, border: C.line, radius: 16, pad: [8, 8, 8, 12] });
   const sz = size === 'l' ? 64 : size === 'm' ? 44 : 30;
-  if (cover) { const i = box.addImage(cover); i.imageSize = new Size(sz, sz); i.cornerRadius = sz / 6; }
-  else { const s = SFSymbol.named('music.note'); s.applyFont(Font.systemFont(sz / 2)); const i = box.addImage(s.image); i.imageSize = new Size(sz, sz); i.tintColor = C.acc; }
-  box.addSpacer(10);
-  const col = box.addStack(); col.layoutVertically();
-  txt(col, '오늘의 노래', 9.5, C.acc, 'b');
-  txt(col, g.title, size === 'l' ? 14.5 : 13, C.text, 'b', 1);
-  txt(col, g.artist, 10.5, C.sub, '', 1);
-  if (g.say && size !== 's') { col.addSpacer(2); txt(col, '“' + g.say + '”', size === 'l' ? 11.5 : 10.5, C.text, '', size === 'l' ? 2 : 1); }
-  box.addSpacer();
-  const sp = SFSymbol.named('play.circle.fill'); sp.applyFont(Font.systemFont(20)); const pi = box.addImage(sp.image);
-  pi.imageSize = new Size(size === 'l' ? 26 : 20, size === 'l' ? 26 : 20); pi.tintColor = C.acc;
+  if (cover) { const i = icon(bx, cover, sz, null, 'song-cover'); if (i && S('song-cover')['border-radius'] == null) i.cornerRadius = sz / 6; }
+  else { const s = SFSymbol.named('music.note'); s.applyFont(Font.systemFont(sz / 2)); icon(bx, s.image, sz, C.acc, 'song-cover'); }
+  bx.addSpacer(10);
+  const c2 = bx.addStack(); c2.layoutVertically();
+  txt(c2, '오늘의 노래', 9.5, C.acc, 'b', 0, 'song-label');
+  txt(c2, g.title, size === 'l' ? 14.5 : 13, C.text, 'b', 1, 'song-title');
+  txt(c2, g.artist, 10.5, C.sub, '', 1, 'song-artist');
+  if (g.say && size !== 's' && !hidden('song-say')) { c2.addSpacer(2); txt(c2, '“' + g.say + '”', size === 'l' ? 11.5 : 10.5, C.text, '', size === 'l' ? 2 : 1, 'song-say'); }
+  bx.addSpacer();
+  const sp = SFSymbol.named('play.circle.fill'); sp.applyFont(Font.systemFont(20));
+  icon(bx, sp.image, size === 'l' ? 26 : 20, C.acc, 'song-play');
 }
 function footer(w, d) {        // 날씨 · 거리 · 마지막 연락
-  const r = w.addStack(); r.centerAlignContent();
+  if (hidden('footer')) return;
+  const r = box(w.addStack(), 'footer'); r.centerAlignContent();
   weather(r, d);
-  if (d.km) { if (Object.keys(d.weather || {}).length) r.addSpacer(8); txt(r, d.km >= 10 ? '↔ ' + d.km + 'km' : '가까이 있음', 10.5, C.acc, 'b', 1); }
+  if (d.km) { if (Object.keys(d.weather || {}).length) r.addSpacer(8); txt(r, d.km >= 10 ? '↔ ' + d.km + 'km' : '가까이 있음', 10.5, C.acc, 'b', 1, 'distance'); }
   r.addSpacer();
-  if (d.talk_at) txt(r, '연락 ' + ago(d.talk_at), 10, C.sub, '', 1);
+  if (d.talk_at) txt(r, '연락 ' + ago(d.talk_at), 10, C.sub, '', 1, 'last-talk');
 }
 function todos(w, d, n) {
-  const h = w.addStack(); h.centerAlignContent();
-  txt(h, '우리 할 일', 11, C.acc, 'b'); h.addSpacer();
-  txt(h, d.todo_left ? d.todo_left + '개 남음' : '다 했어요', 10, C.sub);
-  w.addSpacer(5);
+  if (hidden('todos')) return;
+  let bx = w;                                   // .todos 를 꾸몄을 때만 상자로 감쌈 (안 그러면 줄이 꽉 안 참)
+  if (Object.keys(S('todos')).length) { bx = box(w.addStack(), 'todos'); bx.layoutVertically(); }
+  const h = bx.addStack(); h.centerAlignContent();
+  txt(h, '우리 할 일', 11, C.acc, 'b', 0, 'todo-title'); h.addSpacer();
+  txt(h, d.todo_left ? d.todo_left + '개 남음' : '다 했어요', 10, C.sub, '', 0, 'todo-left');
+  bx.addSpacer(5);
   const items = (d.todo || []).slice(0, n);
-  if (!items.length) txt(w, '아직 없어요', 12, C.sub);
+  if (!items.length) txt(bx, '아직 없어요', 12, C.sub, '', 0, 'todo');
   items.forEach((x, i) => {
-    if (i) w.addSpacer(4);
-    const r = w.addStack(); r.centerAlignContent();
+    if (i) bx.addSpacer(4);
+    const r = bx.addStack(); r.centerAlignContent();
     const s = SFSymbol.named(x.done ? 'checkmark.circle.fill' : 'circle'); s.applyFont(Font.systemFont(13));
-    const ic = r.addImage(s.image); ic.imageSize = new Size(14, 14); ic.tintColor = x.done ? C.acc : C.sub;
+    icon(r, s.image, 14, x.done ? C.acc : C.sub, 'todo-icon');
     r.addSpacer(7);
-    const t = txt(r, x.t, 12.5, x.done ? C.sub : C.text, '', 1);
-    if (x.by === 'ai' && !x.done) { r.addSpacer(5); txt(r, d.name, 9.5, C.acc); }
+    txt(r, x.t, 12.5, x.done ? C.sub : C.text, '', 1, x.done ? 'todo todo-done' : 'todo');
+    if (x.by === 'ai' && !x.done) { r.addSpacer(5); txt(r, d.name, 9.5, C.acc, '', 0, 'todo-by'); }
     r.addSpacer();
   });
 }
 function weather(w, d) {
-  const ws = Object.entries(d.weather || {}); if (!ws.length) return;
+  const ws = Object.entries(d.weather || {}); if (!ws.length || hidden('weather')) return;
   const r = w.addStack(); r.centerAlignContent();
   ws.forEach(([k, x], i) => {
     if (i) r.addSpacer(8);
-    const ic = r.addImage(wxIcon(x)); ic.imageSize = new Size(13, 13); ic.tintColor = C.sub; r.addSpacer(4);
-    txt(r, (x.place || (k === 'ai' ? d.name : d.user)) + ' ' + x.temp + '°' + (ws.length > 1 ? '' : ' ' + x.now), 10.5, C.sub, '', 1);
+    icon(r, wxIcon(x), 13, C.sub, 'weather-icon'); r.addSpacer(4);
+    txt(r, (x.place || (k === 'ai' ? d.name : d.user)) + ' ' + x.temp + '°' + (ws.length > 1 ? '' : ' ' + x.now), 10.5, C.sub, '', 1, 'weather');
   });
 }
 
 async function build() {
-  const w = new ListWidget(); w.backgroundColor = C.bg; paint(w); w.url = SITE;
+  const w = new ListWidget(); WROOT = w; w.backgroundColor = C.bg; paint(w); w.url = SITE;
   w.refreshAfterDate = new Date(Date.now() + 5 * 60000);
   const fam = config.widgetFamily || 'large';
+  FAM = fam === 'extraLarge' ? 'large' : fam;
   const k = await key();
   if (!k) { txt(w, 'Scriptable 앱에서 이 스크립트를 한 번 실행해 열쇠를 넣어 주세요', 12, C.sub); return w; }
   let d;
   try { d = await loadData(k); } catch (e) { txt(w, '불러오지 못했어요\n' + String(e.message || e).slice(0, 60), 12, C.sub); return w; }
   useColors(d.colors); w.backgroundColor = C.bg; paint(w);
+  try { parseCSS(d.css); } catch (e) {}
+  const root = (pad) => { w.setPadding(...pad); box(w, 'widget'); };
   const n = d.now || {}, nowLine = n.doing ? n.doing + (n.place ? ' · ' + n.place : '') : '';
   if (fam === 'accessoryInline') { txt(w, (d.name || '') + ' 지금: ' + (nowLine || '…'), 12); return w; }
   if (fam === 'accessoryCircular') { w.addSpacer(); const t = txt(w, 'D+' + (d.dday || 0), 13, Color.white(), 'r'); t.centerAlignText(); txt(w, d.name || '', 9, Color.white()).centerAlignText(); w.addSpacer(); return w; }
   if (fam === 'accessoryRectangular') { txt(w, '지금 ' + josa(d.first || d.name || '', '은', '는') + ' ' + (n.doing || '…'), 12, Color.white(), 'b', 1); txt(w, n.think ? '“' + n.think + '”' : (n.place || ''), 11.5, Color.white(), '', 2); return w; }
+  await bgImage(w);
   const av = await avatar(d, k);
   const cover = await art(d.song && d.song.art);
   if (/노래|song/i.test(args.widgetParameter || '') && d.song && !fam.startsWith('accessory')) {   // 위젯 편집 → Parameter 에 '노래'
-    w.setPadding(14, 14, 14, 14); if (d.song.url) w.url = d.song.url;
+    root([14, 14, 14, 14]); if (d.song.url) w.url = d.song.url;
     if (fam === 'small') {
-      if (cover) { const i = w.addImage(cover); i.imageSize = new Size(70, 70); i.cornerRadius = 12; }
-      w.addSpacer(6); txt(w, d.song.title, 12.5, C.text, 'b', 1); txt(w, d.song.artist, 10, C.sub, '', 1);
-      w.addSpacer(); txt(w, (d.first || d.name || '') + '의 추천', 9.5, C.acc, 'b'); return w;
+      if (cover) { const i = icon(w, cover, 70, null, 'song-cover'); if (i && S('song-cover')['border-radius'] == null) i.cornerRadius = 12; }
+      w.addSpacer(6); txt(w, d.song.title, 12.5, C.text, 'b', 1, 'song-title'); txt(w, d.song.artist, 10, C.sub, '', 1, 'song-artist');
+      w.addSpacer(); txt(w, (d.first || d.name || '') + '의 추천', 9.5, C.acc, 'b', 0, 'song-label'); return w;
     }
     header(w, d, av, false); w.addSpacer(); songCard(w, d, cover, 'l'); w.addSpacer(); return w;
   }
   if (fam === 'small') {
-    w.setPadding(14, 14, 14, 14);
+    root([14, 14, 14, 14]);
     header(w, d, av, false); w.addSpacer(8);
-    txt(w, '지금 ' + josa(d.first || d.name || '', '은', '는'), 10, C.acc, 'b');
-    txt(w, n.doing || '…', 13.5, C.text, 'b', 1);
-    if (n.think) { w.addSpacer(2); txt(w, '“' + n.think + '”', 11, C.sub, '', 2); }
+    txt(w, '지금 ' + josa(d.first || d.name || '', '은', '는'), 10, C.acc, 'b', 0, 'now-label');
+    txt(w, n.doing || '…', 13.5, C.text, 'b', 1, 'doing');
+    if (n.think) { w.addSpacer(2); txt(w, '“' + n.think + '”', 11, C.sub, '', 2, 'think'); }
     w.addSpacer();
     const b = w.addStack(); b.centerAlignContent();
     if (n.miss != null) hearts(b, n.miss); b.addSpacer();
-    if (d.todo_left) txt(b, '할 일 ' + d.todo_left, 9.5, C.sub);
+    if (d.todo_left) txt(b, '할 일 ' + d.todo_left, 9.5, C.sub, '', 0, 'todo-left');
     return w;
   }
   if (fam === 'medium') {
-    w.setPadding(13, 14, 12, 14);
+    root([13, 14, 12, 14]);
     header(w, d, av, false); w.addSpacer(7);
     nowCard(w, d, false); w.addSpacer();
     footer(w, d);
     return w;
   }
-  w.setPadding(16, 16, 14, 16);                       // large · extraLarge
+  root([16, 16, 14, 16]);                       // large · extraLarge
   header(w, d, av, true); w.addSpacer(10);
   nowCard(w, d, true); w.addSpacer(8);
-  if (d.song) { songCard(w, d, cover, 'm'); w.addSpacer(10); } else w.addSpacer(4);
-  todos(w, d, fam === 'extraLarge' ? 8 : d.song ? 3 : 4); w.addSpacer();
+  if (d.song && !hidden('song')) { songCard(w, d, cover, 'm'); w.addSpacer(10); } else w.addSpacer(4);
+  if (d.todo) { todos(w, d, fam === 'extraLarge' ? 8 : d.song ? 3 : 4); }
+  w.addSpacer();
   footer(w, d);
   return w;
 }

@@ -851,3 +851,4 @@ span.rw-av { display: grid; place-items: center; background: #dfe9f1; color: #5d
 .dc-help td { padding: 5px 4px; border-bottom: 1px solid rgba(0,0,0,.06); vertical-align: top; }
 .dc-help td:first-child { white-space: nowrap; }
 .dc-help code, .card .desc code { font: 11.5px ui-monospace, Menlo, monospace; background: rgba(0,0,0,.05); padding: 1px 4px; border-radius: 4px; }
+#f_wcss { font: 12.5px/1.5 ui-monospace, Menlo, monospace; min-height: 140px; white-space: pre; }
