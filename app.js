@@ -403,6 +403,7 @@
     function lastPendingMine(list) {
         var upto = store.answered_upto || '';
         for (var i = list.length - 1; i >= 0; i--) {
+            if (list[i]._receipt) continue;
             if (list[i].from === 'ai') return null;
             if (list[i].at > upto && !oocOnly(list[i].text)) return list[i].id;
         }
@@ -410,7 +411,7 @@
     }
     function renderChat(keep) {
         var box = $('#msgs'); if (!box) return;
-        var list = allMsgs(), start = Math.max(0, list.length - shown), html = [];
+        var list = withReceipts(allMsgs()), start = Math.max(0, list.length - shown), html = [];
         var retryId = failed && !running ? lastPendingMine(list) : null;
         if (start > 0) html.push('<div class="more-top">위로 올리면 이전 대화</div>');
         for (var i = start; i < list.length; i++) {
@@ -420,8 +421,6 @@
             var first = newDay || prev.from !== m.from;
             var last = !next || next.from !== m.from || next.at.slice(0, 16) !== m.at.slice(0, 16);
             html.push(rowHTML(m, first, last, m.id === retryId));
-            var rc = receiptOf(m);
-            if (rc) { var nx = list[i + 1]; html.push(rowHTML(rc, true, !nx || nx.from !== rc.from, false)); }
         }
         if ((running && lastPendingMine(list)) || (revealing && Object.keys(hidden).length)) html.push('<div class="row ai first typing"><img class="av" data-ai src="' + esc(avURL) + '" alt=""><div class="col"><div class="name">' + esc(C('ai_name') || 'AI') + '</div><div class="line"><div class="bub"><span class="dots"><i></i><i></i><i></i></span></div></div></div></div>');
         var oldH = box.scrollHeight, oldTop = box.scrollTop;
@@ -1595,6 +1594,17 @@
         return '<div class="bub paycard' + (!me && st ? ' done' : '') + '" data-pay="' + esc(m.id) + '"><div class="kp-art">' + PAY_ART + '</div>' +
             '<div class="kp-body"><p class="kp-h">' + head + '</p>' + (sub ? '<p class="kp-sub">' + esc(sub) + '</p>' : '') +
             '<span class="kp-btn">' + btn + '</span></div>' + PAY_FOOT + '</div>';
+    }
+    function withReceipts(list) {   // '받기 완료' 카드를 받은 시각 자리에 끼워 넣음
+        if (!payOn()) return list;
+        var out = list.slice();
+        list.forEach(function (m) {
+            var rc = receiptOf(m); if (!rc) return;
+            var i = out.indexOf(m) + 1;
+            while (i < out.length && out[i].at <= rc.at) i++;
+            out.splice(i, 0, rc);
+        });
+        return out;
     }
     function receiptOf(m) {          // 받은 쪽에서 '받기 완료!' 카드 (저장 안 하고 그려 주기만)
         if (m._receipt || !payOn()) return null;
