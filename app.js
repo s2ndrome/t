@@ -2244,10 +2244,10 @@
                 model: vx ? 'projects/' + tok.project + '/locations/' + loc + '/publishers/google/models/' + model : 'models/' + model,
                 generationConfig: gc,
                 systemInstruction: { parts: [{ text: callPrompt(c.kind) }] },
-                inputAudioTranscription: {}, outputAudioTranscription: {},
-                contextWindowCompression: { slidingWindow: {} },  // 페이스톡 2분 · 보이스톡 15분에 끊기던 것 없앰
-                sessionResumption: c.handle ? { handle: c.handle } : {}   // 연결은 10분쯤마다 끊기지만 대화를 그대로 이어받아 다시 연결
+                inputAudioTranscription: {}, outputAudioTranscription: {}
             };
+            if (lv < 4) setup.contextWindowCompression = { slidingWindow: {} };   // 페이스톡 2분 · 보이스톡 15분에 끊기던 것 없앰
+            if (lv < 3) setup.sessionResumption = c.handle ? { handle: c.handle } : {};   // 연결은 10분쯤마다 끊기지만 대화를 그대로 이어받아 다시 연결
             if (lv < 2) setup.realtimeInputConfig = { automaticActivityDetection: {      // 말 끝난 걸 빨리 알아채고 바로 대답
                 startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH', endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH',
                 prefixPaddingMs: 20, silenceDurationMs: +C('call_wait') || 450 } };
@@ -2258,6 +2258,7 @@
             var msg; try { msg = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text()); } catch (e) { return; }
             if (call !== c) return;
             if (msg.setupComplete) {
+                c.opened = true;
                 prefetchToken(c);
                 if (!c.t0) return onConnected(c);
                 var old = c.ws; c.ws = ws; c.rejoining = false;      // 이어받기 완료 → 새 연결로 바꾸고 옛 연결 닫기
@@ -2279,12 +2280,12 @@
                 return;
             }
             if (c.t0 && c.handle) { if (!c.rejoining) rejoin(c, tok, true); else { toast('통화를 이어 가지 못했어요', 3000); endCall(); } return; }
-            if (!c.t0 && lv < 2 && (ev.code === 1007 || /invalid|unknown|not supported|unsupported/i.test(ev.reason || ''))) {
+            if (!c.t0 && !c.opened && lv < 4 && !/not found|permission|denied|unauth|quota|exhausted|expired|api key/i.test(ev.reason || '')) {
                 liveLevel(lv + 1);                          // 이 모델이 안 받는 설정 → 빼고 새 임시 키로 다시 (다음부턴 처음부터 뺌)
                 c.tokenP = vx ? Promise.resolve(tok) : getToken(c.kind);
                 return connectCall();
             }
-            if (!c.t0) toast('연결이 끊겼어요 (' + (ev.reason || ev.code) + ')', 3500);
+            if (!c.t0) toast('연결하지 못했어요 (' + (ev.reason || ev.code) + ')', 6000);
             endCall();
         };
         ws.onerror = function () {};
