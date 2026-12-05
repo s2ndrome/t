@@ -852,3 +852,10 @@ span.rw-av { display: grid; place-items: center; background: #dfe9f1; color: #5d
 .dc-help td:first-child { white-space: nowrap; }
 .dc-help code, .card .desc code { font: 11.5px ui-monospace, Menlo, monospace; background: rgba(0,0,0,.05); padding: 1px 4px; border-radius: 4px; }
 #f_wcss { font: 12.5px/1.5 ui-monospace, Menlo, monospace; min-height: 140px; white-space: pre; }
+
+/* 설명 ? 버튼 */
+.hint-q { display: inline-grid; place-items: center; width: 17px; height: 17px; margin: 0 0 0 6px; padding: 0; border: 0; border-radius: 50%; background: rgba(120,130,140,.16); color: #7b8794; font-size: 11px; font-weight: 700; line-height: 1; vertical-align: 1px; cursor: pointer; flex: none; }
+.hint-q.on { background: #3478f6; color: #fff; }
+.hint-q.hint-top { display: grid; margin: 0 0 6px auto; width: 20px; height: 20px; font-size: 12px; }
+.desc.hint:not([hidden]), .wg-steps.hint:not([hidden]) { animation: hintIn .15s ease-out; }
+@keyframes hintIn { from { opacity: 0; transform: translateY(-3px); } }

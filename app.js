@@ -2291,6 +2291,7 @@
         $$('#setBody textarea').forEach(autoGrow);
         $$('#setBody details').forEach(function (d) { d.addEventListener('toggle', function () { $$('textarea', d).forEach(autoGrow); }); });
         setAvatar();
+        helpify($('#setBody'));
         iosSettings();
         if (window.Theme) Theme.bind(toast);
         if (window.Deco) Deco.bind(toast);
@@ -2339,6 +2340,31 @@
         try { await Core.modifyJSON('data/widget.json', {}, function (d) { d.colors = c; d.css = String(css || '').slice(0, 8000); }, '위젯 꾸미기'); } catch (e) {}
     }
 
+    // ---------------------------------------------------------------- 설명은 ? 를 눌러야 보이게
+    function helpify(root) {
+        if (!root) return;
+        var Q = function () { var b = document.createElement('button'); b.type = 'button'; b.className = 'hint-q'; b.textContent = '?'; b.setAttribute('aria-label', '설명 보기'); return b; };
+        var groups = [];
+        $$('.desc, .wg-steps, .note', root).forEach(function (el) {
+            if (el.id || el.closest('.dc-help, .dc-prev, .modal, .hint-skip') || el.querySelector('input, select, textarea, button')) return;
+            var box = el.closest('.fld') || el.closest('details') || el.parentNode;
+            var g = groups.find(function (x) { return x.box === box; });
+            if (!g) { g = { box: box, els: [] }; groups.push(g); }
+            g.els.push(el);
+        });
+        groups.forEach(function (g) {
+            var b = Q(), lab = g.box.classList.contains('fld') && g.box.querySelector(':scope > label, :scope > .lbl');
+            g.els.forEach(function (el) { el.hidden = true; el.classList.add('hint'); });
+            if (lab) lab.insertBefore(b, lab.querySelector('.cnt'));
+            else { b.classList.add('hint-top'); g.els[0].parentNode.insertBefore(b, g.els[0]); }
+            b.addEventListener('click', function (e) {
+                e.preventDefault(); e.stopPropagation();
+                var open = g.els[0].hidden;
+                g.els.forEach(function (el) { el.hidden = !open; });
+                b.classList.toggle('on', open);
+            });
+        });
+    }
     // ---------------------------------------------------------------- 아이폰 설정처럼: 목록 → 눌러서 들어가기
     var setPage = null;    // 지금 들어가 있는 항목 이름 (null = 목록)
     var IOS_GROUPS = [['프로필', '캐릭터', '페르소나'], ['프롬프트 · 문체', '로어북', '정규식'],
