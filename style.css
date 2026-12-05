@@ -877,3 +877,5 @@ span.rw-av { display: grid; place-items: center; background: #dfe9f1; color: #5d
 #setBody .st-state b { font-size: 13px; } #setBody .st-state small { font-size: 11px; }
 .hint-q.hint-top { display: grid; float: right; margin: 0 0 4px 8px; width: 20px; height: 20px; font-size: 12px; position: relative; z-index: 1; }
 #setBody > .root-note { margin: 14px 4px 24px; }
+.fld > label > .hint-q, .fld > .lbl > .hint-q { margin: 0 auto 0 -3px; align-self: center; }   /* ? 는 제목 바로 옆에 */
+#settings .savebar .btn, #settings .savebar .btn.primary { border-radius: 0; padding: 6px 14px; font-size: 13px; }
