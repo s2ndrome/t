@@ -293,9 +293,9 @@ body.selecting .row.picked .bub, body.selecting .row.picked .pic { filter: drop-
 .rp-top .rp-sub { font-size: 12px; color: var(--sub); flex: 1; }
 .rp-list { padding: 8px 12px 16px; }
 .rp-msg { margin: 0 0 14px; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-.rp-msg .rp-who { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; color: var(--text); margin: 0 0 6px 2px; }
-.rp-msg .rp-who .av { width: 30px; height: 30px; border-radius: 11px; }
-.rp-msg .rp-body { background: rgba(255,255,255,.88); border-radius: 16px; padding: 12px 14px; line-height: 1.75; font-size: var(--rp-fs, 15px);
+.rp-msg .rp-who { display: flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 700; color: var(--text); margin: 0 0 6px 2px; }
+.rp-msg .rp-who .av { width: 26px; height: 26px; border-radius: 10px; }
+.rp-msg .rp-body { background: rgba(255,255,255,.88); border-radius: 16px; padding: 11px 13px; line-height: 1.7; font-size: var(--rp-fs, 13px);
   color: #3a3f44; white-space: pre-wrap; word-break: break-word; box-shadow: 0 1px 6px rgba(90,140,170,.12); }
 .rp-msg.me { margin-left: 36px; }
 .rp-msg.me .rp-body { background: rgba(223, 241, 250, .95); border: 1px solid #c9e3f1; }
@@ -304,7 +304,7 @@ body.selecting .row.picked .bub, body.selecting .row.picked .pic { filter: drop-
 .rp-tools { flex: none; display: flex; gap: 8px; justify-content: center; padding: 2px 12px 4px; }
 .rp-tools .btn { background: rgba(255,255,255,.85); }
 .rp-composer { flex: none; display: flex; align-items: flex-end; gap: 6px; margin: 4px 10px calc(8px + env(safe-area-inset-bottom)); padding: 6px 6px 6px 14px; border-radius: 22px; }
-.rp-composer textarea { flex: 1; min-width: 0; resize: none; border: 0; outline: 0; background: transparent; padding: 7px 0; max-height: 200px; line-height: 1.5; }
+.rp-composer textarea { flex: 1; min-width: 0; resize: none; border: 0; outline: 0; background: transparent; padding: 7px 0; max-height: 200px; line-height: 1.5; font-size: 16px; }
 .rp-composer .send { flex: none; width: 36px; height: 36px; border: 0; border-radius: 50%; background: #8fc3df; color: #fff; display: grid; place-items: center; }
 .rp-composer .send:disabled { opacity: .5; }
 .rp-typing { display: inline-flex; gap: 4px; padding: 6px 2px; }

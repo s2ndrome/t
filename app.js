@@ -152,6 +152,8 @@
 
     // ---------------------------------------------------------------- 선 아이콘 (픽토그램)
     var PG = {
+        plus: '<path d="M12 6v12M6 12h12"/>',
+        minus: '<path d="M6 12h12"/>',
         won: '<circle cx="12" cy="12" r="8.5"/><path d="m7.8 8.5 1.9 7 2.3-6 2.3 6 1.9-7M7 11.6h10"/>',
         todo: '<rect x="4" y="4" width="16" height="16" rx="5"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/>',
         widget: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="17" height="7" rx="2"/>',
@@ -1137,9 +1139,18 @@
             }]
         ]);
     });
+    var RP_FS = [12, 13, 14, 15, 16.5];   // 행동 글자 크기 (이 기기에만 저장)
+    function rpFont(step) {
+        var i = +(Core.ls('rp_fs') || 1); if (!(i >= 0 && i < RP_FS.length)) i = 1;
+        if (step) { i = Math.max(0, Math.min(RP_FS.length - 1, i + step)); Core.ls('rp_fs', String(i)); toast('글자 크기 ' + RP_FS[i]); }
+        document.documentElement.style.setProperty('--rp-fs', RP_FS[i] + 'px');
+    }
+    rpFont(0);
     $('#rpMenu').onclick = function () {
         var r = this.getBoundingClientRect();
         menu(r.left - 120, r.bottom + 4, [
+            ['글자 크게', function () { rpFont(1); }, 'plus'],
+            ['글자 작게', function () { rpFont(-1); }, 'minus'],
             ['장면 새로 시작', function () {
                 confirmBox('행동 기록을 전부 지우고 새로 시작할까요? (카톡과 기억은 그대로예요)', '새로 시작', true).then(async function (ok) {
                     if (!ok) return;

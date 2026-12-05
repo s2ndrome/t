@@ -3,7 +3,7 @@
 // 열쇠는 처음 한 번 물어보고 아이폰 키체인에만 둬요. GitHub 토큰은 필요 없어요.
 const REPO = '__REPO__';            // 예: 아이디/저장소
 const SITE = '__SITE__';            // 위젯을 누르면 열리는 사이트
-const ACCENT = '#e58fa6';           // 포인트 색 (바꿔도 돼요)
+const ACCENT = '#6f97bf';           // 포인트 색 (바꿔도 돼요)
 
 const KC = 'talkw_key_' + REPO;
 const RAW = 'https://raw.githubusercontent.com/' + REPO + '/main/';
@@ -145,14 +145,23 @@ async function avatar(d, k) {
 }
 
 // ---------------------------------------------------------------- 그리기
+// 흰 바탕 + 파우더 블루 (Whisper Ice · Angel Mist · Baby Blue Cloud · Soft Sky · Powder Blue)
 const C = {
-  bg: Color.dynamic(new Color('#ffffff'), new Color('#1c1c1e')),
-  text: Color.dynamic(new Color('#111111'), new Color('#f2f2f7')),
-  sub: Color.dynamic(new Color('#8e8e93'), new Color('#98989f')),
-  bub: Color.dynamic(new Color(ACCENT, 0.13), new Color(ACCENT, 0.22)),
-  line: Color.dynamic(new Color('#e5e5ea'), new Color('#38383a')),
-  acc: new Color(ACCENT),
+  bg: Color.dynamic(new Color('#ffffff'), new Color('#151c25')),
+  bg2: Color.dynamic(new Color('#f0f7fd'), new Color('#1b2633')),
+  text: Color.dynamic(new Color('#243447'), new Color('#eaf2fa')),
+  sub: Color.dynamic(new Color('#8aa0b5'), new Color('#8fa4b8')),
+  bub: Color.dynamic(new Color('#e6f1fa'), new Color('#223142')),
+  chip: Color.dynamic(new Color('#c9deef'), new Color('#2e4257')),
+  soft: Color.dynamic(new Color('#f7fbfe'), new Color('#1d2a38')),
+  line: Color.dynamic(new Color('#c9deef'), new Color('#2e4257')),
+  heart: Color.dynamic(new Color('#afcbe3'), new Color('#afcbe3')),
+  acc: Color.dynamic(new Color(ACCENT), new Color('#afcbe3')),
 };
+function paint(w) {             // 위에서 아래로 아주 옅은 하늘색
+  const g = new LinearGradient(); g.colors = [C.bg, C.bg2]; g.locations = [0, 1];
+  g.startPoint = new Point(0, 0); g.endPoint = new Point(0, 1); w.backgroundGradient = g;
+}
 const F = (s, w) => (w === 'b' ? Font.semiboldSystemFont(s) : w === 'r' ? Font.boldRoundedSystemFont(s) : Font.systemFont(s));
 function txt(st, s, size, color, w, lines) {
   const t = st.addText(s); t.font = F(size, w); t.textColor = color || C.text; if (lines) t.lineLimit = lines; return t;
@@ -170,13 +179,13 @@ function wxIcon(w) {
 }
 function header(w, d, av, big) {
   const h = w.addStack(); h.centerAlignContent();
-  if (av) { const i = h.addImage(av); i.imageSize = new Size(big ? 38 : 30, big ? 38 : 30); i.cornerRadius = big ? 15 : 12; h.addSpacer(8); }
+  if (av) { const i = h.addImage(av); i.imageSize = new Size(big ? 38 : 30, big ? 38 : 30); i.cornerRadius = big ? 19 : 15; h.addSpacer(9); }
   const col = h.addStack(); col.layoutVertically();
   txt(col, d.name || '', big ? 15 : 13, C.text, 'b', 1);
   if (d.status) txt(col, d.status, 11, C.sub, '', 1);
   h.addSpacer();
   if (d.dday > 0) {
-    const chip = h.addStack(); chip.backgroundColor = C.bub; chip.cornerRadius = 9; chip.setPadding(3, 8, 3, 8);
+    const chip = h.addStack(); chip.backgroundColor = C.chip; chip.cornerRadius = 9; chip.setPadding(3, 8, 3, 8);
     txt(chip, 'D+' + d.dday, 11, C.acc, 'r');
   }
 }
@@ -185,14 +194,14 @@ function hearts(st, v) {                 // 보고 싶은 정도 (하트 5칸)
   const n = Math.round((v || 0) / 20);
   for (let i = 0; i < 5; i++) {
     const s = SFSymbol.named(i < n ? 'heart.fill' : 'heart'); s.applyFont(Font.systemFont(9));
-    const im = st.addImage(s.image); im.imageSize = new Size(10, 10); im.tintColor = i < n ? C.acc : C.sub;
+    const im = st.addImage(s.image); im.imageSize = new Size(10, 10); im.tintColor = i < n ? C.acc : C.heart;
     if (i < 4) st.addSpacer(2);
   }
 }
 // 지금 {이름}은(는): 하는 일 · 있는 곳 · 기분 · 속마음 (캐릭터가 2~4시간마다 정함)
 function nowCard(w, d, big) {
   const n = d.now || {};
-  const box = w.addStack(); box.layoutVertically(); box.backgroundColor = C.bub; box.cornerRadius = 14; box.setPadding(big ? 10 : 8, 12, big ? 10 : 8, 12);
+  const box = w.addStack(); box.layoutVertically(); box.backgroundColor = C.bub; box.cornerRadius = 16; box.borderColor = C.line; box.borderWidth = 1; box.setPadding(big ? 10 : 8, 12, big ? 10 : 8, 12);
   const top = box.addStack(); top.centerAlignContent();
   txt(top, '지금 ' + josa(d.name || '', '은', '는'), 10.5, C.acc, 'b'); top.addSpacer();
   if (n.at) txt(top, ago(n.at), 9.5, C.sub);
@@ -206,7 +215,7 @@ function nowCard(w, d, big) {
   if (n.mood || n.miss != null) {
     box.addSpacer(big ? 6 : 4);
     const f = box.addStack(); f.centerAlignContent();
-    if (n.mood) { const chip = f.addStack(); chip.backgroundColor = C.bg; chip.cornerRadius = 7; chip.setPadding(2, 6, 2, 6); txt(chip, n.mood, 9.5, C.sub); f.addSpacer(8); }
+    if (n.mood) { const chip = f.addStack(); chip.backgroundColor = C.soft; chip.cornerRadius = 7; chip.setPadding(2, 6, 2, 6); txt(chip, n.mood, 9.5, C.sub); f.addSpacer(8); }
     if (n.miss != null) { txt(f, '보고 싶음', 9.5, C.sub); f.addSpacer(4); hearts(f, n.miss); }
     f.addSpacer();
   }
@@ -225,7 +234,7 @@ async function art(url) {
 function songCard(w, d, cover, size) {      // size: 's' 한 줄 · 'm' 보통 · 'l' 크게
   const g = d.song; if (!g) return;
   const box = w.addStack(); box.centerAlignContent(); if (g.url) box.url = g.url;
-  if (size !== 's') { box.backgroundColor = C.bub; box.cornerRadius = 14; box.setPadding(8, 8, 8, 12); }
+  if (size !== 's') { box.backgroundColor = C.soft; box.borderColor = C.line; box.borderWidth = 1; box.cornerRadius = 16; box.setPadding(8, 8, 8, 12); }
   const sz = size === 'l' ? 64 : size === 'm' ? 44 : 30;
   if (cover) { const i = box.addImage(cover); i.imageSize = new Size(sz, sz); i.cornerRadius = sz / 6; }
   else { const s = SFSymbol.named('music.note'); s.applyFont(Font.systemFont(sz / 2)); const i = box.addImage(s.image); i.imageSize = new Size(sz, sz); i.tintColor = C.acc; }
@@ -237,7 +246,7 @@ function songCard(w, d, cover, size) {      // size: 's' 한 줄 · 'm' 보통 �
   if (g.say && size !== 's') { col.addSpacer(2); txt(col, '“' + g.say + '”', size === 'l' ? 11.5 : 10.5, C.text, '', size === 'l' ? 2 : 1); }
   box.addSpacer();
   const sp = SFSymbol.named('play.circle.fill'); sp.applyFont(Font.systemFont(20)); const pi = box.addImage(sp.image);
-  pi.imageSize = new Size(size === 'l' ? 26 : 20, size === 'l' ? 26 : 20); pi.tintColor = new Color('#1db954');   // 스포티파이 초록
+  pi.imageSize = new Size(size === 'l' ? 26 : 20, size === 'l' ? 26 : 20); pi.tintColor = C.acc;
 }
 function footer(w, d) {        // 날씨 · 거리 · 마지막 연락
   const r = w.addStack(); r.centerAlignContent();
@@ -275,7 +284,7 @@ function weather(w, d) {
 }
 
 async function build() {
-  const w = new ListWidget(); w.backgroundColor = C.bg; w.url = SITE;
+  const w = new ListWidget(); w.backgroundColor = C.bg; paint(w); w.url = SITE;
   w.refreshAfterDate = new Date(Date.now() + 5 * 60000);
   const fam = config.widgetFamily || 'large';
   const k = await key();
@@ -335,7 +344,7 @@ async function selfUpdate() {
     const r = new Request(base + 'widget.js?t=' + Date.now()); r.timeoutInterval = 10;
     let src = await r.loadString();
     if (src.indexOf('async function build()') < 0) return;
-    src = src.replace("'__REPO__'", JSON.stringify(REPO)).replace("'__SITE__'", JSON.stringify(SITE)).replace("const ACCENT = '#e58fa6';", 'const ACCENT = ' + JSON.stringify(ACCENT) + ';');
+    src = src.replace("'__REPO__'", JSON.stringify(REPO)).replace("'__SITE__'", JSON.stringify(SITE)).replace("const ACCENT = '#6f97bf';", 'const ACCENT = ' + JSON.stringify(ACCENT === '#e58fa6' ? '#6f97bf' : ACCENT) + ';');
     const me = module.filename, files = me && me.indexOf('iCloud') >= 0 || FileManager.iCloud().fileExists(me) ? FileManager.iCloud() : FileManager.local();
     if (me && files.readString(me) !== src) files.writeString(me, src);
   } catch (e) {}
