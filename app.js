@@ -2253,6 +2253,7 @@
         h.push('<details class="card" id="archCard"><summary>보관함<span class="sum-sub">지난달까지 대화</span></summary><div id="archList" class="muted">여는 중…</div></details>');
 
         h.push(window.Theme ? Theme.card() : '');
+        h.push(window.Deco ? Deco.card() : '');
         // 위젯 (Scriptable)
         h.push('<details class="card"><summary>위젯<span class="sum-sub">홈 화면 · 잠금 화면 (Scriptable)</span></summary>' +
             '<p class="desc">아이폰 홈 화면에 ' + esc(C('ai_name') || 'AI') + '의 <b>지금</b>(하는 일 · 있는 곳 · 기분 · 속마음 · 보고 싶은 정도) · 우리 할 일 · 둘의 날씨와 거리 · 만난 지 며칠째를 띄워요. 15~30분마다 iOS가 알아서 새로 고쳐요.</p>' +
@@ -2290,6 +2291,7 @@
         setAvatar();
         iosSettings();
         if (window.Theme) Theme.bind(toast);
+        if (window.Deco) Deco.bind(toast);
         wgBind();
     }
 
@@ -2338,13 +2340,13 @@
     // ---------------------------------------------------------------- 아이폰 설정처럼: 목록 → 눌러서 들어가기
     var setPage = null;    // 지금 들어가 있는 항목 이름 (null = 목록)
     var IOS_GROUPS = [['프로필', '캐릭터', '페르소나'], ['프롬프트 · 문체', '로어북', '정규식'],
-                      ['행동', '보이스톡 · 페이스톡', '먼저 연락하기'], ['AI 옵션', '기억', '보관함'], ['테마', '위젯', '이 기기']];
+                      ['행동', '보이스톡 · 페이스톡', '먼저 연락하기'], ['AI 옵션', '기억', '보관함'], ['테마', '채팅방 꾸미기', '위젯', '이 기기']];
     var IOS_HEAD = ['캐릭터', '대화', '연락', '데이터', '기기'];
     var IOS_ICON = {
         '프로필': 'user', '캐릭터': 'chat', '페르소나': 'persona',
         '프롬프트 · 문체': 'pen', '로어북': 'book', '정규식': 'code',
         '행동': 'spark', '보이스톡 · 페이스톡': 'phone', '먼저 연락하기': 'bell',
-        'AI 옵션': 'cpu', '기억': 'folder', '보관함': 'box', '이 기기': 'device', '테마': 'palette', '위젯': 'widget'
+        'AI 옵션': 'cpu', '기억': 'folder', '보관함': 'box', '이 기기': 'device', '테마': 'palette', '채팅방 꾸미기': 'image', '위젯': 'widget'
     };
     var CHEV = '<svg viewBox="0 0 24 24" class="pg"><path d="m9 6 6 6-6 6"/></svg>';
     function iosSettings() {

@@ -2,7 +2,7 @@
 사이트는 이 표시가 바뀐 걸 보면 스스로 새로고침해요 → GitHub Pages 캐시(10분) 때문에 늦게 반영되던 것 해결."""
 import hashlib, re, pathlib
 root = pathlib.Path(__file__).resolve().parents[2]
-files = ['style.css', 'core.js', 'theme.js', 'app.js']
+files = ['style.css', 'core.js', 'theme.js', 'deco.js', 'app.js']
 idx = root / 'index.html'
 html = idx.read_text(encoding='utf-8')
 base = re.sub(r'<meta name="build" content="[^"]*">\n?|\?v=[0-9a-f]+', '', html)

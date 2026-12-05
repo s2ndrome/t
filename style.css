@@ -833,3 +833,21 @@ span.rw-av { display: grid; place-items: center; background: #dfe9f1; color: #5d
 .wg-col input[type=color] { -webkit-appearance: none; appearance: none; width: 30px; height: 30px; border: 1px solid rgba(0,0,0,.12); border-radius: 50%; padding: 0; background: none; flex: none; }
 .wg-col input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
 .wg-col input[type=color]::-webkit-color-swatch { border: 0; border-radius: 50%; }
+
+/* 채팅방 꾸미기 */
+.dc-prev { display: flex; flex-direction: column; gap: 6px; padding: 14px 12px; border-radius: 14px; margin: 4px 0 12px; min-height: 92px; border: 1px solid rgba(0,0,0,.06); }
+.dc-b { max-width: 70%; padding: 7px 11px; border-radius: 15px; font-size: 13.5px; line-height: 1.35; box-shadow: 0 1px 1px rgba(0,0,0,.05); }
+.dc-b.ai { align-self: flex-start; } .dc-b.me { align-self: flex-end; }
+.dc-row { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 13px; color: #555; flex-wrap: wrap; }
+.dc-row span { margin-right: 8px; }
+.dc-in { -webkit-appearance: none; appearance: none; width: 32px; height: 32px; border: 1px solid rgba(0,0,0,.14); border-radius: 50%; padding: 0; background: none; flex: none; }
+.dc-in::-webkit-color-swatch-wrapper { padding: 0; } .dc-in::-webkit-color-swatch { border: 0; border-radius: 50%; }
+.dc-range { display: flex; align-items: center; gap: 10px; margin-top: 10px; font-size: 13px; color: #555; }
+.dc-range input { flex: 1; }
+.dc-css { width: 100%; min-height: 140px; font: 12.5px/1.5 ui-monospace, Menlo, monospace; white-space: pre; tab-size: 2; }
+.dc-help { margin-top: 8px; font-size: 12.5px; }
+.dc-help summary { cursor: pointer; color: #3478f6; padding: 4px 0; }
+.dc-help table { width: 100%; border-collapse: collapse; margin: 6px 0; }
+.dc-help td { padding: 5px 4px; border-bottom: 1px solid rgba(0,0,0,.06); vertical-align: top; }
+.dc-help td:first-child { white-space: nowrap; }
+.dc-help code, .card .desc code { font: 11.5px ui-monospace, Menlo, monospace; background: rgba(0,0,0,.05); padding: 1px 4px; border-radius: 4px; }
