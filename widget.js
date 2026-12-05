@@ -116,15 +116,37 @@ async function fetchText(p) {
   const r = new Request(RAW + p + '?t=' + Date.now()); r.timeoutInterval = 15;
   return r.loadString();
 }
+async function fetchData(k) {          // raw → 안 되면 GitHub API 로 한 번 더 (중간에 잘려 오면 다시)
+  let last = null;
+  const urls = [RAW + 'data/widget.json?t=' + Date.now(), 'https://api.github.com/repos/' + REPO + '/contents/data/widget.json?ref=main&t=' + Date.now()];
+  for (const u of urls) {
+    try {
+      const r = new Request(u); r.timeoutInterval = 20;
+      if (u.indexOf('api.github.com') >= 0) r.headers = { Accept: 'application/vnd.github.raw' };
+      const t = String(await r.loadString() || '').trim();
+      if (t.indexOf('ENC1.') !== 0) throw new Error('파일을 못 받았어요' + (r.response && r.response.statusCode ? ' (' + r.response.statusCode + ')' : ''));
+      if ((t.length - 5) % 4) throw new Error('파일이 중간에 잘려 왔어요');
+      const u8 = unseal(t, k);
+      if (u8[0] !== 123) throw new Error('열쇠가 이 저장소 것이 아니에요');
+      return JSON.parse(utf8(u8));
+    } catch (e) {
+      if (String(e.message || e).indexOf('열쇠') >= 0) throw e;
+      last = e;
+    }
+  }
+  throw last;
+}
 async function loadData(k) {
-  const f = fm.joinPath(CACHE, 'data.json');
+  const f = fm.joinPath(CACHE, 'data.json'), tmp = f + '.tmp';
   try {
-    const d = JSON.parse(utf8(unseal(await fetchText('data/widget.json'), k)));
-    fm.writeString(f, JSON.stringify(d));
+    const d = await fetchData(k);
+    try { fm.writeString(tmp, JSON.stringify(d)); if (fm.fileExists(f)) fm.remove(f); fm.move(tmp, f); } catch (e) {}
     return d;
   } catch (e) {
     if (String(e.message || e).indexOf('열쇠') >= 0) throw e;
-    if (fm.fileExists(f)) return Object.assign(JSON.parse(fm.readString(f)), { offline: true });   // 인터넷이 없으면 지난 것
+    if (fm.fileExists(f)) {                // 인터넷이 없으면 지난 것 (깨졌으면 버림)
+      try { return Object.assign(JSON.parse(fm.readString(f)), { offline: true }); } catch (x) { try { fm.remove(f); } catch (y) {} }
+    }
     throw e;
   }
 }
@@ -409,7 +431,11 @@ async function build() {
   const k = await key();
   if (!k) { txt(w, 'Scriptable 앱에서 이 스크립트를 한 번 실행해 열쇠를 넣어 주세요', 12, C.sub); return w; }
   let d;
-  try { d = await loadData(k); } catch (e) { txt(w, '불러오지 못했어요\n' + String(e.message || e).slice(0, 60), 12, C.sub); return w; }
+  try { d = await loadData(k); } catch (e) {
+    const m = String(e.message || e);
+    if (m.indexOf('열쇠') >= 0 && !config.runsInWidget) { try { Keychain.remove(KC); } catch (x) {} }   // 틀린 열쇠는 지우고 다음 ▶︎ 때 다시 물어봄
+    txt(w, '불러오지 못했어요\n' + m.slice(0, 60) + (m.indexOf('열쇠') >= 0 ? '\nScriptable에서 ▶︎ 눌러 열쇠를 다시 넣어 주세요' : ''), 12, C.sub); return w;
+  }
   useColors(d.colors); w.backgroundColor = C.bg; paint(w);
   try { parseCSS(d.css); } catch (e) {}
   const root = (pad) => { w.setPadding(...pad); box(w, 'widget'); };
