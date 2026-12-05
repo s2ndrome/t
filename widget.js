@@ -276,7 +276,7 @@ function weather(w, d) {
 
 async function build() {
   const w = new ListWidget(); w.backgroundColor = C.bg; w.url = SITE;
-  w.refreshAfterDate = new Date(Date.now() + 15 * 60000);
+  w.refreshAfterDate = new Date(Date.now() + 5 * 60000);
   const fam = config.widgetFamily || 'large';
   const k = await key();
   if (!k) { txt(w, 'Scriptable 앱에서 이 스크립트를 한 번 실행해 열쇠를 넣어 주세요', 12, C.sub); return w; }
