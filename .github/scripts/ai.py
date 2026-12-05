@@ -1677,6 +1677,11 @@ CALL_FILE = 'data/call.json'
 WIDGET = 'data/widget.json'
 
 
+def widget_colors(cfg):
+    c = cfg.get('wcolor') if isinstance(cfg.get('wcolor'), dict) else {}
+    return {k: str(v).lower() for k, v in c.items() if k in ('bg', 'bg2', 'card', 'line', 'acc', 'text', 'sub') and re.fullmatch(r'#[0-9a-fA-F]{6}', str(v))}
+
+
 def widget_data(store, cfg):
     t = now()
     ai = [r for r in store['chat'] if r['from'] == 'ai']
@@ -1716,6 +1721,7 @@ def widget_data(store, cfg):
         'todo_left': sum(1 for x in todo if not x.get('done')),
         'weather': wx,
         'letter': {'date': lt, 'line': clip(first, 80)} if lt else None,
+        'colors': widget_colors(cfg),
     }
 
 

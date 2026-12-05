@@ -158,6 +158,17 @@ const C = {
   heart: Color.dynamic(new Color('#afcbe3'), new Color('#afcbe3')),
   acc: Color.dynamic(new Color(ACCENT), new Color('#afcbe3')),
 };
+function useColors(c) {           // 사이트 설정 → 위젯 → 위젯 색 (고른 색은 밝을 때 · 어두울 때 똑같이)
+  if (!c || !Object.keys(c).length) return;
+  const H = (k) => (/^#[0-9a-f]{6}$/i.test(c[k] || '') ? c[k] : null);
+  if (H('bg')) C.bg = new Color(H('bg'));
+  if (H('bg2')) C.bg2 = new Color(H('bg2'));
+  if (H('card')) { C.bub = new Color(H('card')); C.soft = new Color(H('card'), 0.6); }
+  if (H('line')) { C.line = new Color(H('line')); C.chip = new Color(H('line')); C.heart = new Color(H('line')); }
+  if (H('acc')) C.acc = new Color(H('acc'));
+  if (H('text')) C.text = new Color(H('text'));
+  if (H('sub')) C.sub = new Color(H('sub'));
+}
 function paint(w) {             // 위에서 아래로 아주 옅은 하늘색
   const g = new LinearGradient(); g.colors = [C.bg, C.bg2]; g.locations = [0, 1];
   g.startPoint = new Point(0, 0); g.endPoint = new Point(0, 1); w.backgroundGradient = g;
@@ -291,6 +302,7 @@ async function build() {
   if (!k) { txt(w, 'Scriptable 앱에서 이 스크립트를 한 번 실행해 열쇠를 넣어 주세요', 12, C.sub); return w; }
   let d;
   try { d = await loadData(k); } catch (e) { txt(w, '불러오지 못했어요\n' + String(e.message || e).slice(0, 60), 12, C.sub); return w; }
+  useColors(d.colors); w.backgroundColor = C.bg; paint(w);
   const n = d.now || {}, nowLine = n.doing ? n.doing + (n.place ? ' · ' + n.place : '') : '';
   if (fam === 'accessoryInline') { txt(w, (d.name || '') + ' 지금: ' + (nowLine || '…'), 12); return w; }
   if (fam === 'accessoryCircular') { w.addSpacer(); const t = txt(w, 'D+' + (d.dday || 0), 13, Color.white(), 'r'); t.centerAlignText(); txt(w, d.name || '', 9, Color.white()).centerAlignText(); w.addSpacer(); return w; }

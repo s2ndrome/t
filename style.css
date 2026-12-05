@@ -817,3 +817,19 @@ span.rw-av { display: grid; place-items: center; background: #dfe9f1; color: #5d
 .fxp-dots i { width: 7px; height: 7px; border-radius: 50%; background: rgba(60,60,67,.3); }
 .fxp-dots i.on { background: #0b84ff; }
 #fxPick .fx-layer.inside { position: absolute; inset: 0; }
+
+/* 위젯 색 꾸미기 */
+.wg-presets { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 10px; }
+.wg-pre { display: inline-flex; align-items: center; gap: 6px; border: 1px solid rgba(0,0,0,.08); background: #fff; border-radius: 999px; padding: 4px 10px 4px 4px; font-size: 12.5px; color: #333; }
+.wg-pre i { width: 18px; height: 18px; border-radius: 50%; border: 1px solid rgba(0,0,0,.08); }
+.wg-prev { border-radius: 18px; padding: 12px; margin-bottom: 10px; background: linear-gradient(var(--w-bg), var(--w-bg2)); border: 1px solid rgba(0,0,0,.06); }
+.wp-card { position: relative; display: flex; flex-direction: column; gap: 2px; background: var(--w-card); border: 1px solid var(--w-line); border-radius: 14px; padding: 9px 12px; }
+.wp-acc { color: var(--w-acc); font-size: 11px; }
+.wp-t { color: var(--w-text); font-size: 14px; font-weight: 600; }
+.wp-s { color: var(--w-sub); font-size: 11.5px; }
+.wp-chip { position: absolute; right: 10px; top: 9px; background: var(--w-line); color: var(--w-acc); font-size: 10.5px; font-weight: 700; border-radius: 8px; padding: 2px 7px; }
+.wg-cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 6px; margin-bottom: 8px; }
+.wg-col { display: flex; align-items: center; gap: 8px; font-size: 13px; padding: 4px; }
+.wg-col input[type=color] { -webkit-appearance: none; appearance: none; width: 30px; height: 30px; border: 1px solid rgba(0,0,0,.12); border-radius: 50%; padding: 0; background: none; flex: none; }
+.wg-col input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+.wg-col input[type=color]::-webkit-color-swatch { border: 0; border-radius: 50%; }

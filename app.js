@@ -2262,6 +2262,7 @@
             '<li>홈 화면을 길게 눌러 <b>+</b> → Scriptable → 크기 고르기(작게 · 중간 · 크게, 잠금 화면도 돼요) → 추가한 위젯을 길게 눌러 <b>위젯 편집</b> → Script: <b>톡 위젯</b>.</li></ol>' +
             '<div class="btns"><button class="btn small primary" id="wgScript">스크립트 복사</button><button class="btn small" id="wgKey">열쇠 복사</button></div>' +
             '<p class="desc">열쇠가 있으면 대화를 볼 수 있으니 복사한 다음엔 다른 데 붙여 넣지 마세요.</p>' +
+            wgColorsHTML() +
             fld('anniv', '처음 만난 날 (D+)', '비우면 첫 대화 날부터 세요', 'text', { ph: '2026-01-01' }) +
             fld('now_auto', '캐릭터의 지금 · 속마음 정하기', '2~4시간마다 캐릭터 설정 · 시각 · 날씨 · 최근 대화를 보고 AI가 한 번 정해요 (가벼운 모델로 하루 6~10번)', 'chk') +
             fld('song_auto', '오늘의 노래', '아침마다 캐릭터가 실제로 있는 곡을 하나 골라요 (검색해서 확인). 위젯에서 누르면 스포티파이로 열려요. 위젯 편집 → Parameter 에 노래 라고 쓰면 노래만 크게 보여요', 'chk') +
@@ -2289,6 +2290,49 @@
         setAvatar();
         iosSettings();
         if (window.Theme) Theme.bind(toast);
+        wgBind();
+    }
+
+    // ---------------------------------------------------------------- 위젯 색 (직접 꾸미기)
+    var WG_KEYS = [['bg', '배경 (위)', '#ffffff'], ['bg2', '배경 (아래)', '#f0f7fd'], ['card', '카드', '#e6f1fa'], ['line', '테두리 · 칩', '#c9deef'],
+                   ['acc', '포인트', '#6f97bf'], ['text', '글자', '#243447'], ['sub', '흐린 글자', '#8aa0b5']];
+    var WG_PRESETS = [
+        ['파우더 블루', {}],
+        ['벚꽃', { bg: '#fffafb', bg2: '#fdecf1', card: '#fbe3ea', line: '#f3c6d3', acc: '#e58fa6', text: '#4a2f38', sub: '#b38a97' }],
+        ['라벤더', { bg: '#fcfbff', bg2: '#f1edfb', card: '#ebe5f8', line: '#d6cbf0', acc: '#9a86d1', text: '#352e4a', sub: '#9a91b3' }],
+        ['민트', { bg: '#fbfffd', bg2: '#eaf7f1', card: '#e0f3ea', line: '#c3e6d6', acc: '#5fae8c', text: '#23413a', sub: '#86a89b' }],
+        ['버터', { bg: '#fffefa', bg2: '#fdf6e3', card: '#fbf0d2', line: '#f1dfaa', acc: '#d4a53c', text: '#47391b', sub: '#ae9c74' }],
+        ['밤하늘', { bg: '#1b2433', bg2: '#111823', card: '#243247', line: '#33465f', acc: '#9fc3e6', text: '#eaf2fa', sub: '#8fa4b8' }]
+    ];
+    function wgCol(k) { var c = draft && draft.wcolor || {}, d = WG_KEYS.find(function (x) { return x[0] === k; }); return /^#[0-9a-f]{6}$/i.test(c[k] || '') ? c[k] : d[2]; }
+    function wgColorsHTML() {
+        return '<div class="fld"><div class="lbl">위젯 색</div><p class="desc">마음에 드는 색 묶음을 고르거나 칸마다 직접 골라요. 저장하면 위젯에 바로 보내요 (아이폰이 다시 그릴 때 바뀌어요).</p>' +
+            '<div class="wg-presets">' + WG_PRESETS.map(function (p, i) {
+                var c = function (k) { return p[1][k] || WG_KEYS.find(function (x) { return x[0] === k; })[2]; };
+                return '<button type="button" class="wg-pre" data-pre="' + i + '"><i style="background:linear-gradient(135deg,' + c('bg2') + ' 0 50%,' + c('acc') + ' 50%)"></i>' + esc(p[0]) + '</button>';
+            }).join('') + '</div>' +
+            '<div class="wg-prev" id="wgPrev"><div class="wp-card"><b class="wp-acc">지금 ' + esc(josaWG(C('ai_name') || 'AI')) + '</b><span class="wp-t">카페에서 책 읽는 중</span><span class="wp-s">“오늘 날씨 좋다”</span><span class="wp-chip">D+100</span></div></div>' +
+            '<div class="wg-cols">' + WG_KEYS.map(function (k) {
+                return '<label class="wg-col"><input type="color" data-k="wcolor.' + k[0] + '" data-kind="text" value="' + wgCol(k[0]) + '"><span>' + esc(k[1]) + '</span></label>';
+            }).join('') + '</div>' +
+            '<div class="btns"><button type="button" class="btn small" id="wgReset">기본 색으로</button></div></div>';
+    }
+    function josaWG(n) { var c = n.charCodeAt(n.length - 1) - 0xac00; return n + (c >= 0 && c <= 11171 && c % 28 ? '은' : '는'); }
+    function wgPrev() {
+        var el = $('#wgPrev'); if (!el) return;
+        WG_KEYS.forEach(function (k) { el.style.setProperty('--w-' + k[0], wgCol(k[0])); });
+        $$('.wg-col input').forEach(function (i) { var k = i.dataset.k.split('.')[1]; if (i.value !== wgCol(k)) i.value = wgCol(k); });
+    }
+    function wgBind() {
+        if (!$('#wgPrev')) return;
+        wgPrev();
+        $$('.wg-col input').forEach(function (i) { i.addEventListener('input', function () { setTimeout(wgPrev, 0); }); });
+        $$('.wg-pre').forEach(function (b) { b.onclick = function () { draft.wcolor = clone(WG_PRESETS[+b.dataset.pre][1]); wgPrev(); updateBar(); }; });
+        $('#wgReset').onclick = function () { draft.wcolor = {}; wgPrev(); updateBar(); };
+    }
+    async function wgPush(colors) {     // 위젯 파일에도 바로 (다음 tick 을 안 기다려도 되게)
+        var c = {}; WG_KEYS.forEach(function (k) { if (/^#[0-9a-f]{6}$/i.test((colors || {})[k[0]] || '')) c[k[0]] = colors[k[0]].toLowerCase(); });
+        try { await Core.modifyJSON('data/widget.json', {}, function (d) { d.colors = c; }, '위젯 색'); } catch (e) {}
     }
 
     // ---------------------------------------------------------------- 아이폰 설정처럼: 목록 → 눌러서 들어가기
@@ -2572,6 +2616,7 @@
                     } else d[k] = changed[k];
                 });
             }, '설정');
+            if (changed.wcolor) wgPush(changed.wcolor);
             cfgExists = true; draft = null; toast('저장했어요');
             renderSettings(); header(); firstMessage();
         } catch (e) { fail(e); }
