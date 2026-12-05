@@ -560,14 +560,14 @@
         if (m.img) body += '<div class="pic' + (m.land ? ' land' : '') + '" data-img="' + esc(m.img) + '"><img alt=""' + (m._url ? ' src="' + m._url + '"' : '') + '></div>';
         var cm = CALL_RE.exec(vis);
         if (m.call) {
-            var ck = m.call === 'face' ? '페이스톡' : '보이스톡';
+            var ck = m.call === 'face' ? (isImsg() ? 'FaceTime' : '페이스톡') : (isImsg() ? '음성 통화' : '보이스톡');
             body += '<div class="bub callcard" data-callback="' + m.call + '"><span class="ci">' + pg(m.call === 'face' ? 'video' : 'phone') + '</span><span>' +
-                (m.dur ? ck + ' 해요<small>' + dur(m.dur) + '</small>' : '취소된 ' + ck + '<small>눌러서 다시 걸기</small>') + '</span></div>';
+                (m.dur ? ck + (isImsg() ? '' : ' 해요') + '<small>' + dur(m.dur) + '</small>' : '취소된 ' + ck + '<small>눌러서 다시 걸기</small>') + '</span></div>';
             vis = '';
         } else if (cm) {
             var st = { answered: '통화함', declined: '거절함', missed: '부재중' }[m.call_state] || (me ? '' : '눌러서 받기');
             body += '<div class="bub callcard" data-callback="' + (cm[1] === '페이스톡' ? 'face' : 'voice') + '"' + (me ? '' : ' data-callin="' + esc(m.id) + '"') + '><span class="ci">' +
-                pg(cm[1] === '페이스톡' ? 'video' : 'phone') + '</span><span>' + (m.call_state === 'missed' || m.call_state === 'declined' ? '부재중 ' : '') + cm[1] + '<small>' + st + '</small></span></div>';
+                pg(cm[1] === '페이스톡' ? 'video' : 'phone') + '</span><span>' + (m.call_state === 'missed' || m.call_state === 'declined' ? '부재중 ' : '') + callKo(cm[1] === '페이스톡' ? 'face' : 'voice') + '<small>' + st + '</small></span></div>';
             vis = '';
         } else if (TODO_RE.test(vis)) {
             var tm = TODO_RE.exec(vis), tdone = tm[1] === '완료';
@@ -657,7 +657,7 @@
         $('#profName').textContent = C('ai_name') || 'AI';
         var st = statusText(); $('#profSt').textContent = st; $('#profSt').hidden = !st;
         var b = function (k, ic, t) { return '<button data-p="' + k + '"><i>' + pg(ic) + '</i>' + t + '</button>'; };
-        $('#profActs').innerHTML = b('chat', 'chat', '1:1 채팅') + b('voice', 'phone', '보이스톡') + b('face', 'video', '페이스톡');
+        $('#profActs').innerHTML = b('chat', 'chat', '1:1 채팅') + b('voice', 'phone', callKo('voice')) + b('face', 'video', callKo('face'));
         $('#profile').hidden = false;
     }
     $('#profX').onclick = function () { $('#profile').hidden = true; };
@@ -1365,7 +1365,7 @@
         if (!m) return '대화를 시작해 보세요';
         if (m.img) return '사진을 보냈습니다.';
         if (m.audio) return '음성메시지';
-        if (m.call) return (m.call === 'face' ? '페이스톡' : '보이스톡') + (m.dur ? ' 해요 ' + dur(m.dur) : ' 취소');
+        if (m.call) return callKo(m.call) + (m.dur ? (isImsg() ? ' ' : ' 해요 ') + dur(m.dur) : ' 취소');
         if (CALL_RE.test(visible(m.text))) return visible(m.text).replace(/[\[\]\s]/g, '');
         if (payOn() && PAY_RE.test(visible(m.text))) return '송금 ' + won(PAY_RE.exec(visible(m.text))[1]);
         if (TODO_RE.test(visible(m.text))) { var tq = TODO_RE.exec(visible(m.text)); return (tq[1] === '완료' ? '할 일 완료: ' : '할 일: ') + tq[2]; }
@@ -1653,7 +1653,8 @@
     var LIVE_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained?access_token=';
     $('#btnCall').onclick = function () {
         var r = this.getBoundingClientRect();
-        menu(r.left - 90, r.bottom + 4, [['보이스톡', function () { startCall('voice'); }, 'phone'], ['페이스톡', function () { startCall('face'); }, 'video']]);
+        var io = isImsg();
+        menu(r.left - 90, r.bottom + 4, [[io ? '음성 통화' : '보이스톡', function () { startCall('voice'); }, 'phone'], [io ? 'FaceTime' : '페이스톡', function () { startCall('face'); }, 'video']]);
     };
     function checkIncoming(rows) {
         if (call) return;
@@ -1663,21 +1664,22 @@
             ringIn(m);
         });
     }
+    function callKo(k) { return k === 'face' ? (isImsg() ? 'FaceTime' : '페이스톡') : (isImsg() ? '음성 통화' : '보이스톡'); }
     function callUI(phase) {
-        var c = $('#call'), face = call.kind === 'face';
-        c.hidden = false; c.className = 'call' + (face ? ' face' : '') + (phase === 'incoming' || phase === 'dialing' ? ' ringing' : '') + (phase === 'on' ? ' on' : '');
+        var c = $('#call'), face = call.kind === 'face', io = isImsg();      // 아이메시지 테마: 아이폰 전화 · FaceTime 화면
+        c.hidden = false; c.className = 'call' + (face ? ' face' : '') + (io ? ' ios' : '') + (phase === 'incoming' || phase === 'dialing' ? ' ringing' : '') + (phase === 'on' ? ' on' : '') + (phase ? ' ph-' + phase : '');
         $('#callBg').style.backgroundImage = 'url("' + avURL + '")';
         $('#callAv').src = avURL; $('#callName').textContent = C('ai_name') || 'AI';
-        $('#callKind').textContent = face ? '페이스톡' : '보이스톡';
+        $('#callKind').textContent = io ? (face ? 'FaceTime' : '') : face ? '페이스톡' : '보이스톡';
         var B = function (cls, icon, label, fn) { return { cls: cls, icon: icon, label: label, fn: fn }; }, btns;
         if (phase === 'incoming') {
-            $('#callState').textContent = (face ? '페이스톡' : '보이스톡') + ' 수신 중…';
-            btns = [B('no', pg('x'), '거절', function () { declineCall('declined'); }), B('yes', pg(face ? 'video' : 'phone'), '수락', acceptCall)];
+            $('#callState').textContent = io ? (face ? 'FaceTime 영상…' : '휴대전화') : (face ? '페이스톡' : '보이스톡') + ' 수신 중…';
+            btns = [B('no', io ? pg('phone', 'hang') : pg('x'), '거절', function () { declineCall('declined'); }), B('yes', pg(face ? 'video' : 'phone'), io ? '응답' : '수락', acceptCall)];
         } else {
-            if (phase === 'dialing') $('#callState').textContent = '연결 중…';
-            btns = [B(call.muted ? 'off' : '', pg(call.muted ? 'micoff' : 'mic'), call.muted ? '음소거 해제' : '음소거', function () { call.muted = !call.muted; callUI(call.phase); }),
+            if (phase === 'dialing') $('#callState').textContent = io ? (face ? 'FaceTime…' : '전화 거는 중…') : '연결 중…';
+            btns = [B(call.muted ? 'off' : '', pg(call.muted ? 'micoff' : 'mic'), io ? '소리 끔' : call.muted ? '음소거 해제' : '음소거', function () { call.muted = !call.muted; callUI(call.phase); }),
                     B(cfgCap() ? 'off' : '', pg('captions'), '자막', function () { capOn(!cfgCap()); callUI(call.phase); })];
-            if (face) btns.push(B('', pg('flip'), '카메라 전환', flipCam));
+            if (face) btns.push(B('', pg('flip'), io ? '전환' : '카메라 전환', flipCam));
             btns.push(B('end', pg('phone', 'hang'), '종료', function () { endCall(); }));
         }
         call.phase = phase;
