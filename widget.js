@@ -274,6 +274,7 @@ function txt(st, s, size, color, w, lines, cls) {
   t.textColor = col(c.color) || color || C.text;
   if (c.opacity != null && num(c.opacity) != null) t.textOpacity = num(c.opacity);
   const ml = num(c['max-lines'] || c['-webkit-line-clamp']); if (ml != null) t.lineLimit = ml; else if (lines) t.lineLimit = lines;
+  if (/^(doing|think|place|name|song-title|song-artist|song-say)$/.test(cls || '')) t.minimumScaleFactor = 0.6;   // 자르기 전에 글씨를 줄임
   if (c['text-align'] === 'center') t.centerAlignText(); else if (c['text-align'] === 'right') t.rightAlignText();
   return t;
 }
@@ -343,11 +344,9 @@ function nowCard(w, d, big) {
   if (n.at) txt(top, ago(n.at), 9.5, C.sub, '', 0, 'now-time');
   bx.addSpacer(3);
   if (!n.doing) { txt(bx, '아직 몰라요 (몇 시간 안에 알려 줘요)', 12, C.sub, '', 0, 'doing'); return; }
-  const r = bx.addStack(); r.centerAlignContent();
-  txt(r, n.doing, big ? 15 : 13.5, C.text, 'b', 1, 'doing');
-  if (n.place) { r.addSpacer(5); txt(r, n.place, 10.5, C.sub, '', 1, 'place'); }
-  r.addSpacer();
-  if (n.think && !hidden('think')) { bx.addSpacer(big ? 5 : 3); txt(bx, '“' + n.think + '”', big ? 12.5 : 11.5, C.text, '', 2, 'think'); }
+  txt(bx, n.doing, big ? 15 : 13.5, C.text, 'b', big ? 0 : 2, 'doing');            // 안 자르기: 크게는 줄 제한 없음
+  if (n.place) { bx.addSpacer(2); txt(bx, '📍 ' + n.place, 10.5, C.sub, '', big ? 0 : 1, 'place'); }
+  if (n.think && !hidden('think')) { bx.addSpacer(big ? 5 : 3); txt(bx, '“' + n.think + '”', big ? 12.5 : 11.5, C.text, '', big ? 0 : 3, 'think'); }
   if (n.mood || n.miss != null) {
     bx.addSpacer(big ? 6 : 4);
     const f = bx.addStack(); f.centerAlignContent();
@@ -459,8 +458,8 @@ async function build() {
     root([14, 14, 14, 14]);
     header(w, d, av, false); w.addSpacer(8);
     txt(w, '지금 ' + josa(d.first || d.name || '', '은', '는'), 10, C.acc, 'b', 0, 'now-label');
-    txt(w, n.doing || '…', 13.5, C.text, 'b', 1, 'doing');
-    if (n.think) { w.addSpacer(2); txt(w, '“' + n.think + '”', 11, C.sub, '', 2, 'think'); }
+    txt(w, n.doing || '…', 13.5, C.text, 'b', 2, 'doing');
+    if (n.think) { w.addSpacer(2); txt(w, '“' + n.think + '”', 11, C.sub, '', 3, 'think'); }
     w.addSpacer();
     const b = w.addStack(); b.centerAlignContent();
     if (n.miss != null) hearts(b, n.miss); b.addSpacer();
