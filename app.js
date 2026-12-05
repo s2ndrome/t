@@ -154,6 +154,7 @@
     var PG = {
         plus: '<path d="M12 6v12M6 12h12"/>',
         minus: '<path d="M6 12h12"/>',
+        gift: '<rect x="3.5" y="9" width="17" height="11" rx="1.5"/><path d="M2.5 6.5h19v3h-19zM12 6.5V20M12 6.5C10.5 3.5 7 3.2 7.3 5.2c.3 1.4 3 1.3 4.7 1.3M12 6.5c1.5-3 5-3.3 4.7-1.3-.3 1.4-3 1.3-4.7 1.3"/>',
         won: '<circle cx="12" cy="12" r="8.5"/><path d="m7.8 8.5 1.9 7 2.3-6 2.3 6 1.9-7M7 11.6h10"/>',
         todo: '<rect x="4" y="4" width="16" height="16" rx="5"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/>',
         smile: '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 10h.01M15 10h.01"/>',
@@ -452,7 +453,7 @@
         box.innerHTML = html.join('');
         fxScan(box);
         if (keep) box.scrollTop = box.scrollHeight - oldH + oldTop;
-        loadImgs(box);
+        loadImgs(box); giftImgs(box);
         if (window.Stk) Stk.hydrate(box);
         if (tab === 'chat' && document.visibilityState === 'visible') markSeen();
         $('#toBottom').hidden = nearBottom();
@@ -576,6 +577,7 @@
             vis = '';
         } else if (m._receipt) {
             body += receiptHTML(m);
+        } else if (GIFT_RE.test(vis)) { body += giftHTML(m); vis = '';
         } else if (payOn() && PAY_RE.test(vis)) {
             body += payHTML(m, me, PAY_RE.exec(vis));
             vis = '';
@@ -584,7 +586,7 @@
         } else if (!me && PHOTO_RE.test(vis)) body += '<div class="pic photo-card"><span class="cam">' + pg('camera') + '</span><span>' + esc(PHOTO_RE.exec(vis)[1]) + '</span></div>';
         else if (vis) { var fxn = fxOf(m, vis); body += '<div class="bub txt' + (fxn === 'ink' && !inkShown[m.id] ? ' ink' : '') + '"' + (fxn ? ' data-fx="' + fxn + '" data-fxid="' + esc(m.id) + '"' : '') + '>' + linkify(vis) + (fxn === 'ink' ? '<i class="ink-dust"></i>' : '') + '</div>'; }
         if (m.audio) body += '<div class="bub voice" data-audio="' + esc(m.audio) + '"' + (m._url ? ' data-url="' + m._url + '"' : '') + '><span class="pl">▶</span><span class="wave"></span><span>' + dur(m.dur) + '</span></div>';
-        if (!m.img && !m.audio && !m.video && !vis && !m.call && !cm && !(window.Stk && Stk.is(visible(m.text))) && !SONG_RE.test(visible(m.text)) && !TODO_RE.test(visible(m.text)) && !PAY_RE.test(visible(m.text)) && !m._receipt) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
+        if (!m.img && !m.audio && !m.video && !vis && !m.call && !cm && !(window.Stk && Stk.is(visible(m.text))) && !SONG_RE.test(visible(m.text)) && !GIFT_RE.test(visible(m.text)) && !TODO_RE.test(visible(m.text)) && !PAY_RE.test(visible(m.text)) && !m._receipt) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
         var unread = me && !m._receipt && m.at > (store.answered_upto || '') && m.at > readMark && !oocOnly(m.text);
         var meta = '<span class="meta">' + (unread && !isImsg() ? '<span class="one">1</span>' : '') + (m.fav ? '<span class="fav">♥</span>' : '') +
             (last ? '<span>' + timeLabel(m.at) + '</span>' : '') + '</span>';
@@ -633,6 +635,7 @@
         var rxb = e.target.closest('[data-rx]'); if (rxb) { var rm = store.chat.find(function (r) { return r.id === rxb.dataset.rx; }); if (rm) rxWho(rm); return; }
         if (e.target.closest('.bub.todocard')) { show('todo'); return; }
         var pc = e.target.closest('.bub.paycard'); if (pc) { payOpen(pc.dataset.pay); return; }
+        var gc = e.target.closest('.bub.giftcard'); if (gc) { giftOpen(gc.dataset.gift); return; }
         var sgc = e.target.closest('.bub.songcard'); if (sgc) { window.open(sgc.dataset.song, '_blank'); return; }
         var cc = e.target.closest('.bub.callcard');
         if (cc) {
@@ -721,7 +724,7 @@
     });
     $('#btnPhoto').onclick = function () {
         var r = this.getBoundingClientRect();
-        menu(r.left, r.top - (payOn() ? 240 : 196), [['사진', function () { $('#photoIn').click(); }, 'image'], ['동영상', function () { $('#videoIn').click(); }, 'video'], ['음성 파일', function () { $('#audioIn').click(); }, 'mic'], ['노래', songSend, 'music']].concat(payOn() ? [['송금', paySend, 'won']] : []));
+        menu(r.left, r.top - (payOn() ? 284 : 240), [['사진', function () { $('#photoIn').click(); }, 'image'], ['동영상', function () { $('#videoIn').click(); }, 'video'], ['음성 파일', function () { $('#audioIn').click(); }, 'mic'], ['노래', songSend, 'music']].concat([['선물하기', giftSend, 'gift']]).concat(payOn() ? [['송금', paySend, 'won']] : []));
     };
     $('#audioIn').onchange = function () { var f = this.files[0]; this.value = ''; if (f) sendAudio(f); };
     $('#photoIn').onchange = function () { var f = this.files[0]; this.value = ''; if (f) sendPhoto(f); };
@@ -954,6 +957,7 @@
         if (!ooc) arm();
         var row = { id: m.id, from: 'me', text: m.text, at: m.at };
         if (m.fx) row.fx = m.fx;
+        if (m.gift) row.gift = m.gift;
         if (m.song) row.song = m.song;
         if (m.img) { row.img = m.img; row.land = !!m.land; }
         if (m.audio) { row.audio = m.audio; row.dur = m.dur; }
@@ -1461,6 +1465,7 @@
         if (m.call) return callKo(m.call) + (m.dur ? (isImsg() ? ' ' : ' 해요 ') + dur(m.dur) : ' 취소');
         if (CALL_RE.test(visible(m.text))) return visible(m.text).replace(/[\[\]\s]/g, '');
         if (payOn() && PAY_RE.test(visible(m.text))) return '송금 ' + won(PAY_RE.exec(visible(m.text))[1]);
+        if (GIFT_RE.test(visible(m.text))) return '🎁 선물 ' + giftOf(m).name;
         if (TODO_RE.test(visible(m.text))) { var tq = TODO_RE.exec(visible(m.text)); return (tq[1] === '완료' ? '할 일 완료: ' : '할 일: ') + tq[2]; }
         var v = visible(m.text);
         if (window.Stk && Stk.is(v)) return '이모티콘';
@@ -1483,7 +1488,7 @@
     $('#btnDrawer').onclick = function () {
         var dr = function (d, ic, t, sub) { return '<button data-d="' + d + '"><span class="dr-ic">' + pg(ic) + '</span><span class="dr-t">' + t + '</span>' + (sub ? '<span class="dr-v">' + sub + '</span>' : '') + '<span class="dr-chev">' + CHEV + '</span></button>'; };
         $('#drawerCard').innerHTML = '<div class="drawer-head"><img class="av" src="' + esc(avURL) + '" alt=""><span><b>' + esc(C('ai_name') || 'AI') + '</b><small>' + esc(statusText() || '채팅방 메뉴') + '</small></span></div>' +
-            '<p class="dr-head">모아 보기</p><div class="dr-group">' + dr('favs', 'heart', '하트') + dr('photos', 'image', '사진') + dr('calls', 'phone', '통화 기록', '자막') + '</div>' +
+            '<p class="dr-head">모아 보기</p><div class="dr-group">' + dr('favs', 'heart', '하트') + dr('photos', 'image', '사진') + dr('calls', 'phone', '통화 기록', '자막') + dr('ledger', 'gift', '송금 · 선물 내역') + '</div>' +
             '<p class="dr-head">찾기</p><div class="dr-group">' + dr('search', 'search', '대화 검색') + dr('letters', 'mail', '편지함') + '</div>' +
             '<p class="dr-head">설정</p><div class="dr-group">' + dr('chatset', 'sliders', '채팅 설정', '모델 · 기억') + dr('settings', 'gear', '전체 설정') + dr('reload', 'refresh', '새로 고침') + '</div>';
         $('#drawer').hidden = false;
@@ -1495,6 +1500,7 @@
         var d = b.dataset.d;
         if (d === 'favs') showFavs();
         else if (d === 'photos') showPhotos();
+        else if (d === 'ledger') showLedger();
         else if (d === 'calls') showCalls();
         else if (d === 'search') $('#btnSearch').click();
         else if (d === 'letters') show('letters');
@@ -1892,6 +1898,137 @@
         var fn = function (d) { (d.chat || []).forEach(function (r) { if (r.id === id) { r.pay_state = state; r.pay_at = stamp(); } }); };
         fn(store); renderChat(true);
         try { setStore(await Core.modifyJSON(CHAT, STORE0(), fn, '송금')); } catch (e) {}
+    }
+    // ---------------------------------------------------------------- 선물하기 (카톡 선물하기 카드): [선물: 상품명 / 메시지] + row.gift {name, brand, msg, card, img}
+    var GIFT_RE = /^\[\s*선물\s*[:：]\s*([^\]\/|]+?)\s*(?:[\/|]\s*([^\]]*?))?\s*\]$/;
+    var GIFT_CARDS = {
+        basic: ['선물', '🎁', 'linear-gradient(160deg,#d6ecff,#a9d1ff)'], bday: ['생일 축하해', '🎂', 'linear-gradient(160deg,#ffe0ec,#ffb3cf)'],
+        thanks: ['고마워', '💐', 'linear-gradient(160deg,#fff3cf,#ffd98a)'], love: ['사랑해', '💕', 'linear-gradient(160deg,#ffd9d9,#ff9fae)'],
+        cheer: ['힘내', '🍀', 'linear-gradient(160deg,#e0f8dc,#a8e6a1)'], sorry: ['미안해', '🥺', 'linear-gradient(160deg,#ece4ff,#c7b6ff)']
+    };
+    var GIFT_EMO = [[/커피|아메리카노|라떼|카페|coffee/i, '☕'], [/케이크|cake/i, '🍰'], [/꽃|부케|flower/i, '💐'], [/치킨|chicken/i, '🍗'], [/피자/, '🍕'],
+        [/버블티|밀크티/, '🧋'], [/아이스크림|빙수/, '🍦'], [/도넛/, '🍩'], [/초콜릿|초코/, '🍫'], [/쿠키|마카롱|디저트/, '🧁'], [/인형|곰/, '🧸'],
+        [/향수|립|화장품|핸드크림/, '💄'], [/반지|목걸이|귀걸이|팔찌/, '💍'], [/떡볶이|분식/, '🍢'], [/햄버거|버거/, '🍔'], [/와인|술|맥주/, '🍷'], [/과일|딸기/, '🍓']];
+    function giftEmo(n) { for (var i = 0; i < GIFT_EMO.length; i++) if (GIFT_EMO[i][0].test(n || '')) return GIFT_EMO[i][1]; return '🎁'; }
+    function cardFor(msg) {
+        return /생일|생축|birthday/i.test(msg) ? 'bday' : /고마|감사|thank/i.test(msg) ? 'thanks' : /사랑|좋아해|love/i.test(msg) ? 'love'
+            : /힘내|응원|화이팅|파이팅|고생/.test(msg) ? 'cheer' : /미안|sorry/i.test(msg) ? 'sorry' : 'basic';
+    }
+    function giftOf(m) {
+        var gm = GIFT_RE.exec(visible(m.text) || ''); if (!gm) return null;
+        var g = m.gift || {}, msg = g.msg != null ? g.msg : (gm[2] || '').trim();
+        return { name: g.name || gm[1].trim(), brand: g.brand || '', msg: msg, card: GIFT_CARDS[g.card] ? g.card : cardFor(msg), img: g.img || '', me: m.from === 'me', st: m.gift_state || '' };
+    }
+    var GIFT_LOGO = '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3.5" y="8" width="13" height="9" rx="1.2" fill="#ff5a5a"/><rect x="2.5" y="5.5" width="15" height="3.5" rx="1" fill="#ff7b7b"/><path d="M10 5.5V17" stroke="#fff" stroke-width="1.6"/><path d="M10 5.5C8.6 3 6 3 6.3 4.6c.3 1.2 2.4 1 3.7.9M10 5.5c1.4-2.5 4-2.5 3.7-.9-.3 1.2-2.4 1-3.7.9" fill="none" stroke="#ff5a5a" stroke-width="1.3"/></svg>';
+    function giftThumb(g, big) {
+        return '<span class="gc-th' + (big ? ' big' : '') + '"' + (g.img ? ' data-gimg="' + esc(g.img) + '"' : '') + '>' + (g.img ? '<img alt="">' : '<i>' + giftEmo(g.name) + '</i>') + '</span>';
+    }
+    function giftCardArt(g, big) {
+        var c = GIFT_CARDS[g.card] || GIFT_CARDS.basic;
+        return '<div class="gc-card' + (big ? ' big' : '') + '" style="background:' + c[2] + '"><span class="gc-emo">' + c[1] + '</span><b class="gc-title">' + esc(c[0]) + '</b>' +
+            (g.msg ? '<p class="gc-msg">' + esc(g.msg) + '</p>' : '') + '</div>';
+    }
+    function giftHTML(m) {
+        var g = giftOf(m), a = C('ai_name') || 'AI';
+        var head = g.me ? names(a + '에게 선물을 보냈어요.') : '선물이 도착했어요!';
+        var btn = g.me ? '선물 보기' : g.st === 'recv' ? '받기 완료' : '선물 받기';
+        return '<div class="bub giftcard' + (!g.me && g.st ? ' done' : '') + '" data-gift="' + esc(m.id) + '">' + giftCardArt(g) +
+            '<div class="gc-body"><p class="gc-h">' + esc(head) + '</p><div class="gc-item">' + giftThumb(g) + '<span class="gc-it">' + (g.brand ? '<small>' + esc(g.brand) + '</small>' : '') +
+            '<b>' + esc(g.name) + '</b></span></div><span class="kp-btn">' + btn + '</span></div>' +
+            '<div class="kp-foot"><span class="gc-logo">' + GIFT_LOGO + '</span>선물하기<span class="kp-ch">›</span></div></div>';
+    }
+    function giftImgs(root) {
+        $$('[data-gimg]', root).forEach(function (el) {
+            var img = $('img', el); if (!img || img.getAttribute('src')) return;
+            Core.imageURL(el.dataset.gimg).then(function (u) { if (u) img.src = u; }).catch(function () {});
+        });
+    }
+    function giftOpen(id) {
+        var m = allMsgs().find(function (r) { return r.id === id; }), g = m && giftOf(m); if (!g) return;
+        var a = C('ai_name') || 'AI', u = C('user_name') || '나';
+        var b = sheet('선물', '<div class="gift-view">' + giftCardArt(g, true) +
+            '<div class="gv-item">' + giftThumb(g, true) + '<span class="gc-it">' + (g.brand ? '<small>' + esc(g.brand) + '</small>' : '') + '<b>' + esc(g.name) + '</b>' +
+            '<small>' + esc(names(g.me ? 'To. ' + a : 'From. ' + a)) + ' · ' + esc(m.at.slice(0, 10).replace(/-/g, '.') + ' ' + m.at.slice(11, 16)) + '</small></span></div>' +
+            (!g.me && !g.st ? '<button type="button" class="pn-go gv-ok">선물 받기</button>'
+                : '<p class="pv-st">' + (g.me ? names(a + '에게 보낸 선물이에요') : '받기 완료 · ' + esc(u) + '의 선물함에 있어요') + '</p>') + '</div>');
+        giftImgs(b);
+        var ok = $('.gv-ok', b);
+        if (ok) ok.onclick = function () { $('#sheet').hidden = true; markGift(id); toast('선물을 받았어요 🎁'); };
+    }
+    async function markGift(id) {
+        var fn = function (d) { (d.chat || []).forEach(function (r) { if (r.id === id) { r.gift_state = 'recv'; r.gift_at = stamp(); } }); };
+        fn(store); renderChat(true);
+        try { setStore(await Core.modifyJSON(CHAT, STORE0(), fn, '선물')); } catch (e) {}
+    }
+    var GIFT_QUICK = [['☕', '아이스 아메리카노'], ['🍰', '조각 케이크'], ['💐', '꽃다발'], ['🍗', '치킨'], ['🧋', '버블티'], ['🍦', '아이스크림'], ['🍫', '초콜릿'], ['🧸', '곰인형']];
+    function giftSend() {
+        var card = 'basic', file = null;
+        var b = sheet('선물하기', '<div class="gift-new"><p class="gn-l">메시지 카드</p><div class="gn-cards">' +
+            Object.keys(GIFT_CARDS).map(function (k) { var c = GIFT_CARDS[k]; return '<button type="button" data-card="' + k + '" style="background:' + c[2] + '"><i>' + c[1] + '</i><span>' + esc(c[0]) + '</span></button>'; }).join('') +
+            '</div><textarea class="gn-msg" maxlength="80" rows="2" placeholder="카드에 적을 메시지 (선택)"></textarea>' +
+            '<p class="gn-l">선물</p><div class="gn-item"><button type="button" class="gn-ph" title="상품 사진"><i>＋</i><small>사진</small><img alt="" hidden></button>' +
+            '<div class="gn-f"><input class="gn-brand" maxlength="20" placeholder="브랜드 (선택)"><input class="gn-name" maxlength="40" placeholder="상품명 (예: 아이스 아메리카노)"></div></div>' +
+            '<div class="gn-quick">' + GIFT_QUICK.map(function (q) { return '<button type="button" data-q="' + esc(q[1]) + '">' + q[0] + ' ' + esc(q[1]) + '</button>'; }).join('') + '</div>' +
+            '<div class="gn-prev"></div><button type="button" class="pn-go gn-go" disabled>선물 보내기</button>' +
+            '<input type="file" class="gn-file" accept="image/*" hidden></div>');
+        var nm = $('.gn-name', b), br = $('.gn-brand', b), msg = $('.gn-msg', b), go = $('.gn-go', b), fin = $('.gn-file', b), ph = $('.gn-ph', b);
+        function draw() {
+            $$('.gn-cards button', b).forEach(function (x) { x.classList.toggle('on', x.dataset.card === card); });
+            go.disabled = !nm.value.trim();
+        }
+        $$('.gn-cards button', b).forEach(function (x) { x.onclick = function () { card = x.dataset.card; draw(); }; });
+        $$('.gn-quick button', b).forEach(function (x) { x.onclick = function () { nm.value = x.dataset.q; draw(); }; });
+        nm.oninput = draw;
+        ph.onclick = function () { fin.click(); };
+        fin.onchange = function () {
+            file = fin.files[0] || null; fin.value = '';
+            var im = $('img', ph); if (file) { im.src = URL.createObjectURL(file); im.hidden = false; ph.classList.add('on'); }
+        };
+        go.onclick = async function () {
+            var name = nm.value.replace(/[\[\]\/|]/g, ' ').trim(), brand = br.value.replace(/[\[\]\/|]/g, ' ').trim(), ms = msg.value.replace(/[\[\]]/g, ' ').replace(/\s*\n\s*/g, ' ').trim();
+            if (!name) return;
+            go.disabled = true; go.textContent = '보내는 중…';
+            var g = { name: name, msg: ms, card: card };
+            if (brand) g.brand = brand;
+            try { if (file) g.img = (await Core.uploadImage(file, 'gift')).path; }
+            catch (e) { go.disabled = false; go.textContent = '선물 보내기'; return fail(e); }
+            $('#sheet').hidden = true;
+            await save({ id: uid('m'), from: 'me', text: '[선물: ' + (brand ? brand + ' ' : '') + name + (ms ? ' / ' + ms.replace(/[\/|]/g, ' ') : '') + ']', at: stamp(), gift: g });
+        };
+        draw();
+    }
+    // ---------------------------------------------------------------- 내역: 송금 · 선물함 (받은 선물 · 보낸 선물)
+    function showLedger(view) {
+        view = view || 'pay';
+        var all = allMsgs(), a = C('ai_name') || 'AI';
+        var when = function (at) { return at.slice(0, 10).replace(/-/g, '.') + ' ' + at.slice(11, 16); };
+        var tabs = '<div class="lg-tabs">' + [['pay', '송금 내역'], ['gin', '받은 선물'], ['gout', '보낸 선물']].map(function (t) {
+            return '<button type="button" data-lg="' + t[0] + '"' + (t[0] === view ? ' class="on"' : '') + '>' + t[1] + '</button>'; }).join('') + '</div>';
+        var html = '';
+        if (view === 'pay') {
+            var rows = all.filter(function (m) { return !m._receipt && PAY_RE.test(visible(m.text)); }).reverse(), sin = 0, sout = 0;
+            html = rows.map(function (m) {
+                var pm = PAY_RE.exec(visible(m.text)), me = m.from === 'me', st = payState(m, me), amt = +String(pm[1]).replace(/\D/g, '');
+                if (st !== 'back') { if (me) sout += amt; else if (st === 'recv') sin += amt; }
+                var stx = st === 'recv' ? '받기 완료' : st === 'back' ? (me ? '돌려받음' : '돌려보냄') : (me ? '상대가 아직 안 받음' : '아직 안 받음');
+                return '<button type="button" class="lg-row" data-pay="' + esc(m.id) + '"><span class="lg-ic pay">' + pg('won') + '</span><span class="lg-mid"><b>' + esc(names(me ? a + '에게 보냄' : a + '이(가) 보냄')) + '</b>' +
+                    '<small>' + esc((pm[2] ? pm[2].trim() + ' · ' : '') + when(m.at)) + '</small></span><span class="lg-end"><b class="' + (me ? 'out' : 'in') + (st === 'back' ? ' back' : '') + '">' + (me ? '-' : '+') + won(pm[1]) + '</b><small>' + stx + '</small></span></button>';
+            }).join('');
+            html = '<div class="lg-sum"><span><small>받은 돈</small><b>' + won(sin) + '</b></span><span><small>보낸 돈</small><b>' + won(sout) + '</b></span></div>' + (html || '<p class="muted">송금 내역이 없어요.</p>');
+        } else {
+            var rows2 = all.filter(function (m) { return GIFT_RE.test(visible(m.text)) && (view === 'gout') === (m.from === 'me'); }).reverse();
+            html = rows2.length ? '<div class="lg-gifts">' + rows2.map(function (m) {
+                var g = giftOf(m);
+                return '<button type="button" class="lg-gift" data-gift="' + esc(m.id) + '">' + giftThumb(g, true) + '<span class="gc-it">' + (g.brand ? '<small>' + esc(g.brand) + '</small>' : '') +
+                    '<b>' + esc(g.name) + '</b><small>' + esc(names(g.me ? 'To. ' + a : 'From. ' + a)) + ' · ' + esc(when(m.at).slice(0, 10)) + '</small>' +
+                    (!g.me ? '<em class="' + (g.st ? 'ok' : '') + '">' + (g.st ? '받기 완료' : '받기 전') + '</em>' : '') + '</span></button>';
+            }).join('') + '</div>' : '<p class="muted">' + (view === 'gin' ? '받은 선물이 없어요.' : '보낸 선물이 없어요.') + '</p>';
+        }
+        var b = sheet('송금 · 선물 내역', '<div class="ledger">' + tabs + html + '</div>');
+        giftImgs(b);
+        $$('[data-lg]', b).forEach(function (x) { x.onclick = function () { showLedger(x.dataset.lg); }; });
+        $$('.lg-row[data-pay]', b).forEach(function (x) { x.onclick = function () { payOpen(x.dataset.pay); }; });
+        $$('.lg-gift[data-gift]', b).forEach(function (x) { x.onclick = function () { giftOpen(x.dataset.gift); }; });
     }
     function paySend() {
         var b = sheet('송금', '<div class="pay-new"><p class="pv-who">' + esc(C('ai_name') || 'AI') + '에게</p>' +

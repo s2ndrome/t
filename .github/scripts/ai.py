@@ -720,6 +720,8 @@ def load_store():
                 t += f" (← 상대가 이 말에 '{REACT_NAME.get(rx['me'], rx['me'])}' 반응 · 기록용 메모라 답장에 따라 쓰지 마)"
             if rx.get('ai') and r.get('from') == 'me':
                 t += f" (← 네가 이 말에 '{REACT_NAME.get(rx['ai'], rx['ai'])}' 반응함)"
+        if GIFT.fullmatch(t) and r.get('from') == 'ai':
+            t += ' (상대가 받음)' if r.get('gift_state') == 'recv' else ' (상대가 아직 안 받음)'
         if PAY.fullmatch(t) and r.get('from') == 'ai':
             t += {'recv': ' (상대가 받음)', 'back': ' (상대가 안 받고 돌려보냄)'}.get(r.get('pay_state'), ' (상대가 아직 안 받음)')
         elif PAY.fullmatch(t) and r.get('pay_state') == 'back':
@@ -786,6 +788,10 @@ REACT_RULE = ('- 진짜 메신저처럼 {user}의 말풍선에 반응을 달 수
 REACT_SET = {False: '하트 / 좋아요 / 체크 / 웃겨요 / 놀라워요 / 슬퍼요 중 하나',
              True: '하트 / 좋아요 / 싫어요 / 하하 / 강조 / 물음표 중 하나, 또는 이모지 하나 (예: [반응: 🥹])'}
 IMSG = [False]
+GIFT = re.compile(r'\[\s*선물\s*[:：]\s*([^\]/|]+?)\s*(?:[/|]\s*([^\]]*?))?\s*\]')
+GIFT_RULE = ('- 아주 가끔, 정말 어울릴 때만(생일 · 기념일 · {user}이(가) 힘들어할 때 · 고마울 때 · 그냥 생각나서) 말풍선 하나를 통째로 [선물: 상품명 / 메시지 카드 문구] 로 써서 '
+             '카카오톡 선물하기로 선물을 보낼 수 있어 (예: [선물: 아이스 아메리카노 / 오늘도 고생했어]). 실제로 파는 평범한 상품으로. 자주 하지 마.\n'
+             '- {user}이(가) 보낸 [선물: 상품명 / 메시지] 는 {user}이(가) 너에게 카카오톡 선물하기로 보낸 선물이야. 받은 걸로 치고 상품 · 메시지에 맞게 자연스럽게 반응해.')
 PAY_ON = [True]                 # 아이메시지 테마면 사이트가 nopay 를 보냄 → 송금 안 씀
 # ---------------------------------------------------------------- 이모티콘 (사이트에서 올린 PNG · 이름은 내가 정함 · 모든 캐릭터 공통)
 STK = re.compile(r'\[\s*이모티콘\s*[:：]\s*([^\]]+?)\s*\]')
@@ -921,6 +927,7 @@ def bubbles(cfg, text):
     text = PHOTO.sub(lambda m: f'\n(사진: {m.group(1).strip()})\n', clean(text))
     text = CALL.sub(lambda m: f'\n[{m.group(1)}]\n', text)
     text = PAY.sub(lambda m: f'\n{m.group(0)}\n', text)
+    text = GIFT.sub(lambda m: f'\n{m.group(0)}\n', text)
     text = STK.sub(lambda m: f'\n{m.group(0)}\n', text)
     text = SONG_TAG.sub(lambda m: f'\n{m.group(0)}\n', text)
     parts = []
@@ -931,11 +938,11 @@ def bubbles(cfg, text):
     if C(cfg, 'one_sentence'):      # 말풍선 하나에 한 문장
         out = []
         for p in parts:
-            out += [p] if PHOTO.fullmatch(p) or CALL.fullmatch(p) or PAY.fullmatch(p) or STK.fullmatch(p) or SONG_TAG.fullmatch(p) else [x.strip() for x in SENT_END.split(p) if x.strip()]
+            out += [p] if PHOTO.fullmatch(p) or CALL.fullmatch(p) or PAY.fullmatch(p) or GIFT.fullmatch(p) or STK.fullmatch(p) or SONG_TAG.fullmatch(p) else [x.strip() for x in SENT_END.split(p) if x.strip()]
         parts = out
     while len(parts) > limit:       # 넘치면 뒤에서부터 옆 말풍선과 합침 (말이 잘리지 않게, 사진은 따로)
         i = next((i for i in range(len(parts) - 1, 0, -1)
-                  if not any(X.fullmatch(parts[j]) for X in (PHOTO, CALL, PAY, STK, SONG_TAG) for j in (i, i - 1))), None)
+                  if not any(X.fullmatch(parts[j]) for X in (PHOTO, CALL, PAY, GIFT, STK, SONG_TAG) for j in (i, i - 1))), None)
         if i is None:
             parts = parts[:limit]
             break
@@ -1194,7 +1201,7 @@ def make_chat(store, cfg):
               f"- 말풍선마다 줄을 바꿔. 메시지 본문만 (이름표·시각 표시 없이).\n"
               f"{REPLY_RULE}"
               f"{reply_style(cfg, pending, target)}"
-              f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}" + (f"\n{names(cfg, PAY_RULE)}" if PAY_ON[0] else '') + names(cfg, sticker_rule()) + names(cfg, SONG_SHARE_RULE)
+              f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}" + (f"\n{names(cfg, PAY_RULE)}" if PAY_ON[0] else '') + names(cfg, sticker_rule()) + names(cfg, SONG_SHARE_RULE) + '\n' + names(cfg, GIFT_RULE)
               + '\n' + names(cfg, REACT_RULE.replace('{set}', REACT_SET[IMSG[0]]))
               + (f"\n{names(cfg, CALL_RULE)}" if str(C(cfg, 'call_ai')) != 'off' else ''))
     if imgs:
@@ -1698,7 +1705,7 @@ def notify(patch):
         body, tag = '🔔 알림이 잘 와요', 'ping'
     elif patch.get('chat'):
         # 말풍선마다 알림 하나씩 (카톡처럼)
-        body = ['사진' if PHOTO.fullmatch(r['text']) else '이모티콘' if STK.fullmatch(r['text']) else ('🎵 ' + song_split(SONG_TAG.fullmatch(r['text']).group(1))[0]) if SONG_TAG.fullmatch(r['text']) else ('📞 ' + r['text'].strip('[] ') + '이 왔어요') if CALL.fullmatch(r['text']) else r['text']
+        body = ['사진' if PHOTO.fullmatch(r['text']) else '이모티콘' if STK.fullmatch(r['text']) else ('🎁 선물 ' + GIFT.fullmatch(r['text']).group(1)) if GIFT.fullmatch(r['text']) else ('🎵 ' + song_split(SONG_TAG.fullmatch(r['text']).group(1))[0]) if SONG_TAG.fullmatch(r['text']) else ('📞 ' + r['text'].strip('[] ') + '이 왔어요') if CALL.fullmatch(r['text']) else r['text']
                 for r in patch['chat']]
         tag = 'chat'
     elif patch.get('letter'):

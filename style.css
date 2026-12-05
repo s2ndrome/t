@@ -1007,3 +1007,70 @@ span.rw-av { display: grid; place-items: center; background: #dfe9f1; color: #5d
 [data-rid] .nt-rr { display: table; }
 [data-rid] { -webkit-touch-callout: none; cursor: default; }
 [data-rid] { -webkit-user-select: none; user-select: none; }
+
+/* 선물하기 카드 (카톡 선물하기 느낌) */
+.bub.giftcard { border: 0; border-image: none; width: 232px; max-width: 100%; border-radius: 14px; overflow: hidden; background: #fff; cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0,0,0,.08); white-space: normal; color: #191919; padding: 0; }
+.gc-card { position: relative; min-height: 128px; padding: 16px 14px 14px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 4px; }
+.gc-card .gc-emo { font-size: 40px; line-height: 1; filter: drop-shadow(0 2px 3px rgba(0,0,0,.12)); }
+.gc-card .gc-title { font-size: 17px; font-weight: 800; letter-spacing: -.3px; color: #2b2b2b; margin-top: 4px; }
+.gc-card .gc-msg { margin: 2px 0 0; font-size: 12.5px; line-height: 1.45; color: #3b3b3b; word-break: keep-all; overflow-wrap: anywhere; }
+.gc-card.big { border-radius: 16px; min-height: 200px; }
+.gc-card.big .gc-emo { font-size: 64px; } .gc-card.big .gc-title { font-size: 22px; } .gc-card.big .gc-msg { font-size: 15px; }
+.gc-body { padding: 13px 14px 12px; }
+.gc-h { margin: 0 0 10px; font-size: 14.5px; font-weight: 600; letter-spacing: -.2px; }
+.gc-item { display: flex; align-items: center; gap: 10px; }
+.gc-th { width: 52px; height: 52px; flex: none; border-radius: 10px; background: #f4f4f4; display: grid; place-items: center; overflow: hidden; }
+.gc-th i { font-style: normal; font-size: 28px; }
+.gc-th img { width: 100%; height: 100%; object-fit: cover; }
+.gc-th.big { width: 64px; height: 64px; } .gc-th.big i { font-size: 34px; }
+.gc-it { min-width: 0; display: flex; flex-direction: column; gap: 1px; text-align: left; }
+.gc-it small { font-size: 11.5px; color: #8a8a8a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.gc-it b { font-size: 13.5px; font-weight: 600; color: #191919; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.giftcard .kp-btn { display: block; margin-top: 12px; background: #f4f4f4; border-radius: 8px; padding: 10px; text-align: center; font-size: 13.5px; color: #333; }
+.giftcard.done .kp-btn { color: #aaa; }
+.giftcard .kp-foot { display: flex; align-items: center; gap: 6px; padding: 9px 14px 10px; border-top: 1px solid #f0f0f0; font-size: 12px; color: #8a8a8a; }
+.giftcard .kp-ch { margin-left: auto; font-size: 15px; color: #b5b5b5; }
+.gc-logo { width: 18px; height: 18px; display: grid; place-items: center; } .gc-logo svg { width: 16px; height: 16px; }
+.gift-view { display: flex; flex-direction: column; gap: 12px; padding: 4px 2px 8px; }
+.gv-item { display: flex; align-items: center; gap: 12px; padding: 4px 2px; }
+.gift-view .pv-st { text-align: center; }
+/* 선물 보내기 */
+.gift-new { display: flex; flex-direction: column; gap: 8px; padding: 2px 2px 6px; }
+.gn-l { margin: 6px 0 0; font-size: 13px; font-weight: 700; color: #374151; }
+.gn-cards { display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 4px; scrollbar-width: none; }
+.gn-cards button { flex: none; width: 78px; white-space: nowrap; letter-spacing: -0.3px; height: 86px; border: 2px solid transparent; border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; color: #333; font-size: 11.5px; font-weight: 600; }
+.gn-cards button i { font-style: normal; font-size: 26px; }
+.gn-cards button.on { border-color: #191919; }
+.gift-new textarea, .gift-new input { width: 100%; box-sizing: border-box; border: 1px solid #dfe3e8; border-radius: 10px; padding: 10px 12px; font-size: 15px; background: #fff; color: #191919; outline: 0; resize: none; font-family: inherit; }
+.gift-new textarea:focus, .gift-new input:focus { border-color: #191919; }
+.gn-item { display: flex; gap: 10px; align-items: stretch; }
+.gn-ph { flex: none; width: 92px; border: 1.5px dashed #cfd5dc; border-radius: 12px; background: #fafafa; color: #8a8f98; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; position: relative; overflow: hidden; padding: 0; }
+.gn-ph i { font-style: normal; font-size: 22px; } .gn-ph small { font-size: 11.5px; }
+.gn-ph img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.gn-ph.on { border-style: solid; }
+.gn-f { flex: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.gn-quick { display: flex; flex-wrap: wrap; gap: 6px; }
+.gn-quick button { border: 1px solid #e5e7eb; background: #fff; border-radius: 999px; padding: 5px 10px; font-size: 12.5px; color: #374151; }
+.gn-go { margin-top: 8px; }
+/* 송금 · 선물 내역 */
+.ledger { display: flex; flex-direction: column; gap: 10px; }
+.lg-tabs { display: flex; background: #f1f2f4; border-radius: 10px; padding: 3px; gap: 3px; }
+.lg-tabs button { flex: 1; border: 0; background: none; padding: 8px 4px; border-radius: 8px; font-size: 13.5px; font-weight: 600; color: #6b7280; }
+.lg-tabs button.on { background: #fff; color: #111; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.lg-sum { display: flex; gap: 8px; }
+.lg-sum span { flex: 1; background: #fffbe0; border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; }
+.lg-sum small { font-size: 12px; color: #6b7280; } .lg-sum b { font-size: 17px; color: #191919; }
+.lg-row { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: #fff; border-bottom: 1px solid #f0f0f0; padding: 10px 2px; text-align: left; color: inherit; }
+.lg-ic { width: 36px; height: 36px; flex: none; border-radius: 50%; background: #fee500; display: grid; place-items: center; }
+.lg-ic .pg { width: 20px; height: 20px; stroke: #191919; }
+.lg-mid { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.lg-mid b { font-size: 14px; font-weight: 600; } .lg-mid small { font-size: 12px; color: #8a8f98; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lg-end { display: flex; flex-direction: column; align-items: flex-end; flex: none; }
+.lg-end b { font-size: 14.5px; font-variant-numeric: tabular-nums; } .lg-end b.in { color: #1a73e8; } .lg-end b.out { color: #191919; } .lg-end b.back { color: #aaa; text-decoration: line-through; }
+.lg-end small { font-size: 11.5px; color: #8a8f98; }
+.lg-gifts { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.lg-gift { display: flex; align-items: center; gap: 12px; border: 1px solid #eef0f2; background: #fff; border-radius: 12px; padding: 10px; text-align: left; color: inherit; }
+.lg-gift .gc-it { flex: 1; }
+.lg-gift em { font-style: normal; align-self: flex-start; margin-top: 3px; font-size: 11px; font-weight: 700; color: #e05a5a; background: #ffeaea; border-radius: 6px; padding: 1px 6px; }
+.lg-gift em.ok { color: #3a8a3a; background: #e8f6e6; }
