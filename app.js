@@ -128,7 +128,7 @@
             [{ label: '취소', value: null }, { label: '저장', cls: 'primary', value: function () { return $('#editTa').value; } }]);
     }
     function sheet(title, html) {
-        $('#sheetTitle').textContent = title; $('#sheetBody').innerHTML = html; $('#sheet').hidden = false; return $('#sheetBody');
+        $('#sheet').classList.remove('cs-ios'); $('#sheetTitle').textContent = title; $('#sheetBody').innerHTML = html; $('#sheet').hidden = false; return $('#sheetBody');
     }
     $('#sheetClose').onclick = function () { $('#sheet').hidden = true; };
     $('#sheet').onclick = function (e) { if (e.target === this) this.hidden = true; };
@@ -1531,7 +1531,7 @@
 
     // ---------------------------------------------------------------- 행동 (직접 만나서 · 롤플레이)
     var rpBusy = false;
-    var RP_CMDS = '!설 = {user}의 관점에서 {user}의 행동 지문과 지금 상황을 서술해. 이번엔 {user}의 행동·표정·생각을 써도 돼. {ai}은(는) 보이는 모습 정도로만.\n!롬 = {ai}의 관점에서 {ai}의 행동 지문과 속마음, 지금 상황을 서술해.\n!만남 = 최근 카톡 흐름을 이어서, 둘이 직접 만나는 장면을 서술해. 어디서 어떻게 만나게 되는지부터 자연스럽게.';
+    var RP_CMDS = '!설 = {user}의 관점에서 {user}의 행동 지문과 지금 상황을 서술해. 이번엔 {user}의 행동·표정·생각을 써도 돼. {ai}은(는) 보이는 모습 정도로만.\n!롬 = {ai}의 관점에서 {ai}의 행동 지문과 속마음, 지금 상황을 서술해.\n!만남 = 최근 카톡 흐름을 이어서, 둘이 직접 만나는 장면을 서술해. 어디서 어떻게 만나게 되는지부터 자연스럽게.\n!사칭 = 이번엔 {user}을(를) 대신해서 써. {user}의 대사·행동·속마음을 {user} 말투 그대로 이어서 쓰고, {ai}의 반응까지 자연스럽게 이어 가.';
     function rpCmds() {
         var out = {};
         String((cfg && cfg.rp && cfg.rp.cmds) || RP_CMDS).split('\n').forEach(function (l) {
@@ -1712,6 +1712,7 @@
                 '<input type="number" id="csLenMax" value="' + cv('rp.len_max', 1200) + '" step="50"> <span class="desc">(단위: 글자)</span></div></div>'
                 : row('단답 · 끊어 보내기', { off: '끄기', some: '가끔', often: '자주' }[cv('short_style', 'some')] || '가끔', '', '<select id="csShort" class="cs-select"><option value="off">끄기</option><option value="some">가끔</option><option value="often">자주</option></select>', 'csShortV') +
                   row('말풍선 최대 개수', cv('max_bubbles', 4), '상한일 뿐 매번 이만큼 오진 않아요.', range('csBub', 1, 8, 1, cv('max_bubbles', 4)), 'csBubV')) +
+            (rp ? '<div class="cs-row"><div class="cs-head"><b>유저 사칭</b><input type="checkbox" id="csImp"' + (cv('rp.impersonate', false) ? ' checked' : '') + '></div><p class="desc">켜면 캐릭터가 내 대사 · 행동까지 대신 써서 장면을 이어 가요. 한 번만 쓰고 싶으면 <b>!사칭</b>을 보내요.</p></div>' : '') +
             '<div class="cs-row"><div class="cs-head"><b>웹 검색</b><input type="checkbox" id="csWeb"' + (cv(rp ? 'rp.web' : 'web_search', false) ? ' checked' : '') + '></div><p class="desc">최신 정보를 검색해서 답에 반영 (Gemini만)</p></div>' +
             '<h4 class="cs-sub">단기 기억 설정</h4>' +
             row('최근 대화 기억', cv(rp ? 'rp.history' : 'history', rp ? 20 : 30) + (rp ? '턴' : '개'), '답할 때 최근 대화 원문을 요약 없이 얼마나 볼지', range('csHist', 4, rp ? 60 : 100, 1, cv(rp ? 'rp.history' : 'history', rp ? 20 : 30)), 'csHistV') +
@@ -1739,12 +1740,46 @@
             sh.onchange = function () { $('#csShortV', b).textContent = { off: '끄기', some: '가끔', often: '자주' }[sh.value]; csSet('short_style', sh.value); };
             on('csBub', function (el) { $('#csBubV', b).textContent = el.value; csSet('max_bubbles', +el.value); });
         }
+        if ($('#csImp', b)) $('#csImp', b).onchange = function () { csSet('rp.impersonate', this.checked); };
         $('#csWeb', b).onchange = function () { csSet(rp ? 'rp.web' : 'web_search', this.checked); };
         on('csHist', function (el) { $('#csHistV', b).textContent = el.value + (rp ? '턴' : '개'); csSet(rp ? 'rp.history' : 'history', +el.value); });
         on('csEvery', function (el) { $('#csEveryV', b).textContent = el.value + '턴'; csSet('short_every', +el.value); });
         on('csCount', function (el) { $('#csCountV', b).textContent = el.value + '개'; csSet('short_count', +el.value); });
         on('csChars', function (el) { $('#csCharsV', b).textContent = el.value + '자 / 턴'; csSet('short_chars', +el.value); });
         on('csLore', function (el) { $('#csLoreV', b).textContent = (+el.value).toLocaleString() + '자'; csSet('lore_budget', +el.value); });
+        iosify(b);
+    }
+    // 채팅 설정을 아이폰 설정 앱처럼: 묶음 카드 · 아래 설명 · 스위치 · 세그먼트 · 슬라이더 채움
+    function iosify(b) {
+        $('#sheet').classList.add('cs-ios');
+        var close = function () { $('#sheet').classList.remove('cs-ios'); };
+        $('#sheetClose').addEventListener('click', close, { once: true });
+        new MutationObserver(function (_, o) { if ($('#sheet').hidden) { close(); o.disconnect(); } }).observe($('#sheet'), { attributes: true, attributeFilter: ['hidden'] });
+        var intro = b.firstElementChild; if (intro && intro.matches('p.desc')) intro.classList.add('ig-intro');
+        $$('.cs-row', b).forEach(function (row) {
+            var card = document.createElement('div'); card.className = 'ig';
+            row.parentNode.insertBefore(card, row); card.appendChild(row);
+            $$(':scope > p.desc', row).forEach(function (d) { d.className = 'ig-foot'; card.after(d); });
+            var cb = $('.cs-head input[type=checkbox]', row); if (cb) cb.classList.add('ios-sw');
+            var rg = $('.cs-range', row);
+            if (rg) {
+                var fill = function () { rg.style.setProperty('--p', ((rg.value - rg.min) / (rg.max - rg.min) * 100) + '%'); };
+                fill(); rg.addEventListener('input', fill); row.classList.add('has-range');
+            }
+        });
+        var th = $('#csThink', b);                     // 추론 길이: 세그먼트
+        if (th) {
+            var seg = document.createElement('div'); seg.className = 'ios-seg';
+            seg.innerHTML = THINK_KO.map(function (k, i) { return '<button type="button" data-i="' + i + '"' + (+th.value === i ? ' class="on"' : '') + '>' + k + '</button>'; }).join('');
+            seg.onclick = function (e) {
+                var x = e.target.closest('button'); if (!x || x.classList.contains('on')) return;
+                $$('button', seg).forEach(function (y) { y.classList.toggle('on', y === x); });
+                th.value = x.dataset.i; th.dispatchEvent(new Event('input'));
+            };
+            th.hidden = true; th.after(seg); th.closest('.cs-row').classList.remove('has-range'); th.closest('.cs-row').classList.add('has-seg');
+            var v = $('#csThinkV', b); if (v) v.hidden = true;
+        }
+        $$('.cs-sub', b).forEach(function (h) { h.className = 'ig-head'; });
     }
 
     // ---------------------------------------------------------------- 보이스톡 · 페이스톡 (Gemini Live 실시간 음성: 브라우저가 직접 연결, 1회용 임시 키는 Actions가 만들어 줌)
@@ -2641,7 +2676,7 @@
             fld('rp.style', '출력 문체', '행동에서의 문체 (예: 소설체, 3인칭 지문, 감각 묘사 위주, 대사는 짧게)', 'area') +
             fld('rp.note', '작가 노트', '매 장면 직전에 넣는 지시 (가장 강하게 반영)', 'area') +
             fld('rp.format', '장면 형식 규칙', '비우면 기본: *지문* + 대사, 내 행동은 대신 쓰지 않음', 'area', { ph: '- 행동·표정·분위기는 *별표* 안에 3인칭 지문으로, 말은 별표 밖에.\n- {user}의 말·행동은 대신 쓰지 마.' }) +
-            fld('rp.cmds', '단축어', '한 줄에 하나, <code>!키 = 지시</code>. 행동에서 <code>!키 추가요청</code>으로 써요. 비우면 기본 !설 !롬 !만남', 'area', { ph: RP_CMDS }) +
+            fld('rp.cmds', '단축어', '한 줄에 하나, <code>!키 = 지시</code>. 행동에서 <code>!키 추가요청</code>으로 써요. 비우면 기본 !설 !롬 !만남 !사칭', 'area', { ph: RP_CMDS }) +
             fld('rp.first', '첫 장면', '행동이 비어 있을 때 {ai}이(가) 먼저 쓰는 장면', 'area') +
             fld('rp.len_on', '출력 길이 지침 쓰기', '', 'chk') +
             '<div class="grid2">' + fld('rp.len_min', '최소 글자', '', 'num', { min: 50, max: 10000, step: 50 }) + fld('rp.len_max', '최대 글자', '', 'num', { min: 50, max: 20000, step: 50 }) +
