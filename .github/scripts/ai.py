@@ -318,7 +318,7 @@ DEFAULTS = {
     'vertex_location': 'global',
     'status_auto': True,
     'weather_ai': '',
-    'ai_real_name': '',
+    'ai_real_name': '', 'wg_name': '',
     'now_auto': True,
     'loc_auto': False,
     'song_auto': True,
@@ -797,6 +797,64 @@ def sticker_names():
     return _STK[0]
 
 
+
+SONG_TAG = re.compile(r'\[\s*노래\s*[:：]\s*([^\]]+?)\s*\]')
+
+
+def song_split(raw):
+    t, _, a = raw.rpartition(' - ')
+    return (t.strip(), a.strip()) if t else (raw.strip(), '')
+
+
+def spotify_track(url):
+    """스포티파이 곡 링크 → 정확한 곡 정보 (키 있을 때만)"""
+    m = re.search(r'open\.spotify\.com/(?:intl-[a-z-]+/)?track/([A-Za-z0-9]+)', url or '')
+    cid, sec = (os.environ.get('SPOTIFY_CLIENT_ID') or '').strip(), (os.environ.get('SPOTIFY_CLIENT_SECRET') or '').strip()
+    if not (m and cid and sec):
+        return None
+    try:
+        req = urllib.request.Request('https://accounts.spotify.com/api/token', data=b'grant_type=client_credentials',
+                                     headers={'Authorization': 'Basic ' + base64.b64encode(f'{cid}:{sec}'.encode()).decode(),
+                                              'Content-Type': 'application/x-www-form-urlencoded'})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            tok = json.load(r)['access_token']
+        req = urllib.request.Request(f'https://api.spotify.com/v1/tracks/{m.group(1)}?market=KR', headers={'Authorization': 'Bearer ' + tok})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            x = json.load(r)
+        img = x['album'].get('images') or [{}]
+        return {'title': x['name'], 'artist': ', '.join(a['name'] for a in x['artists']),
+                'art': (img[-2] if len(img) > 1 else img[0]).get('url', ''), 'url': x['external_urls']['spotify'], 'src': 'spotify'}
+    except Exception as e:
+        print(f'[스포티파이 곡 안 됨] {type(e).__name__}')
+        return None
+
+
+def song_patch(pending, rows):
+    """내가 보낸 노래: 커버 · 가수 · 링크 채우기 / 캐릭터가 보낸 노래: 실제 곡 찾아 붙이기"""
+    meta = {}
+    for r in pending:
+        sg = r.get('song') or {}
+        m = SONG_TAG.fullmatch((r.get('text') or '').strip())
+        if not m or (sg.get('art') and sg.get('artist')):
+            continue
+        t, a = (sg.get('title'), sg.get('artist') or '') if sg.get('title') else song_split(m.group(1))
+        hit = spotify_track(sg.get('url')) or (find_song(t, a) if t else None)
+        if hit:
+            meta[r['id']] = hit
+    for r in rows:
+        m = SONG_TAG.fullmatch(r['text'].strip())
+        if m:
+            t, a = song_split(m.group(1))
+            r['song'] = find_song(t, a) or {'title': t, 'artist': a, 'url': 'https://open.spotify.com/search/' + urllib.parse.quote(f'{t} {a}'.strip())}
+    return {'song_meta': meta} if meta else {}
+
+
+
+SONG_SHARE_RULE = ('\n- {user}이(가) 보낸 [노래: 제목 - 가수] 는 스포티파이로 노래를 공유한 거야 (실제로 들어보라고 보낸 것). '
+                   '아는 곡이면 곡 얘기로 자연스럽게 반응하고, 잘 모르는 곡이면 아는 척하지 말고 들어볼게 · 무슨 느낌이야? 처럼 반응해. '
+                   '너도 정말 들려주고 싶은 곡이 생기면 아주 가끔 말풍선 하나를 통째로 [노래: 제목 - 가수] 로 보낼 수 있어 (반드시 실제로 발매된 곡, 다른 글과 섞지 말고).')
+
+
 def sticker_rule():
     n = sticker_names()
     if not n:
@@ -858,6 +916,7 @@ def bubbles(cfg, text):
     text = CALL.sub(lambda m: f'\n[{m.group(1)}]\n', text)
     text = PAY.sub(lambda m: f'\n{m.group(0)}\n', text)
     text = STK.sub(lambda m: f'\n{m.group(0)}\n', text)
+    text = SONG_TAG.sub(lambda m: f'\n{m.group(0)}\n', text)
     parts = []
     for p in re.split(r'\n+', text):
         p = re.sub(rf'^{name}\s*[:：]\s*', '', p.strip()).strip().strip('"“”').strip()
@@ -866,11 +925,11 @@ def bubbles(cfg, text):
     if C(cfg, 'one_sentence'):      # 말풍선 하나에 한 문장
         out = []
         for p in parts:
-            out += [p] if PHOTO.fullmatch(p) or CALL.fullmatch(p) or PAY.fullmatch(p) or STK.fullmatch(p) else [x.strip() for x in SENT_END.split(p) if x.strip()]
+            out += [p] if PHOTO.fullmatch(p) or CALL.fullmatch(p) or PAY.fullmatch(p) or STK.fullmatch(p) or SONG_TAG.fullmatch(p) else [x.strip() for x in SENT_END.split(p) if x.strip()]
         parts = out
     while len(parts) > limit:       # 넘치면 뒤에서부터 옆 말풍선과 합침 (말이 잘리지 않게, 사진은 따로)
         i = next((i for i in range(len(parts) - 1, 0, -1)
-                  if not any(X.fullmatch(parts[j]) for X in (PHOTO, CALL, PAY, STK) for j in (i, i - 1))), None)
+                  if not any(X.fullmatch(parts[j]) for X in (PHOTO, CALL, PAY, STK, SONG_TAG) for j in (i, i - 1))), None)
         if i is None:
             parts = parts[:limit]
             break
@@ -1106,7 +1165,7 @@ def make_chat(store, cfg):
               f"- 말풍선마다 줄을 바꿔. 메시지 본문만 (이름표·시각 표시 없이).\n"
               f"{REPLY_RULE}"
               f"{reply_style(cfg, pending, target)}"
-              f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}" + (f"\n{names(cfg, PAY_RULE)}" if PAY_ON[0] else '') + names(cfg, sticker_rule())
+              f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}" + (f"\n{names(cfg, PAY_RULE)}" if PAY_ON[0] else '') + names(cfg, sticker_rule()) + names(cfg, SONG_SHARE_RULE)
               + '\n' + names(cfg, REACT_RULE.replace('{set}', REACT_SET[IMSG[0]]))
               + (f"\n{names(cfg, CALL_RULE)}" if str(C(cfg, 'call_ai')) != 'off' else ''))
     if imgs:
@@ -1151,6 +1210,7 @@ def make_chat(store, cfg):
             if rid not in patch['react']:
                 patch['react'][rid] = v[:8]
     patch.update(todo_patch(patch['chat']))
+    patch.update(song_patch(pending, patch['chat']))
     mem = make_memory(store, cfg, extra_chat=patch['chat'])
     if mem:
         patch.update(mem)
@@ -1607,7 +1667,7 @@ def notify(patch):
         body, tag = '🔔 알림이 잘 와요', 'ping'
     elif patch.get('chat'):
         # 말풍선마다 알림 하나씩 (카톡처럼)
-        body = ['사진' if PHOTO.fullmatch(r['text']) else '이모티콘' if STK.fullmatch(r['text']) else ('📞 ' + r['text'].strip('[] ') + '이 왔어요') if CALL.fullmatch(r['text']) else r['text']
+        body = ['사진' if PHOTO.fullmatch(r['text']) else '이모티콘' if STK.fullmatch(r['text']) else ('🎵 ' + song_split(SONG_TAG.fullmatch(r['text']).group(1))[0]) if SONG_TAG.fullmatch(r['text']) else ('📞 ' + r['text'].strip('[] ') + '이 왔어요') if CALL.fullmatch(r['text']) else r['text']
                 for r in patch['chat']]
         tag = 'chat'
     elif patch.get('letter'):
@@ -1778,7 +1838,7 @@ def widget_data(store, cfg):
     lt = max(store['letters']) if store['letters'] else ''
     first = next((x.strip() for x in ((store['letters'].get(lt) or {}).get('body') or '').split('\n') if x.strip()), '')
     return {
-        'name': C(cfg, 'ai_name'), 'first': first_name(cfg), 'user': C(cfg, 'user_name'), 'av': cfg.get('ai_photo') or '',
+        'name': str(C(cfg, 'wg_name')).strip() or C(cfg, 'ai_name'), 'first': str(C(cfg, 'wg_name')).strip() or first_name(cfg), 'user': C(cfg, 'user_name'), 'av': cfg.get('ai_photo') or '',
         'status': ((store.get('status') or {}).get('text') or ''),
         'dday': dday, 'since': since,
         'now': {k: v for k, v in (store.get('now') or {}).items() if k in ('doing', 'place', 'mood', 'think', 'miss', 'at')},
@@ -1895,6 +1955,10 @@ def apply(store, patch):
     for r in patch.get('chat') or []:
         if r['id'] not in ids:
             store['chat'].append(r)
+    for rid, v in (patch.get('song_meta') or {}).items():      # 내가 보낸 노래: 커버 · 링크 (내가 붙인 링크는 그대로)
+        for r in store['chat']:
+            if r.get('id') == rid:
+                r['song'] = dict(v, **{k: x for k, x in (r.get('song') or {}).items() if k == 'url' and x})
     for rid, v in (patch.get('react') or {}).items():
         for r in store['chat']:
             if r.get('id') == rid:

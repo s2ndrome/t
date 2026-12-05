@@ -914,3 +914,26 @@ span.rw-av { display: grid; place-items: center; background: #dfe9f1; color: #5d
 /* 아이메시지 읽음 표시 */
 .imsg-read { text-align: right; font-size: 11px; color: #8e8e93; margin: 2px 14px 4px 0; }
 .imsg-read b { font-weight: 600; }
+
+/* 노래 카드 (스포티파이) */
+.bub.songcard { display: flex; align-items: center; gap: 10px; width: 236px; max-width: 100%; padding: 9px; border: 0; border-image: none; border-radius: 12px;
+  background: #fff; color: #191919; cursor: pointer; box-shadow: 0 1px 2px rgba(0,0,0,.08); white-space: normal; }
+.songcard .sc-art, .sn-prev .sc-art { width: 54px; height: 54px; flex: none; border-radius: 6px; overflow: hidden; background: #1db954; display: grid; place-items: center; }
+.songcard .sc-art img, .sn-prev .sc-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.songcard .sc-art .pg, .sn-prev .sc-art .pg { width: 26px; height: 26px; color: #fff; stroke: #fff; }
+.songcard .sc-tx, .sn-prev .sc-tx { min-width: 0; display: flex; flex-direction: column; gap: 1px; text-align: left; }
+.songcard b, .sn-prev b { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.songcard small, .sn-prev small { font-size: 12px; color: #7a7a7a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.songcard em { font-style: normal; font-size: 11px; font-weight: 600; color: #1aa34a; margin-top: 4px; display: flex; align-items: center; gap: 4px; }
+.songcard .sc-sp { width: 11px; height: 11px; border-radius: 50%; background: #1db954; display: inline-block; }
+.song-new { display: flex; flex-direction: column; gap: 8px; padding: 4px 2px 6px; }
+.sn-prev { display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid #eceef1; border-radius: 12px; opacity: .5; }
+.sn-prev.on { opacity: 1; }
+.song-new input { width: 100%; box-sizing: border-box; border: 1px solid #dfe3e8; border-radius: 10px; padding: 11px 12px; font-size: 15px; background: #fff; color: #191919; outline: 0; }
+.song-new input:focus { border-color: #1db954; }
+.sn-tip { margin: 0; font-size: 12px; color: #8a8f98; line-height: 1.5; }
+.sn-btns { display: flex; gap: 8px; margin-top: 4px; }
+.sn-btns button { flex: 1; border: 0; border-radius: 12px; padding: 13px; font-size: 15px; font-weight: 700; }
+.sn-find { background: #f1f2f4; color: #374151; }
+.sn-go { background: #1db954; color: #fff; }
+.sn-go:disabled { background: #f3f3f3; color: #b0b0b0; }

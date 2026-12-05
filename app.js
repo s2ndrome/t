@@ -28,7 +28,7 @@
         nudge: false, nudge_hours: 6, nudge_quiet: '0-8', nudge_max: 2, nudge_mode: 'gap', nudge_per_day: 3, short_style: 'some', status_auto: true,
         short_every: 10, short_count: 12, short_chars: 150, web_search: false, safety: 'off',
         call_model: 'gemini-3.8-live', call_voice: 'Charon', call_ai: 'some', call_note: '', call_captions: true, call_provider: 'auto', call_location: 'us-central1', eleven_agent: '', eleven_voice: '', call_face: 'same',
-        call_bargein: false, call_wait: '450', ai_real_name: '', now_auto: true, loc_auto: false, song_auto: true, weather_ai: '', weather_user: '', call_first_out: '응, 여보세요?', call_first_in: '어, 받았네.',
+        call_bargein: false, call_wait: '450', ai_real_name: '', wg_name: '', now_auto: true, loc_auto: false, song_auto: true, weather_ai: '', weather_user: '', call_first_out: '응, 여보세요?', call_first_in: '어, 받았네.',
         rp: { style: '', user_note: '', note: '', first: '', format: '', models: [], think: '', history: 20, kakao: 15, cmds: '',
               len_on: true, len_min: 700, len_max: 1200, max_tokens: 8192, web: false }
     };
@@ -457,6 +457,62 @@
         if (tab === 'chat' && document.visibilityState === 'visible') markSeen();
         $('#toBottom').hidden = nearBottom();
     }
+    // 노래 공유: [노래: 제목 - 가수] + row.song {title, artist, art, url} → 스포티파이 카드 (나 · 캐릭터 둘 다)
+    var SONG_RE = /^\[\s*노래\s*[:：]\s*([^\]]+?)\s*\]$/;
+    function songOf(m) {
+        var mm = SONG_RE.exec(visible(m.text) || ''), raw = mm ? mm[1] : '', k = raw.lastIndexOf(' - ');
+        var s = m.song || {}, t = s.title || (k > 0 ? raw.slice(0, k) : raw).trim(), a = s.artist || (k > 0 ? raw.slice(k + 3) : '').trim();
+        return { title: t, artist: a, art: s.art || '', url: s.url || 'https://open.spotify.com/search/' + encodeURIComponent((t + ' ' + a).trim()) };
+    }
+    function songHTML(m) {
+        var s = songOf(m);
+        return '<div class="bub songcard" data-song="' + esc(s.url) + '"><span class="sc-art">' + (s.art ? '<img src="' + esc(s.art) + '" alt="" referrerpolicy="no-referrer">' : pg('music')) + '</span>' +
+            '<span class="sc-tx"><b>' + esc(s.title) + '</b><small>' + esc(s.artist || '노래') + '</small><em><i class="sc-sp"></i>Spotify에서 듣기</em></span></div>';
+    }
+    var SP_TRACK = /open\.spotify\.com\/(?:intl-[a-z-]+\/)?track\/([A-Za-z0-9]+)/;
+    function songSend() {
+        var b = sheet('노래 보내기', '<div class="song-new">' +
+            '<div class="sn-prev"><span class="sc-art">' + pg('music') + '</span><span class="sc-tx"><b>제목</b><small>가수</small></span></div>' +
+            '<input class="sn-url" placeholder="스포티파이 링크 붙여넣기 (선택)" autocomplete="off" inputmode="url">' +
+            '<input class="sn-t" maxlength="80" placeholder="제목" autocomplete="off">' +
+            '<input class="sn-a" maxlength="60" placeholder="가수" autocomplete="off">' +
+            '<p class="sn-tip">스포티파이에서 곡의 <b>공유 → 링크 복사</b> 후 위에 붙여넣으면 제목 · 커버가 채워져요. 제목 · 가수만 써도 돼요 (커버 · 링크는 보낸 뒤 자동으로 찾아요).</p>' +
+            '<div class="sn-btns"><button type="button" class="sn-find">스포티파이에서 찾기</button><button type="button" class="sn-go" disabled>보내기</button></div></div>');
+        var u = $('.sn-url', b), t = $('.sn-t', b), a = $('.sn-a', b), go = $('.sn-go', b), art = '', link = '', seq = 0;
+        function prev() {
+            var p = $('.sn-prev', b);
+            $('.sc-art', p).innerHTML = art ? '<img src="' + esc(art) + '" alt="" referrerpolicy="no-referrer">' : pg('music');
+            $('b', p).textContent = t.value.trim() || '제목'; $('small', p).textContent = a.value.trim() || '가수';
+            p.classList.toggle('on', !!t.value.trim());
+            go.disabled = !t.value.trim();
+        }
+        u.oninput = async function () {
+            var v = u.value.trim(), mt = SP_TRACK.exec(v), my = ++seq;
+            link = /^https?:\/\/(open\.spotify\.com|spotify\.link)\//.test(v) ? v.split(/\s/)[0] : '';
+            if (!mt) { if (v && !link) toast('스포티파이 곡 링크가 아니에요'); return; }
+            link = 'https://open.spotify.com/track/' + mt[1];
+            try {
+                var r = await fetch('https://open.spotify.com/oembed?url=' + encodeURIComponent(link));
+                var d = await r.json(); if (my !== seq) return;
+                if (d.title && !t.value.trim()) t.value = d.title;
+                art = d.thumbnail_url || ''; prev();
+                if (!a.value.trim()) a.focus();
+            } catch (e) { if (my === seq) toast('곡 정보를 못 읽었어요. 제목 · 가수를 써 주세요'); }
+        };
+        t.oninput = a.oninput = prev;
+        $('.sn-find', b).onclick = function () { window.open('https://open.spotify.com/search/' + encodeURIComponent((t.value + ' ' + a.value).trim()), '_blank'); };
+        go.onclick = async function () {
+            var tt = t.value.replace(/[\[\]]/g, ' ').trim(), aa = a.value.replace(/[\[\]]/g, ' ').trim();
+            if (!tt) return;
+            $('#sheet').hidden = true;
+            var song = { title: tt, artist: aa };
+            if (art) song.art = art;
+            if (link) song.url = link;
+            await save({ id: uid('m'), from: 'me', text: '[노래: ' + tt + (aa ? ' - ' + aa : '') + ']', at: stamp(), song: song });
+        };
+        prev();
+        setTimeout(function () { u.focus(); }, 50);
+    }
     function rowHTML(m, first, last, retry) {
         var me = m.from === 'me', vis = visible(m.text), body = '';
         if (m.img) body += '<div class="pic' + (m.land ? ' land' : '') + '" data-img="' + esc(m.img) + '"><img alt=""' + (m._url ? ' src="' + m._url + '"' : '') + '></div>';
@@ -481,10 +537,11 @@
             body += payHTML(m, me, PAY_RE.exec(vis));
             vis = '';
         } else if (window.Stk && Stk.is(vis)) { body += Stk.html(vis); vis = '';
+        } else if (SONG_RE.test(vis)) { body += songHTML(m); vis = '';
         } else if (!me && PHOTO_RE.test(vis)) body += '<div class="pic photo-card"><span class="cam">' + pg('camera') + '</span><span>' + esc(PHOTO_RE.exec(vis)[1]) + '</span></div>';
         else if (vis) { var fxn = fxOf(m, vis); body += '<div class="bub txt' + (fxn === 'ink' && !inkShown[m.id] ? ' ink' : '') + '"' + (fxn ? ' data-fx="' + fxn + '" data-fxid="' + esc(m.id) + '"' : '') + '>' + linkify(vis) + (fxn === 'ink' ? '<i class="ink-dust"></i>' : '') + '</div>'; }
         if (m.audio) body += '<div class="bub voice" data-audio="' + esc(m.audio) + '"' + (m._url ? ' data-url="' + m._url + '"' : '') + '><span class="pl">▶</span><span class="wave"></span><span>' + dur(m.dur) + '</span></div>';
-        if (!m.img && !m.audio && !vis && !m.call && !cm && !(window.Stk && Stk.is(visible(m.text))) && !TODO_RE.test(visible(m.text)) && !PAY_RE.test(visible(m.text)) && !m._receipt) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
+        if (!m.img && !m.audio && !vis && !m.call && !cm && !(window.Stk && Stk.is(visible(m.text))) && !SONG_RE.test(visible(m.text)) && !TODO_RE.test(visible(m.text)) && !PAY_RE.test(visible(m.text)) && !m._receipt) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
         var unread = me && !m._receipt && m.at > (store.answered_upto || '') && m.at > readMark && !oocOnly(m.text);
         var meta = '<span class="meta">' + (unread && !isImsg() ? '<span class="one">1</span>' : '') + (m.fav ? '<span class="fav">♥</span>' : '') +
             (last ? '<span>' + timeLabel(m.at) + '</span>' : '') + '</span>';
@@ -531,6 +588,7 @@
         var rxb = e.target.closest('[data-rx]'); if (rxb) { var rm = store.chat.find(function (r) { return r.id === rxb.dataset.rx; }); if (rm) rxWho(rm); return; }
         if (e.target.closest('.bub.todocard')) { show('todo'); return; }
         var pc = e.target.closest('.bub.paycard'); if (pc) { payOpen(pc.dataset.pay); return; }
+        var sgc = e.target.closest('.bub.songcard'); if (sgc) { window.open(sgc.dataset.song, '_blank'); return; }
         var cc = e.target.closest('.bub.callcard');
         if (cc) {
             var inId = cc.dataset.callin, im = inId && store.chat.find(function (r) { return r.id === inId; });
@@ -618,7 +676,7 @@
     });
     $('#btnPhoto').onclick = function () {
         var r = this.getBoundingClientRect();
-        menu(r.left, r.top - 150, [['사진', function () { $('#photoIn').click(); }, 'image'], ['음성 파일', function () { $('#audioIn').click(); }, 'music']].concat(payOn() ? [['송금', paySend, 'won']] : []));
+        menu(r.left, r.top - (payOn() ? 196 : 152), [['사진', function () { $('#photoIn').click(); }, 'image'], ['음성 파일', function () { $('#audioIn').click(); }, 'mic'], ['노래', songSend, 'music']].concat(payOn() ? [['송금', paySend, 'won']] : []));
     };
     $('#audioIn').onchange = function () { var f = this.files[0]; this.value = ''; if (f) sendAudio(f); };
     $('#photoIn').onchange = function () { var f = this.files[0]; this.value = ''; if (f) sendPhoto(f); };
@@ -738,6 +796,7 @@
         if (!ooc) arm();
         var row = { id: m.id, from: 'me', text: m.text, at: m.at };
         if (m.fx) row.fx = m.fx;
+        if (m.song) row.song = m.song;
         if (m.img) { row.img = m.img; row.land = !!m.land; }
         if (m.audio) { row.audio = m.audio; row.dur = m.dur; }
         try {
@@ -1245,6 +1304,7 @@
         if (TODO_RE.test(visible(m.text))) { var tq = TODO_RE.exec(visible(m.text)); return (tq[1] === '완료' ? '할 일 완료: ' : '할 일: ') + tq[2]; }
         var v = visible(m.text);
         if (window.Stk && Stk.is(v)) return '이모티콘';
+        if (SONG_RE.test(v)) return '🎵 ' + songOf(m).title;
         if (PHOTO_RE.test(v)) return '사진';
         return v || 'OOC';
     }
@@ -1450,7 +1510,7 @@
 
     // ---------------------------------------------------------------- 채팅 설정 (케이브덕 종량제 설정처럼: 모델 · 토큰 · 추론 · 길이 · 기억)
     var MODELS = [['gemini-4-hydrogen', '하이드로젠'], ['gemini-4-carbon', '카본'], ['gemini-4-argon', '아르곤'],
-                  ['gemini-4-neon', '네온'], ['claude-opus-5-5', '오푸스 5.5']];
+                  ['gemini-4-neon', '네온'], ['gemini-3.8-flash', '3.8 플래시'], ['claude-opus-5-5', '오푸스 5.5']];
     var TOK = [1024, 2048, 4096, 8192, 16384, 32768, 65536], THINKS = ['off', 'low', 'medium', 'high'], THINK_KO = ['끄기', '낮음', '보통', '높음'];
     var csQueue = {}, csTimer = null;
     function csSet(path, v) {           // 바로 저장 (0.6초 모아서)
@@ -2302,6 +2362,7 @@
             wgColorsHTML() +
             fld('wcss', '위젯 CSS', '진짜 CSS 를 아이폰 위젯에 맞게 비슷하게 읽어서 입혀요 (Scriptable 은 원래 CSS 를 못 써서 자주 쓰는 속성만 돼요). 위 색보다 나중에 적용돼요.', 'area', { ph: "/* 예시 */\n.widget { background: linear-gradient(#fff0f5, #ffd6e7); }\n.now { background: rgba(255,255,255,.7); border: 2px solid #ff8fb1; border-radius: 22px; }\n.doing { font-size: 17px; color: #5a2340; }\n.heart { color: #ff3366; }\n.medium .think { display: none; }" }) +
             '<details class="dc-help"><summary>위젯 클래스 · 속성 보기</summary><table><tr><td><code>.widget</code></td><td>위젯 전체 (배경 · padding · background-image)</td></tr><tr><td><code>.header</code></td><td>위쪽 줄 (프사 · 이름 · D+)</td></tr><tr><td><code>.avatar</code></td><td>프사 (width · border-radius)</td></tr><tr><td><code>.name / .status</code></td><td>이름 / 상태메시지</td></tr><tr><td><code>.dday</code></td><td>D+ 칩 (배경 · 글자색)</td></tr><tr><td><code>.now</code></td><td>지금 카드 (상자)</td></tr><tr><td><code>.now-label / .now-time</code></td><td>"지금 OO은" / "몇 분 전"</td></tr><tr><td><code>.doing / .place</code></td><td>하는 일 / 있는 곳</td></tr><tr><td><code>.think</code></td><td>속마음 한 줄</td></tr><tr><td><code>.mood</code></td><td>기분 칩</td></tr><tr><td><code>.miss</code></td><td>"보고 싶음" 글자</td></tr><tr><td><code>.hearts / .heart / .heart-empty</code></td><td>하트 줄 / 찬 하트 / 빈 하트</td></tr><tr><td><code>.song</code></td><td>오늘의 노래 카드 (상자)</td></tr><tr><td><code>.song-cover / .song-play</code></td><td>앨범 그림 / 재생 아이콘</td></tr><tr><td><code>.song-label / .song-title / .song-artist / .song-say</code></td><td>노래 글자들</td></tr><tr><td><code>.todos / .todo-title / .todo-left</code></td><td>할 일 묶음 / 제목 / 남은 개수</td></tr><tr><td><code>.todo / .todo-done / .todo-icon / .todo-by</code></td><td>할 일 줄 / 끝낸 것 / 동그라미 / 누가 넣었는지</td></tr><tr><td><code>.footer</code></td><td>맨 아래 줄</td></tr><tr><td><code>.weather / .weather-icon</code></td><td>날씨 글자 / 아이콘</td></tr><tr><td><code>.distance / .last-talk</code></td><td>거리 / 마지막 연락</td></tr><tr><td><code>.small .X / .medium .X / .large .X</code></td><td>그 크기 위젯에서만</td></tr></table><p class="desc"><b>되는 속성</b>: background (색 · linear-gradient(to right, 색, 색)) · background-image: url(https://…) (.widget 만) · color · border (2px solid 색) · border-color · border-width · border-radius · padding · font-size · font-weight · font-family (아이폰 글꼴 이름 · rounded) · opacity · text-align · max-lines · width (그림) · display: none (숨기기)</p></details>' +
+            fld('wg_name', '위젯에 보일 이름', '‘지금 OO는’ · ‘OO의 추천’처럼 위젯에서 부르는 이름. 비우면 실제 이름 (없으면 카톡 이름)', 'text', { ph: '예: 자기 · 애기' }) +
             fld('anniv', '처음 만난 날 (D+)', '비우면 첫 대화 날부터 세요', 'text', { ph: '2026-01-01' }) +
             fld('now_auto', '캐릭터의 지금 · 속마음 정하기', '2~4시간마다 캐릭터 설정 · 시각 · 날씨 · 최근 대화를 보고 AI가 한 번 정해요 (가벼운 모델로 하루 6~10번)', 'chk') +
             fld('song_auto', '오늘의 노래', '아침마다 캐릭터가 실제로 있는 곡을 하나 골라요 (검색해서 확인). 위젯에서 누르면 스포티파이로 열려요. 위젯 편집 → Parameter 에 노래 라고 쓰면 노래만 크게 보여요', 'chk') +
