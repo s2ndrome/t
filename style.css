@@ -925,7 +925,7 @@ span.rw-av { display: grid; place-items: center; background: #dfe9f1; color: #5d
 .songcard b, .sn-prev b { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .songcard small, .sn-prev small { font-size: 12px; color: #7a7a7a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .songcard em { font-style: normal; font-size: 11px; font-weight: 600; color: #1aa34a; margin-top: 4px; display: flex; align-items: center; gap: 4px; }
-.songcard .sc-sp { width: 11px; height: 11px; border-radius: 50%; background: #1db954; display: inline-block; }
+.songcard .sc-dot { width: 11px; height: 11px; border-radius: 50%; background: #1db954; display: inline-block; }
 .song-new { display: flex; flex-direction: column; gap: 8px; padding: 4px 2px 6px; }
 .sn-prev { display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid #eceef1; border-radius: 12px; opacity: .5; }
 .sn-prev.on { opacity: 1; }
@@ -937,5 +937,9 @@ span.rw-av { display: grid; place-items: center; background: #dfe9f1; color: #5d
 .sn-find { background: #f1f2f4; color: #374151; }
 .sn-go { background: #1db954; color: #fff; }
 .sn-go:disabled { background: #f3f3f3; color: #b0b0b0; }
-.songcard em.sc-yt { color: #e1251b; } .songcard em.sc-yt .sc-sp { background: #ff0033; }
-.songcard em.sc-am { color: #e0245e; } .songcard em.sc-am .sc-sp { background: #fa2d48; }
+.songcard em.sc-yt { color: #e1251b; } .songcard em.sc-yt .sc-dot { background: #ff0033; }
+.songcard em.sc-am { color: #e0245e; } .songcard em.sc-am .sc-dot { background: #fa2d48; }
+/* 노래 카드: 넓은 화면 · 테마에서 글자가 한 글자씩 꺾이던 것 */
+.bub.songcard .sc-tx { flex: 1 1 auto; min-width: 0; }
+.bub.songcard em { white-space: nowrap; overflow-wrap: normal; word-break: keep-all; align-self: stretch; flex-wrap: nowrap; }
+.bub.songcard em .sc-dot { flex: none; }

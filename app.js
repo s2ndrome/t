@@ -467,7 +467,7 @@
     function songHTML(m) {
         var s = songOf(m);
         return '<div class="bub songcard" data-song="' + esc(s.url) + '"><span class="sc-art">' + (s.art ? '<img src="' + esc(s.art) + '" alt="" referrerpolicy="no-referrer">' : pg('music')) + '</span>' +
-            '<span class="sc-tx"><b>' + esc(s.title) + '</b><small>' + esc(s.artist || '노래') + '</small><em class="sc-' + songSvc(s.url)[0] + '"><i class="sc-sp"></i>' + songSvc(s.url)[1] + '에서 듣기</em></span></div>';
+            '<span class="sc-tx"><b>' + esc(s.title) + '</b><small>' + esc(s.artist || '노래') + '</small><em class="sc-' + songSvc(s.url)[0] + '"><i class="sc-dot"></i>' + songSvc(s.url)[1] + '에서 듣기</em></span></div>';
     }
     function songSvc(u) {
         return /music\.youtube\.com|youtube\.com|youtu\.be/.test(u || '') ? ['yt', 'YouTube Music'] : /music\.apple\.com|itunes\.apple\.com/.test(u || '') ? ['am', 'Apple Music'] : ['sp', 'Spotify'];
