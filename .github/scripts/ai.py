@@ -1306,11 +1306,11 @@ def make_now(store, cfg):
     sp = system_prompt(cfg, scan_text(store, cfg))
     retry = {'now': dict(prev, next=stamp(t + timedelta(hours=1)))}
     try:
-        text, model = gemini(models(cfg, 'light'), sp, prompt, think_level='low', temperature=0.9, max_tokens=1024)
+        text, model = gemini(models(cfg, 'light'), sp, prompt, think_level=think(cfg, 'chat'), **dict(gen(cfg, 'chat'), temperature=0.9))
         m = re.search(r'\{[\s\S]*\}', regex(cfg, text) or '')
         d = json.loads(m.group(0)) if m else {}
     except (SystemExit, Exception) as e:
-        print(f'[지금 모습 못 정함] {type(e).__name__}')
+        print(f'[지금 모습 못 정함] {type(e).__name__}: {str(getattr(e, "code", "") or e)[:300]}')
         return retry
     out = {k: clip(re.sub(r'\s+', ' ', str(d.get(k) or '')).strip(), n) for k, n in (('doing', 24), ('place', 16), ('mood', 14), ('think', 60))}
     if not out['doing']:
@@ -1398,11 +1398,11 @@ def make_song(store, cfg):
     extra = ''
     for _ in range(4):
         try:
-            text, model = gemini(models(cfg, 'light'), sp, base + extra, think_level='low', temperature=1.0, max_tokens=1024)
+            text, model = gemini(models(cfg, 'light'), sp, base + extra, think_level=think(cfg, 'chat'), **dict(gen(cfg, 'chat'), temperature=1.0))
             m = re.search(r'\{[\s\S]*\}', text or '')
             d = json.loads(m.group(0)) if m else {}
         except (SystemExit, Exception) as e:
-            print(f'[오늘의 노래 못 고름] {type(e).__name__}')
+            print(f'[오늘의 노래 못 고름] {type(e).__name__}: {str(getattr(e, "code", "") or e)[:300]}')
             return {'song_retry': stamp(t + timedelta(hours=2))}
         title, artist = str(d.get('title') or '').strip(), str(d.get('artist') or '').strip()
         hit = find_song(title, artist) if title and artist else None
