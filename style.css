@@ -984,3 +984,19 @@ span.rw-av { display: grid; place-items: center; background: #dfe9f1; color: #5d
 .call.ios.face:not(.ph-incoming) .call-btns .off i { background: #fff; color: #111; }
 .call.ios:not(.face):not(.ph-incoming) .call-btns button:nth-child(1) { grid-column: 1; grid-row: 1; }
 .call.ios:not(.face):not(.ph-incoming) .call-btns button:nth-child(2) { grid-column: 3; grid-row: 1; }
+
+/* 동영상 */
+.pic.vid { position: relative; background: #1d1f22; min-width: 140px; min-height: 120px; cursor: pointer; }
+.pic.vid img { display: block; }
+.pic.vid img:not([src]) { width: 160px; height: 200px; }
+.pic.vid.land img:not([src]) { width: 220px; height: 130px; }
+.pic.vid .vplay { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: 44px; height: 44px; border-radius: 50%;
+  background: rgba(0,0,0,.45); color: #fff; display: grid; place-items: center; font-size: 17px; padding-left: 3px; box-sizing: border-box; }
+.pic.vid .vdur { position: absolute; right: 7px; bottom: 6px; color: #fff; font-size: 11.5px; font-weight: 600; text-shadow: 0 1px 3px rgba(0,0,0,.6); font-variant-numeric: tabular-nums; }
+.pic.vid .vspin { width: 20px; height: 20px; border: 2.5px solid rgba(255,255,255,.35); border-top-color: #fff; border-radius: 50%; animation: vspin .8s linear infinite; margin-left: -3px; }
+@keyframes vspin { to { transform: rotate(360deg); } }
+.vview { position: fixed; inset: 0; z-index: 95; background: rgba(0,0,0,.92); display: grid; place-items: center; }
+.vview video { max-width: 100vw; max-height: 86vh; }
+.vview-load { color: #ccc; font-size: 14px; }
+.vview-x { position: absolute; top: calc(env(safe-area-inset-top) + 12px); right: 12px; width: 40px; height: 40px; border-radius: 50%; border: 0; background: rgba(255,255,255,.15); color: #fff; display: grid; place-items: center; z-index: 1; }
+.vview-x .pg { width: 22px; height: 22px; }

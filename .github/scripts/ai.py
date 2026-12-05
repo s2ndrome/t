@@ -724,7 +724,7 @@ def load_store():
             t += {'recv': ' (상대가 받음)', 'back': ' (상대가 안 받고 돌려보냄)'}.get(r.get('pay_state'), ' (상대가 아직 안 받음)')
         elif PAY.fullmatch(t) and r.get('pay_state') == 'back':
             t += ' (돌려보냄)'
-        if r.get('from') == 'me' and not t and not r.get('img') and not r.get('audio'):
+        if r.get('from') == 'me' and not t and not r.get('img') and not r.get('audio') and not r.get('video'):
             continue
         view.append(dict(r, text=t))
     s['view'] = view
@@ -749,6 +749,8 @@ def history(store, cfg, n=None, days=None):
             return t + f"(사진을 보냄{' — 아래 첨부' if r.get('_new') else ''}) {r.get('text') or ''}".rstrip()
         if r.get('audio'):
             return t + f"(음성 메시지 {int(r.get('dur') or 0)}초{' — 아래 첨부' if r.get('_new') else ''}) {r.get('text') or ''}".rstrip()
+        if r.get('video'):
+            return t + f"(직접 찍은 영상 {int(r.get('dur') or 0)}초를 보냄{' — 아래 첨부' if r.get('_new') else ''}) {r.get('text') or ''}".rstrip()
         return t + r['text']
     return '\n'.join(line(r) for r in rows)
 
@@ -969,6 +971,24 @@ def new_audio(store, pending):
     return out[-2:]
 
 
+VTYPE = {'video/quicktime': 'video/mov', 'video/x-m4v': 'video/mp4'}
+
+
+def new_clips(store, pending):
+    """방금 보낸 동영상 (사이트가 1분 · 640px 로 줄여서 올림) → Gemini 첨부. 마지막 하나만"""
+    out = []
+    for r in store['view']:
+        if r.get('video') and r['id'] in pending:
+            r['_new'] = True
+            try:
+                with open(path(r['video']), encoding='utf-8') as f:
+                    vt = str(r.get('vtype') or 'video/mp4').split(';')[0]
+                    out = [{'inlineData': {'mimeType': VTYPE.get(vt, vt), 'data': base64.b64encode(unseal(f.read())).decode()}}]
+            except OSError:
+                log('[영상 못 읽음]')
+    return out
+
+
 YT_RE = re.compile(r'https?://(?:www\.|m\.|music\.)?(?:youtube\.com/(?:watch\?\S*?v=|shorts/|live/)|youtu\.be/)[\w-]{6,}\S*')
 
 
@@ -985,7 +1005,7 @@ def new_videos(cfg, pending):
 
 def bubble_target(cfg, pending):
     """이번 답장 말풍선 개수: 매번 최대로 꽉 채우지 않게, 내가 보낸 말 길이에 따라 무작위로 정함 (최대 개수는 상한)"""
-    n = sum(len(r.get('text') or '') for r in pending) + 40 * sum(1 for r in pending if r.get('img') or r.get('audio')) + 12 * (len(pending) - 1)
+    n = sum(len(r.get('text') or '') for r in pending) + 40 * sum(1 for r in pending if r.get('img') or r.get('audio') or r.get('video')) + 12 * (len(pending) - 1)
     w = ({1: 35, 2: 35, 3: 20, 4: 10} if n < 20 else
          {1: 15, 2: 35, 3: 30, 4: 15, 5: 5} if n < 80 else
          {2: 20, 3: 35, 4: 30, 5: 15})
@@ -1108,6 +1128,8 @@ def chat_turns(store, cfg, n, pending=()):
             t = ('(사진)' + (' ' + r['text'] if r.get('text') else ''))
         elif r.get('audio'):
             t = f"(음성 메시지 {int(r.get('dur') or 0)}초)"
+        elif r.get('video'):
+            t = f"(영상 {int(r.get('dur') or 0)}초)"
         else:
             t = r.get('text') or ''
         if prev and role == 'user' and r['at'] > prev and (datetime.fromisoformat(r['at']) - datetime.fromisoformat(prev)).total_seconds() > 3 * 3600:
@@ -1133,6 +1155,8 @@ def unread_block(cfg, pending):
             return '(사진)' + (' ' + r['text'] if r.get('text') else '')
         if r.get('audio'):
             return '(음성 메시지)'
+        if r.get('video'):
+            return '(영상)'
         return r.get('text') or ''
     lines = '\n'.join(f'{i + 1}. {one(r)}' for i, r in enumerate(pending))
     return (fix_josa(f"# 아직 답하지 않은 {u}의 메시지 {len(pending)}개 (보낸 순서대로)\n{lines}\n"
@@ -1154,6 +1178,7 @@ def make_chat(store, cfg):
     imgs = new_photos(store, {r['id'] for r in pending})
     voice = new_audio(store, {r['id'] for r in pending})
     video = new_videos(cfg, pending)
+    clips = new_clips(store, {r['id'] for r in pending})
     u = C(cfg, 'user_name')
     target = bubble_target(cfg, pending)
     turns = chat_turns(store, cfg, int(C(cfg, 'history')), pending)
@@ -1177,12 +1202,14 @@ def make_chat(store, cfg):
     tail = ''
     if voice:
         tail += fix_josa(f'\n- {u}이(가) 음성 메시지를 보냈어 (첨부). 직접 듣고 말한 내용·목소리 분위기에 맞게 반응해. 첨부가 안 보이면 들은 척하지 말고 잘 안 들린다고 해.')
+    if clips:
+        tail += fix_josa(f'\n- {u}이(가) 직접 찍은 영상을 보냈어 (첨부). 직접 보고 들은 뒤 화면 · 소리 내용에 맞게 반응해. 첨부가 안 보이면 본 척하지 말고 영상이 안 열린다고 해.')
     if video:
         tail += fix_josa(f'\n- {u}이(가) 보낸 유튜브 영상을 첨부했어. 직접 보고 내용에 맞게 반응해. 첨부가 안 보이면 본 척하지 말고 아직 못 봤다고 해.')
     base = system_prompt(cfg, scan_text(store, cfg))
     mk = lambda extra_text: SysPrompt(base.stable, '\n\n'.join(x for x in (base.rest, extra_text) if x))
     sys_p = mk(prompt + tail + note(cfg))
-    media = [voice + video]
+    media = [voice + clips + video]
 
     def once(more):
         if media[0]:
@@ -1193,7 +1220,7 @@ def make_chat(store, cfg):
                 log('[첨부 없이 다시]')        # 비공개 영상·형식 문제 등 → 첨부 빼고 한 번 더
                 SPENT.clear()
                 media[0] = []
-        miss = ('음성 메시지' if voice else '영상') if (voice or video) else ''
+        miss = ('음성 메시지' if voice else '영상') if (voice or video or clips) else ''
         lost = fix_josa(f'\n- {u}이(가) {miss}을(를) 보냈는데 열리지 않았어. 본 척·들은 척하지 말고 자연스럽게 말해.') if miss else ''
         return gemini(models(cfg, 'light'), mk(prompt + lost + more + note(cfg)), None, turns=turns, web=bool(C(cfg, 'web_search')),
                       think_level=think(cfg, 'chat'), images=imgs, **gen(cfg, 'chat'))
@@ -1770,7 +1797,7 @@ def make_memory(store, cfg, extra_chat=(), letter=None, force=False):
     mdl = models(cfg, 'light')
     call = f"- 캐릭터 이름: {a} (카톡 이름 '{nick}' 대신 꼭 이 이름으로 적기. 대화 속에서 누가 '{nick}'라고 부른 말은 인용해도 됨)\n" if a != nick else ''
     if rows or letter:
-        convo = '\n'.join(f"[{r['at'][5:16].replace('T', ' ')}] {a if r['from'] == 'ai' else u}: {r.get('text') or ('(음성)' if r.get('audio') else '(사진)')}" for r in rows[-300:])
+        convo = '\n'.join(f"[{r['at'][5:16].replace('T', ' ')}] {a if r['from'] == 'ai' else u}: {r.get('text') or ('(음성)' if r.get('audio') else '(영상)' if r.get('video') else '(사진)')}" for r in rows[-300:])
         lt = f"\n\n# 이 날 쓴 편지\n{letter[1]}" if letter else ''
         size = min(3000, max(150, int(C(cfg, 'short_chars')) * max(turns, 1)))
         prompt = (fix_josa(f"아래는 {a}와(과) {u}이(가) 나눈 대화의 한 구간이야. 이 구간에 있었던 일을 {size}자 안쪽으로 요약해 줘.\n") +

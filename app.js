@@ -558,6 +558,7 @@
     function rowHTML(m, first, last, retry) {
         var me = m.from === 'me', vis = visible(m.text), body = '';
         if (m.img) body += '<div class="pic' + (m.land ? ' land' : '') + '" data-img="' + esc(m.img) + '"><img alt=""' + (m._url ? ' src="' + m._url + '"' : '') + '></div>';
+        if (m.video) body += vidHTML(m);
         var cm = CALL_RE.exec(vis);
         if (m.call) {
             var ck = m.call === 'face' ? (isImsg() ? 'FaceTime' : '페이스톡') : (isImsg() ? '음성 통화' : '보이스톡');
@@ -583,7 +584,7 @@
         } else if (!me && PHOTO_RE.test(vis)) body += '<div class="pic photo-card"><span class="cam">' + pg('camera') + '</span><span>' + esc(PHOTO_RE.exec(vis)[1]) + '</span></div>';
         else if (vis) { var fxn = fxOf(m, vis); body += '<div class="bub txt' + (fxn === 'ink' && !inkShown[m.id] ? ' ink' : '') + '"' + (fxn ? ' data-fx="' + fxn + '" data-fxid="' + esc(m.id) + '"' : '') + '>' + linkify(vis) + (fxn === 'ink' ? '<i class="ink-dust"></i>' : '') + '</div>'; }
         if (m.audio) body += '<div class="bub voice" data-audio="' + esc(m.audio) + '"' + (m._url ? ' data-url="' + m._url + '"' : '') + '><span class="pl">▶</span><span class="wave"></span><span>' + dur(m.dur) + '</span></div>';
-        if (!m.img && !m.audio && !vis && !m.call && !cm && !(window.Stk && Stk.is(visible(m.text))) && !SONG_RE.test(visible(m.text)) && !TODO_RE.test(visible(m.text)) && !PAY_RE.test(visible(m.text)) && !m._receipt) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
+        if (!m.img && !m.audio && !m.video && !vis && !m.call && !cm && !(window.Stk && Stk.is(visible(m.text))) && !SONG_RE.test(visible(m.text)) && !TODO_RE.test(visible(m.text)) && !PAY_RE.test(visible(m.text)) && !m._receipt) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
         var unread = me && !m._receipt && m.at > (store.answered_upto || '') && m.at > readMark && !oocOnly(m.text);
         var meta = '<span class="meta">' + (unread && !isImsg() ? '<span class="one">1</span>' : '') + (m.fav ? '<span class="fav">♥</span>' : '') +
             (last ? '<span>' + timeLabel(m.at) + '</span>' : '') + '</span>';
@@ -621,6 +622,8 @@
             var rid = row.dataset.id; if (picked[rid]) delete picked[rid]; else picked[rid] = 1;
             row.classList.toggle('picked', !!picked[rid]); selCount(); return;
         }
+        var vd = e.target.closest('.pic.vid[data-video]'); if (vd) { openVideo(vd); return; }
+        if (e.target.closest('.pic.vid')) return;
         var pic = e.target.closest('.pic[data-img]');
         if (pic && $('img', pic).src) { var v = $('#viewer'); $('img', v).src = $('img', pic).src; v.hidden = false; return; }
         if (e.target.closest('[data-retry]')) { failed = false; filtered = false; runChat(); return; }
@@ -718,10 +721,98 @@
     });
     $('#btnPhoto').onclick = function () {
         var r = this.getBoundingClientRect();
-        menu(r.left, r.top - (payOn() ? 196 : 152), [['사진', function () { $('#photoIn').click(); }, 'image'], ['음성 파일', function () { $('#audioIn').click(); }, 'mic'], ['노래', songSend, 'music']].concat(payOn() ? [['송금', paySend, 'won']] : []));
+        menu(r.left, r.top - (payOn() ? 240 : 196), [['사진', function () { $('#photoIn').click(); }, 'image'], ['동영상', function () { $('#videoIn').click(); }, 'video'], ['음성 파일', function () { $('#audioIn').click(); }, 'mic'], ['노래', songSend, 'music']].concat(payOn() ? [['송금', paySend, 'won']] : []));
     };
     $('#audioIn').onchange = function () { var f = this.files[0]; this.value = ''; if (f) sendAudio(f); };
     $('#photoIn').onchange = function () { var f = this.files[0]; this.value = ''; if (f) sendPhoto(f); };
+    $('#videoIn').onchange = function () { var f = this.files[0]; this.value = ''; if (f) sendVideo(f); };
+
+    // ---------------------------------------------------------------- 동영상 보내기: 1분까지 · 긴 변 640px 로 줄여서 (저장소 · AI 첨부 크기 때문에)
+    var VMAX = 60, VRAW = 8e6;
+    function vidThumb(v) {
+        var s = Math.min(1, 480 / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas');
+        c.width = Math.max(2, Math.round(v.videoWidth * s)); c.height = Math.max(2, Math.round(v.videoHeight * s));
+        c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+        return new Promise(function (r) { c.toBlob(r, 'image/jpeg', 0.8); });
+    }
+    async function shrinkVideo(file, ac, onp) {
+        var url = URL.createObjectURL(file), v = document.createElement('video');
+        v.playsInline = true; v.preload = 'auto'; v.src = url;
+        try {
+            await new Promise(function (ok, no) { v.onloadeddata = ok; v.onerror = function () { no(new Error('이 영상은 열 수 없어요 (mp4 · mov 추천)')); }; });
+            var dur = v.duration || 0, land = v.videoWidth >= v.videoHeight;
+            await new Promise(function (ok) { v.onseeked = ok; v.currentTime = Math.min(0.2, dur / 2); setTimeout(ok, 1500); });
+            var thumb = await vidThumb(v);
+            if (file.size <= VRAW && dur <= VMAX + 0.5) return { blob: file, type: (file.type || 'video/mp4').split(';')[0], dur: dur, land: land, thumb: thumb };
+            if (!window.MediaRecorder || !HTMLCanvasElement.prototype.captureStream) throw new Error('이 브라우저는 영상을 줄일 수 없어요. 1분 · 8MB 이하로 보내 주세요');
+            var s = Math.min(1, 640 / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas');
+            c.width = Math.round(v.videoWidth * s / 2) * 2; c.height = Math.round(v.videoHeight * s / 2) * 2;
+            var g2 = c.getContext('2d'), stream = c.captureStream(24);
+            try { var src = ac.createMediaElementSource(v), dst = ac.createMediaStreamDestination(); src.connect(dst); dst.stream.getAudioTracks().forEach(function (t) { stream.addTrack(t); }); } catch (e) {}
+            var mime = ['video/mp4;codecs=avc1,mp4a', 'video/mp4', 'video/webm;codecs=vp8,opus', 'video/webm'].filter(function (t) { return MediaRecorder.isTypeSupported(t); })[0] || '';
+            var mr = new MediaRecorder(stream, Object.assign({ videoBitsPerSecond: 900000, audioBitsPerSecond: 64000 }, mime ? { mimeType: mime } : {})), chunks = [];
+            mr.ondataavailable = function (e) { if (e.data && e.data.size) chunks.push(e.data); };
+            var end = Math.min(dur, VMAX), done = new Promise(function (ok) { mr.onstop = ok; });
+            v.currentTime = 0; await new Promise(function (ok) { v.onseeked = ok; setTimeout(ok, 1500); });
+            try { await ac.resume(); } catch (e) {}
+            try { await v.play(); } catch (e) { v.muted = true; await v.play(); }
+            mr.start(1000);
+            await new Promise(function (ok) {
+                (function draw() {
+                    g2.drawImage(v, 0, 0, c.width, c.height);
+                    if (onp) onp(Math.min(99, Math.round(v.currentTime / end * 100)));
+                    if (v.ended || v.currentTime >= end) return ok();
+                    requestAnimationFrame(draw);
+                })();
+            });
+            v.pause(); mr.stop(); await done;
+            stream.getTracks().forEach(function (t) { t.stop(); });
+            var type = (mr.mimeType || mime || 'video/webm').split(';')[0];
+            return { blob: new Blob(chunks, { type: type }), type: type, dur: end, land: land, thumb: thumb, cut: dur > VMAX + 0.5 };
+        } finally { URL.revokeObjectURL(url); v.removeAttribute('src'); }
+    }
+    async function sendVideo(file) {
+        var ac = null; try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}   // 고른 그 순간에 만들어야 소리를 같이 담음
+        var m = { id: uid('m'), from: 'me', text: '', video: 'uploading', dur: 0, at: stamp(), _vp: 0 };
+        local.push(m); renderChat(); scrollBottom(); saving++; lastSend = Date.now();
+        try {
+            var r = await shrinkVideo(file, ac, function (p) { if (m._vp !== p) { m._vp = p; var el = $('.vid[data-vid="' + m.id + '"] .vdur'); if (el) el.textContent = '줄이는 중 ' + p + '%'; } });
+            if (r.cut) toast('1분까지만 보내요');
+            if (r.blob.size > 15e6) throw new Error('영상이 너무 커요. 더 짧게 보내 주세요');
+            m.dur = Math.round(r.dur); m.land = r.land; m.vtype = r.type;
+            if (r.thumb) { var tu = await Core.uploadBytes(new Uint8Array(await r.thumb.arrayBuffer()), 'video', 'image/jpeg'); m.vthumb = tu.path; m._turl = tu.url; }
+            m._vp = 100; renderChat(true);
+            var up = await Core.uploadBytes(new Uint8Array(await r.blob.arrayBuffer()), 'video', r.type);
+            m.video = up.path; m._vurl = up.url;
+        } catch (e) {
+            saving--; local = local.filter(function (x) { return x !== m; }); renderChat();
+            try { if (ac) ac.close(); } catch (x) {}
+            return toast(e && e.message ? e.message : errMsg(e), 3500);
+        }
+        try { if (ac) ac.close(); } catch (x) {}
+        saving--;
+        local = local.filter(function (x) { return x !== m; });
+        await save(m);
+    }
+    function vidHTML(m) {
+        var up = m.video === 'uploading';
+        return '<div class="pic vid' + (m.land === false ? '' : ' land') + '" data-vid="' + esc(m.id) + '"' + (m.vthumb && !m._turl ? ' data-img="' + esc(m.vthumb) + '"' : '') +
+            (up ? '' : ' data-video="' + esc(m.video) + '" data-vtype="' + esc(m.vtype || 'video/mp4') + '"') + '><img alt=""' + (m._turl ? ' src="' + m._turl + '"' : '') + '>' +
+            '<span class="vplay">' + (up ? '<i class="vspin"></i>' : '▶') + '</span><span class="vdur">' + (up ? (m._vp >= 100 ? '올리는 중…' : '줄이는 중 ' + (m._vp || 0) + '%') : dur(m.dur)) + '</span></div>';
+    }
+    async function openVideo(el) {
+        var o = document.createElement('div'); o.className = 'vview';
+        o.innerHTML = '<button type="button" class="vview-x" aria-label="닫기">' + pg('x') + '</button><div class="vview-load">불러오는 중…</div>';
+        document.body.appendChild(o);
+        var close = function () { var vv = $('video', o); if (vv) vv.pause(); o.remove(); };
+        o.onclick = function (e) { if (e.target === o || e.target.closest('.vview-x')) close(); };
+        try {
+            var lm = local.filter(function (x) { return x.id === el.dataset.vid; })[0];
+            var u = (lm && lm._vurl) || await Core.mediaURL(el.dataset.video, el.dataset.vtype);
+            if (!o.isConnected) return;
+            $('.vview-load', o).outerHTML = '<video src="' + u + '" controls autoplay playsinline></video>';
+        } catch (e) { var l = $('.vview-load', o); if (l) l.textContent = '영상을 못 불러왔어요'; }
+    }
 
     // 사진 붙여넣기 (복사한 사진 → 입력칸에 붙여넣기) · 컴퓨터에선 끌어다 놓기도
     async function pastePhoto(f) {
@@ -866,6 +957,7 @@
         if (m.song) row.song = m.song;
         if (m.img) { row.img = m.img; row.land = !!m.land; }
         if (m.audio) { row.audio = m.audio; row.dur = m.dur; }
+        if (m.video) { row.video = m.video; row.dur = m.dur; row.vtype = m.vtype; row.land = m.land !== false; if (m.vthumb) row.vthumb = m.vthumb; }
         try {
             var d = await Core.modifyJSON(CHAT, STORE0(), function (d) { d.chat = d.chat || []; if (!d.chat.some(function (x) { return x.id === m.id; })) d.chat.push(row); }, '메시지');
             saving--;
@@ -1365,6 +1457,7 @@
         if (!m) return '대화를 시작해 보세요';
         if (m.img) return '사진을 보냈습니다.';
         if (m.audio) return '음성메시지';
+        if (m.video) return '동영상';
         if (m.call) return callKo(m.call) + (m.dur ? (isImsg() ? ' ' : ' 해요 ') + dur(m.dur) : ' 취소');
         if (CALL_RE.test(visible(m.text))) return visible(m.text).replace(/[\[\]\s]/g, '');
         if (payOn() && PAY_RE.test(visible(m.text))) return '송금 ' + won(PAY_RE.exec(visible(m.text))[1]);
@@ -1376,7 +1469,7 @@
         return v || 'OOC';
     }
     function renderRooms() {
-        var list = allMsgs().filter(function (m) { return m.img || !oocOnly(m.text); }), last = list[list.length - 1], n = unreadN();
+        var list = allMsgs().filter(function (m) { return m.img || m.video || !oocOnly(m.text); }), last = list[list.length - 1], n = unreadN();
         $('#roomList').innerHTML = '<div class="room-row" id="openRoom"><img class="av room-av" src="' + esc(avURL || 'theme/profile.png') + '" alt="">' +
             '<div class="room-mid"><b>' + esc(C('ai_name') || 'AI') + '</b><span class="room-pv">' + esc((running && lastPendingMine(allMsgs())) || revealing ? '입력 중…' : preview(last)) + '</span></div>' +
             '<div class="room-end"><span class="room-tm">' + (last ? listTime(last.at) : '') + '</span>' + (n ? '<em class="badge">' + (n > 99 ? '99+' : n) + '</em>' : '') + '</div></div>';
