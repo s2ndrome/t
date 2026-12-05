@@ -203,7 +203,7 @@ function nowCard(w, d, big) {
   const n = d.now || {};
   const box = w.addStack(); box.layoutVertically(); box.backgroundColor = C.bub; box.cornerRadius = 16; box.borderColor = C.line; box.borderWidth = 1; box.setPadding(big ? 10 : 8, 12, big ? 10 : 8, 12);
   const top = box.addStack(); top.centerAlignContent();
-  txt(top, '지금 ' + josa(d.name || '', '은', '는'), 10.5, C.acc, 'b'); top.addSpacer();
+  txt(top, '지금 ' + josa(d.first || d.name || '', '은', '는'), 10.5, C.acc, 'b'); top.addSpacer();
   if (n.at) txt(top, ago(n.at), 9.5, C.sub);
   box.addSpacer(3);
   if (!n.doing) { txt(box, '아직 몰라요 (몇 시간 안에 알려 줘요)', 12, C.sub); return; }
@@ -294,7 +294,7 @@ async function build() {
   const n = d.now || {}, nowLine = n.doing ? n.doing + (n.place ? ' · ' + n.place : '') : '';
   if (fam === 'accessoryInline') { txt(w, (d.name || '') + ' 지금: ' + (nowLine || '…'), 12); return w; }
   if (fam === 'accessoryCircular') { w.addSpacer(); const t = txt(w, 'D+' + (d.dday || 0), 13, Color.white(), 'r'); t.centerAlignText(); txt(w, d.name || '', 9, Color.white()).centerAlignText(); w.addSpacer(); return w; }
-  if (fam === 'accessoryRectangular') { txt(w, '지금 ' + josa(d.name || '', '은', '는') + ' ' + (n.doing || '…'), 12, Color.white(), 'b', 1); txt(w, n.think ? '“' + n.think + '”' : (n.place || ''), 11.5, Color.white(), '', 2); return w; }
+  if (fam === 'accessoryRectangular') { txt(w, '지금 ' + josa(d.first || d.name || '', '은', '는') + ' ' + (n.doing || '…'), 12, Color.white(), 'b', 1); txt(w, n.think ? '“' + n.think + '”' : (n.place || ''), 11.5, Color.white(), '', 2); return w; }
   const av = await avatar(d, k);
   const cover = await art(d.song && d.song.art);
   if (/노래|song/i.test(args.widgetParameter || '') && d.song && !fam.startsWith('accessory')) {   // 위젯 편집 → Parameter 에 '노래'
@@ -302,14 +302,14 @@ async function build() {
     if (fam === 'small') {
       if (cover) { const i = w.addImage(cover); i.imageSize = new Size(70, 70); i.cornerRadius = 12; }
       w.addSpacer(6); txt(w, d.song.title, 12.5, C.text, 'b', 1); txt(w, d.song.artist, 10, C.sub, '', 1);
-      w.addSpacer(); txt(w, (d.name || '') + '의 추천', 9.5, C.acc, 'b'); return w;
+      w.addSpacer(); txt(w, (d.first || d.name || '') + '의 추천', 9.5, C.acc, 'b'); return w;
     }
     header(w, d, av, false); w.addSpacer(); songCard(w, d, cover, 'l'); w.addSpacer(); return w;
   }
   if (fam === 'small') {
     w.setPadding(14, 14, 14, 14);
     header(w, d, av, false); w.addSpacer(8);
-    txt(w, '지금 ' + josa(d.name || '', '은', '는'), 10, C.acc, 'b');
+    txt(w, '지금 ' + josa(d.first || d.name || '', '은', '는'), 10, C.acc, 'b');
     txt(w, n.doing || '…', 13.5, C.text, 'b', 1);
     if (n.think) { w.addSpacer(2); txt(w, '“' + n.think + '”', 11, C.sub, '', 2); }
     w.addSpacer();

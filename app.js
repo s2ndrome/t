@@ -463,8 +463,11 @@
             (last ? '<span>' + timeLabel(m.at) + '</span>' : '') + '</span>';
         if (retry) meta = (filtered ? '<button class="retry wide" data-retry title="다시 받기">필터링됨 · ↻ 다시 받기</button>' : '<button class="retry" data-retry title="다시 요청">↻</button>') + meta;
         var cls = 'row ' + (me ? 'me' : 'ai') + (first ? ' first' : '') + (picked && picked[m.id] ? ' picked' : '');
+        var rxv = m._receipt ? null : rxList(m), imsg = isImsg();
+        if (rxv && imsg) body = body.replace(/(<div class="(?:bub|pic)[^"]*"[^>]*>)/, '$1' + rxBadges(m, rxv));
         var parts = body.split(/(?=<div class="(?:pic|bub)|<span class="ooc)/);  // 사진 + 글이면 줄 두 개
         var lines = parts.map(function (p, i) { return '<div class="line">' + p + (i === parts.length - 1 ? meta : '') + '</div>'; }).join('');
+        if (rxv && !imsg) lines += rxPill(m, rxv);
         if (me) return '<div class="' + cls + '" data-id="' + esc(m.id) + '"><div class="col">' + lines + '</div></div>';
         return '<div class="' + cls + '" data-id="' + esc(m.id) + '">' + (first ? '<img class="av" data-ai src="' + esc(avURL) + '" alt="">' : '<span class="gap"></span>') +
             '<div class="col">' + (first ? '<div class="name">' + esc(C('ai_name') || 'AI') + '</div>' : '') + lines + '</div></div>';
@@ -494,6 +497,7 @@
         if (pic && $('img', pic).src) { var v = $('#viewer'); $('img', v).src = $('img', pic).src; v.hidden = false; return; }
         if (e.target.closest('[data-retry]')) { failed = false; filtered = false; runChat(); return; }
         var vb = e.target.closest('.bub.voice'); if (vb && vb.dataset.audio !== 'uploading') { playVoice(vb); return; }
+        var rxb = e.target.closest('[data-rx]'); if (rxb) { var rm = store.chat.find(function (r) { return r.id === rxb.dataset.rx; }); if (rm) rxWho(rm); return; }
         if (e.target.closest('.bub.todocard')) { show('todo'); return; }
         var pc = e.target.closest('.bub.paycard'); if (pc) { payOpen(pc.dataset.pay); return; }
         var cc = e.target.closest('.bub.callcard');
@@ -745,7 +749,7 @@
         }
         failed = false; filtered = false; readMark = stamp(); renderChat(); if (nearBottom()) scrollBottom();
         var old = store.updated_at, res, runAt = stamp().slice(0, 19);
-        try { res = await Core.runAI('chat', payOn() ? null : { nopay: true }); } catch (e) { res = 'error'; fail(e); }
+        try { res = await Core.runAI('chat', payOn() ? null : { nopay: true, imsg: true }); } catch (e) { res = 'error'; fail(e); }
         var fresh = [];
         if (res === 'success') {
             try {
@@ -831,8 +835,115 @@
         }]);
         if (m.call) items.unshift(['통화 내용 보기', function () { showCalls(id); }, 'note']);
         items.push(['여러 개 선택', function () { startSelect(id); }]);
-        menu(x, y, items);
+        if (m._receipt) return menu(x, y, items);
+        rxOpen(el, id, items, x, y);
     });
+
+    // ---------------------------------------------------------------- 말풍선 반응 (카톡: 공감 · 아이메시지: 탭백)
+    // r.react = { me: 'heart', ai: 'like' }  — 값은 종류 이름이거나 이모지 한 글자
+    function isImsg() { return document.documentElement.getAttribute('data-theme') === 'imsg'; }
+    var RX_K = ['heart', 'like', 'check', 'laugh', 'wow', 'sad'], RX_I = ['heart', 'like', 'dislike', 'haha', 'emph', 'ask'];
+    var RX_TO_K = { dislike: 'sad', haha: 'laugh', emph: 'wow', ask: 'wow' }, RX_TO_I = { check: 'like', laugh: 'haha', wow: 'emph', sad: 'dislike' };
+    var RX_NAME = { heart: '하트', like: '좋아요', check: '체크', laugh: '웃겨요', wow: '놀라워요', sad: '슬퍼요', dislike: '싫어요', haha: '하하', emph: '강조', ask: '물음표' };
+    var RX_EMOJI = ['😀', '😂', '🥹', '😍', '🥰', '😘', '😎', '🤔', '😮', '😭', '😡', '🥺', '🙏', '👏', '🔥', '💯', '🎉', '💕', '💔', '🤍', '✨', '🌙', '🍀', '👀'];
+    function rxK(v) { return RX_K.indexOf(v) >= 0 ? v : RX_TO_K[v] || v; }
+    function rxI(v) { return RX_I.indexOf(v) >= 0 ? v : RX_TO_I[v] || v; }
+    var KI = {
+        heart: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="12" fill="#ff3b6b"/><path d="M12 17.6s-5.4-3.3-5.4-7a2.9 2.9 0 0 1 5.4-1.5 2.9 2.9 0 0 1 5.4 1.5c0 3.7-5.4 7-5.4 7z" fill="#fff"/></svg>',
+        like: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="12" fill="#8b5cf6"/><path d="M7 11h2.3v6.4H7zM10.4 17.4V11l2.6-4.2c.9 0 1.5.8 1.3 1.7l-.5 2.2h3c.8 0 1.4.8 1.2 1.6l-1 4c-.2.6-.7 1.1-1.4 1.1z" fill="#fff"/></svg>',
+        check: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="12" fill="#2f8bff"/><path d="m7.2 12.4 3.2 3.2 6.4-6.6" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+        laugh: '😆', wow: '😮', sad: '😥'
+    };
+    var II = {
+        heart: '<svg viewBox="0 0 24 24"><path d="M12 20.3S3.5 15.2 3.5 9.2A4.6 4.6 0 0 1 12 6.7a4.6 4.6 0 0 1 8.5 2.5c0 6-8.5 11.1-8.5 11.1z" fill="currentColor"/></svg>',
+        like: '<svg viewBox="0 0 24 24"><path d="M4 10.5h3.4v9.3H4zM8.8 19.8v-9.3l3.7-6c1.3 0 2.2 1.2 1.9 2.5l-.7 3.1h4.4c1.2 0 2 1.1 1.7 2.3l-1.5 5.8c-.3.9-1.1 1.6-2 1.6z" fill="currentColor"/></svg>',
+        dislike: '<svg viewBox="0 0 24 24" style="transform:rotate(180deg)"><path d="M4 10.5h3.4v9.3H4zM8.8 19.8v-9.3l3.7-6c1.3 0 2.2 1.2 1.9 2.5l-.7 3.1h4.4c1.2 0 2 1.1 1.7 2.3l-1.5 5.8c-.3.9-1.1 1.6-2 1.6z" fill="currentColor"/></svg>',
+        haha: '<b class="ha">HA<br>HA</b>', emph: '<b class="em">!!</b>', ask: '<b class="em">?</b>'
+    };
+    function rxList(m) {
+        var r = m.react; if (!r) return null;
+        var out = []; if (r.ai) out.push({ who: 'ai', v: r.ai }); if (r.me) out.push({ who: 'me', v: r.me });
+        return out.length ? out : null;
+    }
+    function rxIconK(v) { v = rxK(v); return '<span class="rk-ic">' + (KI[v] || v) + '</span>'; }
+    function rxIconI(v) { v = rxI(v); return II[v] ? '<span class="ri-g">' + II[v] + '</span>' : '<span class="ri-e">' + esc(v) + '</span>'; }
+    function rxPill(m, list) {
+        var seen = {}, ic = '';
+        list.forEach(function (x) { var k = rxK(x.v); if (!seen[k]) { seen[k] = 1; ic += rxIconK(k); } });
+        return '<div class="line rx-line"><button type="button" class="rx-k' + (m.react.me ? ' mine' : '') + '" data-rx="' + esc(m.id) + '">' + ic + '<span class="rk-n">' + list.length + '</span></button></div>';
+    }
+    function rxBadges(m, list) {
+        return '<span class="rx-i-wrap" data-rx="' + esc(m.id) + '">' + list.map(function (x, i) {
+            return '<span class="rx-i ' + (x.who === 'me' ? 'me' : 'them') + (i ? ' second' : '') + (II[rxI(x.v)] ? '' : ' emo') + '">' + rxIconI(x.v) + '</span>';
+        }).join('') + '</span>';
+    }
+    function rxSet(id, v) {
+        change(id, function (r) {
+            r.react = r.react || {};
+            if (r.react.me === v) delete r.react.me; else r.react.me = v;
+            if (!Object.keys(r.react).length) delete r.react;
+        });
+    }
+    function rxClose() {
+        var b = $('#rxBar'), d = $('#rxDim'), l = $('.rx-lift');
+        if (b) b.remove(); if (d) d.remove(); if (l) l.remove();
+        $$('.row.rx-hold').forEach(function (r) { r.classList.remove('rx-hold'); });
+    }
+    function rxOpen(el, id, items, x, y) {
+        rxClose();
+        var m = store.chat.find(function (r) { return r.id === id; }), mine = m && m.react && m.react.me;
+        var imsg = isImsg(), set = imsg ? RX_I : RX_K, row = el.closest('.row'), r = el.getBoundingClientRect();
+        var bar = document.createElement('div'); bar.id = 'rxBar'; bar.className = imsg ? 'rx-bar-i' : 'rx-bar-k';
+        bar.innerHTML = set.map(function (k) {
+            return '<button type="button" data-v="' + k + '" class="' + (mine && (imsg ? rxI(mine) : rxK(mine)) === k ? 'on' : '') + '" aria-label="' + RX_NAME[k] + '">' + (imsg ? rxIconI(k) : rxIconK(k)) + '</button>';
+        }).join('') + (imsg ? '<button type="button" data-v="+" class="' + (mine && set.indexOf(rxI(mine)) < 0 ? 'on' : '') + '" aria-label="이모지">' + (mine && set.indexOf(rxI(mine)) < 0 ? '<span class="ri-e">' + esc(mine) + '</span>' : '<span class="ri-plus">☺︎<i>+</i></span>') + '</button>' : '');
+        if (imsg) {   // 아이메시지: 뒤를 흐리게 하고 말풍선을 띄움
+            var dim = document.createElement('div'); dim.id = 'rxDim'; document.body.appendChild(dim);
+            var lift = el.cloneNode(true); lift.classList.add('rx-lift');
+            lift.style.cssText = 'position:fixed;left:' + r.left + 'px;top:' + r.top + 'px;width:' + r.width + 'px;margin:0;z-index:41;';
+            document.body.appendChild(lift); row.classList.add('rx-hold');
+            dim.onclick = rxClose;
+        }
+        document.body.appendChild(bar);
+        var bw = bar.offsetWidth, bh = bar.offsetHeight, me = row.classList.contains('me');
+        var left = imsg ? (me ? r.right - bw : r.left) : (innerWidth - bw) / 2;
+        var top = r.top - bh - (imsg ? 30 : 8);
+        if (top < 60) top = r.bottom + 10;
+        bar.style.left = Math.max(8, Math.min(left, innerWidth - bw - 8)) + 'px'; bar.style.top = top + 'px';
+        bar.onclick = function (e) {
+            var b = e.target.closest('button'); if (!b) return;
+            if (b.dataset.v === '+') return rxEmoji(id, bar);
+            rxClose(); $('#menu').hidden = true; rxSet(id, b.dataset.v);
+        };
+        var below = top > r.top ? top + bh + 8 : r.bottom + 8;
+        menu(imsg ? (me ? r.right - 200 : r.left) : x, below, items);
+        if (imsg) $('#menu').classList.add('imsg-menu'); else $('#menu').classList.remove('imsg-menu');
+    }
+    function rxEmoji(id, bar) {
+        $('#menu').hidden = true;
+        bar.classList.add('emoji');
+        bar.innerHTML = RX_EMOJI.map(function (e) { return '<button type="button" data-e="' + e + '">' + e + '</button>'; }).join('');
+        var bw = bar.offsetWidth; bar.style.left = Math.max(8, Math.min(parseFloat(bar.style.left), innerWidth - bw - 8)) + 'px';
+        bar.onclick = function (ev) { var b = ev.target.closest('button'); if (!b) return; rxClose(); rxSet(id, b.dataset.e); };
+    }
+    document.addEventListener('pointerdown', function (e) {
+        if ($('#rxBar') && !e.target.closest('#rxBar') && !e.target.closest('#menu')) setTimeout(rxClose, 0);
+    }, true);
+    $('#menu').addEventListener('click', function () { setTimeout(rxClose, 0); });
+    function rxWho(m) {   // 공감한 사람 (카톡) / 반응 (아이메시지)
+        var list = rxList(m) || [], imsg = isImsg();
+        var row = function (x) {
+            var nm = x.who === 'me' ? (C('user_name') || '나') : (C('ai_name') || 'AI');
+            var av = x.who === 'me' ? '<span class="rw-av me">' + esc(nm.slice(0, 1)) + '</span>' : '<img class="rw-av" data-ai src="' + esc(avURL) + '" alt="">';
+            return '<div class="rw-row">' + av + '<span class="rw-n">' + esc(nm) + (x.who === 'me' ? ' <small>나</small>' : '') + '</span>' + (imsg ? '<span class="rx-i ' + (x.who === 'me' ? 'me' : 'them') + ' flat">' + rxIconI(x.v) + '</span>' : rxIconK(x.v)) + '</div>';
+        };
+        var tabs = '';
+        if (!imsg) {
+            var cnt = {}; list.forEach(function (x) { var k = rxK(x.v); cnt[k] = (cnt[k] || 0) + 1; });
+            tabs = '<div class="rw-tabs"><span class="on">전체 ' + list.length + '</span>' + Object.keys(cnt).map(function (k) { return '<span>' + rxIconK(k) + ' ' + cnt[k] + '</span>'; }).join('') + '</div>';
+        }
+        sheet(imsg ? '반응' : '공감한 친구', '<div class="rw ' + (imsg ? 'i' : 'k') + '">' + tabs + list.map(row).join('') + '</div>');
+    }
 
     // ---------------------------------------------------------------- 여러 개 골라서 삭제
     var selecting = false, picked = {};

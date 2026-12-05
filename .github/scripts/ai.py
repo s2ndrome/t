@@ -377,6 +377,14 @@ class SysPrompt(str):
         return o
 
 
+def first_name(cfg):
+    """위젯에 부를 이름: 실제 이름이 성+이름(3글자 한글)이면 이름만 (성유진 → 유진)"""
+    n = str(C(cfg, 'ai_real_name')).strip()
+    if not n:
+        return C(cfg, 'ai_name')
+    return n[1:] if len(n) == 3 and all('가' <= ch <= '힣' for ch in n) else n
+
+
 def real_name(cfg):
     """캐릭터의 실제 이름 (기억 · 기록용). 비우면 카톡 이름"""
     return str(C(cfg, 'ai_real_name')).strip() or C(cfg, 'ai_name')
@@ -675,7 +683,13 @@ def load_store():
             t = call_text(r)
         elif CALL.fullmatch(t) and r.get('call_state'):
             t += {'answered': ' (받아서 통화함)', 'declined': ' (상대가 거절함)', 'missed': ' (상대가 안 받음)'}.get(r['call_state'], '')
-        elif PAY.fullmatch(t) and r.get('from') == 'ai':
+        if r.get('react') and t:
+            rx = r['react']
+            if rx.get('me') and r.get('from') == 'ai':
+                t += f" (← 상대가 이 말에 '{REACT_NAME.get(rx['me'], rx['me'])}' 반응)"
+            if rx.get('ai') and r.get('from') == 'me':
+                t += f" (← 네가 이 말에 '{REACT_NAME.get(rx['ai'], rx['ai'])}' 반응함)"
+        if PAY.fullmatch(t) and r.get('from') == 'ai':
             t += {'recv': ' (상대가 받음)', 'back': ' (상대가 안 받고 돌려보냄)'}.get(r.get('pay_state'), ' (상대가 아직 안 받음)')
         elif PAY.fullmatch(t) and r.get('pay_state') == 'back':
             t += ' (돌려보냄)'
@@ -728,6 +742,15 @@ PAY = re.compile(r'\[\s*송금\s*[:：]\s*[\d,]+\s*원?\s*(?:[/|·][^\]]*)?\]')
 PAY_RULE = ('- 아주 가끔, 정말 어울릴 때만(밥 사주고 싶을 때, 고생했을 때, 장난으로 등) 말풍선 하나를 통째로 [송금: 30,000원 / 짧은 메모] 로 써서 '
             '{user}에게 카카오페이 송금을 보낼 수 있어. 메모는 빼도 돼. 자주 하지 마.\n'
             '- {user}이(가) 송금을 보내면 받은 걸로 치고 자연스럽게 반응해.')
+REACT = re.compile(r'\[\s*반응\s*[:：]\s*([^\]\s]+)\s*\]')
+REACT_KEY = {'하트': 'heart', '좋아요': 'like', '체크': 'check', '웃겨요': 'laugh', '웃김': 'laugh', '놀라워요': 'wow', '놀람': 'wow', '슬퍼요': 'sad', '슬픔': 'sad',
+             '싫어요': 'dislike', '하하': 'haha', '강조': 'emph', '물음표': 'ask'}
+REACT_NAME = {v: k for k, v in reversed(list(REACT_KEY.items()))}
+REACT_RULE = ('- {user}의 마지막 메시지에 공감 반응을 달 수 있어: 말풍선 대신 한 줄을 통째로 [반응: {set}] 처럼 써. '
+              '정말 와닿을 때만 가끔. 반응만 하고 답장을 안 써도 돼 (대화가 자연스럽게 끝나는 말일 때).')
+REACT_SET = {False: '하트 / 좋아요 / 체크 / 웃겨요 / 놀라워요 / 슬퍼요 중 하나',
+             True: '하트 / 좋아요 / 싫어요 / 하하 / 강조 / 물음표 중 하나, 또는 이모지 하나 (예: [반응: 🥹])'}
+IMSG = [False]
 PAY_ON = [True]                 # 아이메시지 테마면 사이트가 nopay 를 보냄 → 송금 안 씀
 CALL_RULE = ('- 아주 가끔(목소리가 너무 듣고 싶거나, 문자로 하기엔 긴 얘기일 때) 말풍선 하나를 통째로 [보이스톡] 또는 [페이스톡] 으로 보내면 '
              '{user}에게 전화를 거는 거야. 하루에 한두 번 이하로, 정말 그럴 만할 때만.')
@@ -1013,6 +1036,7 @@ def make_chat(store, cfg):
               f"{REPLY_RULE}"
               f"{reply_style(cfg, pending, target)}"
               f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}" + (f"\n{names(cfg, PAY_RULE)}" if PAY_ON[0] else '')
+              + '\n' + names(cfg, REACT_RULE.replace('{set}', REACT_SET[IMSG[0]]))
               + (f"\n{names(cfg, CALL_RULE)}" if str(C(cfg, 'call_ai')) != 'off' else ''))
     if imgs:
         prompt += fix_josa(f'\n- {u}이(가) 사진을 보냈어 (첨부). 사진을 직접 보고 그 내용에 맞게 반응해.')
@@ -1041,9 +1065,13 @@ def make_chat(store, cfg):
                       think_level=think(cfg, 'chat'), images=imgs, **gen(cfg, 'chat'))
     text, model = talk(once)
     text = regex(cfg, text)
+    rx = [REACT_KEY.get(x, x) for x in REACT.findall(text) if REACT_KEY.get(x) or not re.search(r'[\w가-힣]', x)]
+    text = REACT.sub('', text).strip()
     at = stamp()
-    patch = {'chat': [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model} for b in bubbles(cfg, text)],
+    patch = {'chat': [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model} for b in bubbles(cfg, text)] if text or not rx else [],
              'answered_upto': max(r['at'] for r in pending)}
+    if rx:
+        patch['react'] = {pending[-1]['id']: rx[0][:8]}
     patch.update(todo_patch(patch['chat']))
     mem = make_memory(store, cfg, extra_chat=patch['chat'])
     if mem:
@@ -1667,7 +1695,7 @@ def widget_data(store, cfg):
     lt = max(store['letters']) if store['letters'] else ''
     first = next((x.strip() for x in ((store['letters'].get(lt) or {}).get('body') or '').split('\n') if x.strip()), '')
     return {
-        'name': C(cfg, 'ai_name'), 'user': C(cfg, 'user_name'), 'av': cfg.get('ai_photo') or '',
+        'name': C(cfg, 'ai_name'), 'first': first_name(cfg), 'user': C(cfg, 'user_name'), 'av': cfg.get('ai_photo') or '',
         'status': ((store.get('status') or {}).get('text') or ''),
         'dday': dday, 'since': since,
         'now': {k: v for k, v in (store.get('now') or {}).items() if k in ('doing', 'place', 'mood', 'think', 'miss', 'at')},
@@ -1782,6 +1810,10 @@ def apply(store, patch):
     for r in patch.get('chat') or []:
         if r['id'] not in ids:
             store['chat'].append(r)
+    for rid, v in (patch.get('react') or {}).items():
+        for r in store['chat']:
+            if r.get('id') == rid:
+                r.setdefault('react', {})['ai'] = v
     if patch.get('answered_upto') and patch['answered_upto'] > (store.get('answered_upto') or ''):
         store['answered_upto'] = patch['answered_upto']
     lt = patch.get('letter')
@@ -1868,6 +1900,7 @@ def main():
         a.date = str(q.get('date') or '')
         a.force = str(q.get('force')).lower() == 'true'
         PAY_ON[0] = not q.get('nopay')
+        IMSG[0] = bool(q.get('imsg'))
     cfg = load(CONFIG, None) or {}
     try:
         TZ = ZoneInfo(C(cfg, 'timezone'))
