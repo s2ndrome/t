@@ -467,16 +467,56 @@
     function songHTML(m) {
         var s = songOf(m);
         return '<div class="bub songcard" data-song="' + esc(s.url) + '"><span class="sc-art">' + (s.art ? '<img src="' + esc(s.art) + '" alt="" referrerpolicy="no-referrer">' : pg('music')) + '</span>' +
-            '<span class="sc-tx"><b>' + esc(s.title) + '</b><small>' + esc(s.artist || '노래') + '</small><em><i class="sc-sp"></i>Spotify에서 듣기</em></span></div>';
+            '<span class="sc-tx"><b>' + esc(s.title) + '</b><small>' + esc(s.artist || '노래') + '</small><em class="sc-' + songSvc(s.url)[0] + '"><i class="sc-sp"></i>' + songSvc(s.url)[1] + '에서 듣기</em></span></div>';
+    }
+    function songSvc(u) {
+        return /music\.youtube\.com|youtube\.com|youtu\.be/.test(u || '') ? ['yt', 'YouTube Music'] : /music\.apple\.com|itunes\.apple\.com/.test(u || '') ? ['am', 'Apple Music'] : ['sp', 'Spotify'];
+    }
+    function jsonp(url) {         // 아이튠즈 조회는 CORS 대신 JSONP
+        return new Promise(function (ok, no) {
+            var cb = 'songcb' + Date.now() + Math.floor(Math.random() * 1e4), sc = document.createElement('script'), t = setTimeout(function () { done(); no(new Error('timeout')); }, 8000);
+            function done() { clearTimeout(t); delete window[cb]; sc.remove(); }
+            window[cb] = function (d) { done(); ok(d); };
+            sc.onerror = function () { done(); no(new Error('load')); };
+            sc.src = url + (url.indexOf('?') < 0 ? '?' : '&') + 'callback=' + cb; document.head.appendChild(sc);
+        });
+    }
+    // 링크 → {title, artist, art, url}. 스포티파이 · 유튜브(뮤직) · 애플 뮤직
+    async function songFromLink(v) {
+        var m;
+        if ((m = SP_TRACK.exec(v))) {
+            var link = 'https://open.spotify.com/track/' + m[1];
+            var d = await (await fetch('https://open.spotify.com/oembed?url=' + encodeURIComponent(link))).json();
+            return { title: d.title || '', artist: '', art: d.thumbnail_url || '', url: link };
+        }
+        if ((m = /(?:music\.youtube\.com\/watch\?(?:.*&)?v=|youtube\.com\/watch\?(?:.*&)?v=|youtu\.be\/|youtube\.com\/shorts\/)([\w-]{11})/.exec(v))) {
+            var yl = 'https://music.youtube.com/watch?v=' + m[1], yd = { title: '', author_name: '' };
+            try { yd = await (await fetch('https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + m[1]))).json(); } catch (e) {}
+            var yt = String(yd.title || ''), ya = String(yd.author_name || '').replace(/\s*-\s*Topic$/i, '').replace(/VEVO$/i, '').trim(), k = yt.indexOf(' - ');
+            if (k > 0 && !/ - Topic$/i.test(yd.author_name || '')) { ya = yt.slice(0, k).trim(); yt = yt.slice(k + 3); }
+            yt = yt.replace(/\s*[\(\[](official|mv|m\/v|lyric|audio|music video)[^\)\]]*[\)\]]/ig, '').trim();
+            return { title: yt, artist: ya, art: 'https://i.ytimg.com/vi/' + m[1] + '/hqdefault.jpg', url: yl };
+        }
+        if (/music\.apple\.com|itunes\.apple\.com/.test(v)) {
+            var id = (/[?&]i=(\d+)/.exec(v) || /\/song\/[^\/?]*\/(\d+)/.exec(v) || [])[1];
+            var url = v.split(/\s/)[0];
+            if (!id) return { title: '', artist: '', art: '', url: url };
+            var cc = (/apple\.com\/([a-z]{2})\//.exec(v) || [, 'kr'])[1];
+            var ad = await jsonp('https://itunes.apple.com/lookup?id=' + id + '&country=' + cc);
+            var x = (ad.results || [])[0] || {};
+            return { title: x.trackName || '', artist: x.artistName || '', art: (x.artworkUrl100 || '').replace('100x100', '300x300'), url: url };
+        }
+        if (/spotify\.(link|com)|youtu\.?be|music\.apple/.test(v)) return { title: '', artist: '', art: '', url: v.split(/\s/)[0] };   // 짧은 링크 · 앨범 등: 링크만
+        return null;
     }
     var SP_TRACK = /open\.spotify\.com\/(?:intl-[a-z-]+\/)?track\/([A-Za-z0-9]+)/;
     function songSend() {
         var b = sheet('노래 보내기', '<div class="song-new">' +
             '<div class="sn-prev"><span class="sc-art">' + pg('music') + '</span><span class="sc-tx"><b>제목</b><small>가수</small></span></div>' +
-            '<input class="sn-url" placeholder="스포티파이 링크 붙여넣기 (선택)" autocomplete="off" inputmode="url">' +
+            '<input class="sn-url" placeholder="스포티파이 · 유튜브 뮤직 · 애플 뮤직 링크 (선택)" autocomplete="off" inputmode="url">' +
             '<input class="sn-t" maxlength="80" placeholder="제목" autocomplete="off">' +
             '<input class="sn-a" maxlength="60" placeholder="가수" autocomplete="off">' +
-            '<p class="sn-tip">스포티파이에서 곡의 <b>공유 → 링크 복사</b> 후 위에 붙여넣으면 제목 · 커버가 채워져요. 제목 · 가수만 써도 돼요 (커버 · 링크는 보낸 뒤 자동으로 찾아요).</p>' +
+            '<p class="sn-tip">음악 앱에서 곡의 <b>공유 → 링크 복사</b> 후 위에 붙여넣으면 제목 · 가수 · 커버가 채워져요 (스포티파이 · 유튜브 뮤직 · 애플 뮤직). 제목 · 가수만 써도 돼요 (커버 · 링크는 보낸 뒤 자동으로 찾아요).</p>' +
             '<div class="sn-btns"><button type="button" class="sn-find">스포티파이에서 찾기</button><button type="button" class="sn-go" disabled>보내기</button></div></div>');
         var u = $('.sn-url', b), t = $('.sn-t', b), a = $('.sn-a', b), go = $('.sn-go', b), art = '', link = '', seq = 0;
         function prev() {
@@ -487,17 +527,19 @@
             go.disabled = !t.value.trim();
         }
         u.oninput = async function () {
-            var v = u.value.trim(), mt = SP_TRACK.exec(v), my = ++seq;
-            link = /^https?:\/\/(open\.spotify\.com|spotify\.link)\//.test(v) ? v.split(/\s/)[0] : '';
-            if (!mt) { if (v && !link) toast('스포티파이 곡 링크가 아니에요'); return; }
-            link = 'https://open.spotify.com/track/' + mt[1];
-            try {
-                var r = await fetch('https://open.spotify.com/oembed?url=' + encodeURIComponent(link));
-                var d = await r.json(); if (my !== seq) return;
-                if (d.title && !t.value.trim()) t.value = d.title;
-                art = d.thumbnail_url || ''; prev();
-                if (!a.value.trim()) a.focus();
-            } catch (e) { if (my === seq) toast('곡 정보를 못 읽었어요. 제목 · 가수를 써 주세요'); }
+            var v = u.value.trim(), my = ++seq;
+            if (!v) { link = ''; return; }
+            if (!/^https?:\/\//.test(v) && !/\.(com|be)\//.test(v)) return;
+            var got = null;
+            try { got = await songFromLink(v); } catch (e) { got = undefined; }
+            if (my !== seq) return;
+            if (got === null) { link = ''; return toast('스포티파이 · 유튜브 뮤직 · 애플 뮤직 링크만 돼요'); }
+            if (got === undefined) { link = /^https?:\/\//.test(v) ? v.split(/\s/)[0] : ''; toast('곡 정보를 못 읽었어요. 제목 · 가수를 써 주세요'); prev(); return; }
+            link = got.url;
+            if (got.title) t.value = got.title;
+            if (got.artist) a.value = got.artist;
+            art = got.art || ''; prev();
+            if (!a.value.trim()) a.focus();
         };
         t.oninput = a.oninput = prev;
         $('.sn-find', b).onclick = function () { window.open('https://open.spotify.com/search/' + encodeURIComponent((t.value + ' ' + a.value).trim()), '_blank'); };

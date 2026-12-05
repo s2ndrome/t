@@ -937,3 +937,5 @@ span.rw-av { display: grid; place-items: center; background: #dfe9f1; color: #5d
 .sn-find { background: #f1f2f4; color: #374151; }
 .sn-go { background: #1db954; color: #fff; }
 .sn-go:disabled { background: #f3f3f3; color: #b0b0b0; }
+.songcard em.sc-yt { color: #e1251b; } .songcard em.sc-yt .sc-sp { background: #ff0033; }
+.songcard em.sc-am { color: #e0245e; } .songcard em.sc-am .sc-sp { background: #fa2d48; }
