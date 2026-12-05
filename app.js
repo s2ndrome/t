@@ -156,6 +156,7 @@
         minus: '<path d="M6 12h12"/>',
         won: '<circle cx="12" cy="12" r="8.5"/><path d="m7.8 8.5 1.9 7 2.3-6 2.3 6 1.9-7M7 11.6h10"/>',
         todo: '<rect x="4" y="4" width="16" height="16" rx="5"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/>',
+        smile: '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 10h.01M15 10h.01"/>',
         widget: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="17" height="7" rx="2"/>',
         user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
         chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
@@ -336,6 +337,7 @@
     async function enter(fresh) {
         var sv;
         try { await loadAll(); } catch (e) { return fail(e); }
+        if (window.Stk) Stk.load();
         header();
         setTimeout(function () { updateGps(false); }, 2500);
         if (fresh || !cfgExists) { show('settings'); toast('먼저 이름·캐릭터·모델을 저장해 주세요', 3000); }
@@ -436,6 +438,7 @@
         fxScan(box);
         if (keep) box.scrollTop = box.scrollHeight - oldH + oldTop;
         loadImgs(box);
+        if (window.Stk) Stk.hydrate(box);
         if (tab === 'chat' && document.visibilityState === 'visible') markSeen();
         $('#toBottom').hidden = nearBottom();
     }
@@ -462,10 +465,11 @@
         } else if (payOn() && PAY_RE.test(vis)) {
             body += payHTML(m, me, PAY_RE.exec(vis));
             vis = '';
+        } else if (window.Stk && Stk.is(vis)) { body += Stk.html(vis); vis = '';
         } else if (!me && PHOTO_RE.test(vis)) body += '<div class="pic photo-card"><span class="cam">' + pg('camera') + '</span><span>' + esc(PHOTO_RE.exec(vis)[1]) + '</span></div>';
         else if (vis) { var fxn = fxOf(m, vis); body += '<div class="bub txt' + (fxn === 'ink' && !inkShown[m.id] ? ' ink' : '') + '"' + (fxn ? ' data-fx="' + fxn + '" data-fxid="' + esc(m.id) + '"' : '') + '>' + linkify(vis) + (fxn === 'ink' ? '<i class="ink-dust"></i>' : '') + '</div>'; }
         if (m.audio) body += '<div class="bub voice" data-audio="' + esc(m.audio) + '"' + (m._url ? ' data-url="' + m._url + '"' : '') + '><span class="pl">▶</span><span class="wave"></span><span>' + dur(m.dur) + '</span></div>';
-        if (!m.img && !m.audio && !vis && !m.call && !cm && !TODO_RE.test(visible(m.text)) && !PAY_RE.test(visible(m.text)) && !m._receipt) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
+        if (!m.img && !m.audio && !vis && !m.call && !cm && !(window.Stk && Stk.is(visible(m.text))) && !TODO_RE.test(visible(m.text)) && !PAY_RE.test(visible(m.text)) && !m._receipt) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
         var unread = me && !m._receipt && m.at > (store.answered_upto || '') && m.at > readMark && !oocOnly(m.text);
         var meta = '<span class="meta">' + (unread ? '<span class="one">1</span>' : '') + (m.fav ? '<span class="fav">♥</span>' : '') +
             (last ? '<span>' + timeLabel(m.at) + '</span>' : '') + '</span>';
@@ -590,6 +594,13 @@
     });
     // 전송 버튼을 눌러도 입력창 포커스 유지 (키보드가 내려가며 화면이 밀려 탭이 빗나가는 것 방지)
     $('#btnSend').addEventListener('mousedown', function (e) { e.preventDefault(); });
+    if (window.Stk) Stk.init({                              // 😊 → 이모티콘 고르기 → 한 번 더 눌러 보내기
+        send: function (text) { save({ id: uid('m'), from: 'me', text: text, at: stamp() }); },
+        toast: function (t) { toast(t, 2500); }, fail: fail,
+        confirm: function (msg, go) { confirmBox(msg, '지우기', true).then(function (ok) { if (ok) go(); }); },
+        openSettings: function () { show('settings'); openSetPage('이모티콘'); },
+        onToggle: function (on) { if (on) scrollBottom(); }
+    });
     $('#btnPhoto').onclick = function () {
         var r = this.getBoundingClientRect();
         menu(r.left, r.top - 150, [['사진', function () { $('#photoIn').click(); }, 'image'], ['음성 파일', function () { $('#audioIn').click(); }, 'music']].concat(payOn() ? [['송금', paySend, 'won']] : []));
@@ -1218,6 +1229,7 @@
         if (payOn() && PAY_RE.test(visible(m.text))) return '송금 ' + won(PAY_RE.exec(visible(m.text))[1]);
         if (TODO_RE.test(visible(m.text))) { var tq = TODO_RE.exec(visible(m.text)); return (tq[1] === '완료' ? '할 일 완료: ' : '할 일: ') + tq[2]; }
         var v = visible(m.text);
+        if (window.Stk && Stk.is(v)) return '이모티콘';
         if (PHOTO_RE.test(v)) return '사진';
         return v || 'OOC';
     }
@@ -2262,6 +2274,7 @@
 
         h.push(window.Theme ? Theme.card() : '');
         h.push(window.Deco ? Deco.card() : '');
+        h.push(window.Stk ? Stk.card() : '');
         // 위젯 (Scriptable)
         h.push('<details class="card"><summary>위젯<span class="sum-sub">홈 화면 · 잠금 화면 (Scriptable)</span></summary>' +
             '<p class="desc">아이폰 홈 화면에 ' + esc(C('ai_name') || 'AI') + '의 <b>지금</b>(하는 일 · 있는 곳 · 기분 · 속마음 · 보고 싶은 정도) · 우리 할 일 · 둘의 날씨와 거리 · 만난 지 며칠째를 띄워요. 15~30분마다 iOS가 알아서 새로 고쳐요.</p>' +
@@ -2303,6 +2316,7 @@
         iosSettings();
         if (window.Theme) Theme.bind(toast);
         if (window.Deco) Deco.bind(toast);
+        if (window.Stk) Stk.bind();
         wgBind();
     }
 
@@ -2377,14 +2391,14 @@
     }
     // ---------------------------------------------------------------- 아이폰 설정처럼: 목록 → 눌러서 들어가기
     var setPage = null;    // 지금 들어가 있는 항목 이름 (null = 목록)
-    var IOS_GROUPS = [['프로필', '캐릭터', '페르소나'], ['프롬프트 · 문체', '로어북', '정규식'],
+    var IOS_GROUPS = [['프로필', '캐릭터', '페르소나'], ['프롬프트 · 문체', '로어북', '정규식', '이모티콘'],
                       ['행동', '보이스톡 · 페이스톡', '먼저 연락하기'], ['AI 옵션', '기억', '보관함'], ['테마', '채팅방 꾸미기', '위젯', '이 기기']];
     var IOS_HEAD = ['캐릭터', '대화', '연락', '데이터', '기기'];
     var IOS_ICON = {
         '프로필': 'user', '캐릭터': 'chat', '페르소나': 'persona',
         '프롬프트 · 문체': 'pen', '로어북': 'book', '정규식': 'code',
         '행동': 'spark', '보이스톡 · 페이스톡': 'phone', '먼저 연락하기': 'bell',
-        'AI 옵션': 'cpu', '기억': 'folder', '보관함': 'box', '이 기기': 'device', '테마': 'palette', '채팅방 꾸미기': 'image', '위젯': 'widget'
+        'AI 옵션': 'cpu', '기억': 'folder', '보관함': 'box', '이 기기': 'device', '테마': 'palette', '채팅방 꾸미기': 'image', '이모티콘': 'smile', '위젯': 'widget'
     };
     var CHEV = '<svg viewBox="0 0 24 24" class="pg"><path d="m9 6 6 6-6 6"/></svg>';
     function iosSettings() {
