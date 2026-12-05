@@ -117,6 +117,7 @@ WMO = {0: '맑음', 1: '대체로 맑음', 2: '구름 조금', 3: '흐림', 45: 
        71: '약한 눈', 73: '눈', 75: '함박눈', 77: '싸락눈', 80: '약한 소나기', 81: '소나기', 82: '세찬 소나기', 85: '눈발', 86: '많은 눈발',
        95: '뇌우', 96: '우박 섞인 뇌우', 99: '우박 섞인 뇌우'}
 _WX = {}
+_WXS = {}      # 위젯용 짧은 글 (예: 흐림 3°)
 
 
 def _get_json(url, timeout=8):
@@ -158,6 +159,8 @@ def weather_at(q):
         day = lambda i, label: (f"{label} {WMO.get(dl['weather_code'][i], '?')} {r(dl['temperature_2m_min'][i])}~{r(dl['temperature_2m_max'][i])}°C"
                                 + (f", 비·눈 올 확률 {dl['precipitation_probability_max'][i]}%" if dl['precipitation_probability_max'][i] is not None else ''))
         _WX[q] = f"{cur} · {day(0, '오늘')} · {day(1, '내일')}"
+        _WXS[q] = {'now': WMO.get(c['weather_code'], ''), 'temp': r(c['temperature_2m']), 'min': r(dl['temperature_2m_min'][0]),
+                   'max': r(dl['temperature_2m_max'][0]), 'rain': dl['precipitation_probability_max'][0], 'code': c['weather_code'], 'day': c.get('is_day', 1)}
     except Exception as e:
         print(f'[날씨 못 가져옴] {type(e).__name__}')     # 지역 이름은 안 찍음
     return _WX[q]
@@ -182,6 +185,41 @@ def weather_lines(cfg):
 def weather_block(cfg, hint='말할 거리가 없을 때 억지로 꺼내지 말고, 흐름에 맞을 때만 자연스럽게 (비 오면 우산, 추우면 옷 같은 식으로). 지금 날씨와 안 맞는 말은 하지 마.'):
     w = weather_lines(cfg)
     return f"# 실제 날씨 (지금)\n{w}\n- {hint}\n\n" if w else ''
+
+
+# ---------------------------------------------------------------- 커플 할 일 (사이트 · 위젯 · 캐릭터가 같이 씀)
+TODO_ADD_RE = re.compile(r'^\[\s*할\s*일\s*[:：]\s*(.+?)\s*\]$')
+TODO_DONE_RE = re.compile(r'^\[\s*완료\s*[:：]\s*(.+?)\s*\]$')
+TODO_RULE = ('- 같이 할 일 · 약속 · {user}이(가) 챙겨야 할 일이 대화에서 생기면, 말풍선 하나를 통째로 [할 일: 내용] 으로 써서 목록에 넣을 수 있어 '
+             '(내용은 15자 안팎으로 짧게). 정말 그럴 만할 때만, 한 번에 하나. 이미 목록에 있는 건 또 넣지 마.\n'
+             '- 목록에 있는 일을 네가 했거나, {user}이(가) 했다고 말하면 말풍선 하나를 [완료: 목록의 내용 그대로] 로 써.\n'
+             '- {user}이(가) 최근 끝낸 일이 있으면 알아채고 자연스럽게 반응해도 돼 (매번은 말고).')
+
+
+def todo_block(store, cfg):
+    items = store.get('todo') or []
+    cut = (now() - timedelta(days=3)).isoformat()
+    open_ = [x for x in items if not x.get('done')][-20:]
+    done = [x for x in items if x.get('done') and (x.get('done_at') or '') >= cut][-8:]
+    by = lambda x: C(cfg, 'ai_name') if x.get('by') == 'ai' else C(cfg, 'user_name')
+    lines = [f"- [ ] {x['text']} ({by(x)}이(가) 넣음)" for x in open_]
+    lines += [f"- [x] {x['text']} ({date_label(x['done_at'][:10])} {x['done_at'][11:16]}에 "
+              f"{C(cfg, 'ai_name') if x.get('done_by') == 'ai' else C(cfg, 'user_name')}이(가) 끝냄)" for x in done]
+    return fix_josa(f"# 우리 할 일 목록 (같이 쓰는 커플 할 일)\n{chr(10).join(lines) or '(비어 있음)'}\n{names(cfg, TODO_RULE)}\n\n")
+
+
+def todo_patch(rows):
+    """캐릭터 말풍선 중 [할 일: …] · [완료: …] → 할 일 목록 변경"""
+    add, done = [], []
+    for r in rows:
+        t = (r.get('text') or '').strip()
+        m = TODO_ADD_RE.match(t)
+        if m:
+            add.append({'id': new_id('t'), 'text': m.group(1)[:60], 'by': 'ai', 'at': r['at'], 'done': False})
+        m = TODO_DONE_RE.match(t)
+        if m:
+            done.append(m.group(1)[:60])
+    return ({'todo_add': add} if add else {}) | ({'todo_done': done} if done else {})
 
 
 def date_label(day):
@@ -239,6 +277,7 @@ DEFAULTS = {
     'vertex_location': 'global',
     'status_auto': True,
     'weather_ai': '',
+    'anniv': '',
     'weather_user': '',
 }
 
@@ -923,7 +962,7 @@ def make_chat(store, cfg):
     turns = chat_turns(store, cfg, int(C(cfg, 'history')), pending)
     # 대화 자체는 주고받기로 넘기고, 상황·기억·쓰는 법은 시스템 쪽 뒷부분(매번 바뀌는 곳)에
     prompt = (fix_josa(f"# 지금\n{date_label(day)} {t.strftime('%H:%M')}. 너는 {C(cfg, 'ai_name')}이고, 지금 {u}와(과) 카톡 중이야. 마지막에 온 {u}의 메시지에 이어서 답장해.\n\n") +
-              weather_block(cfg) +
+              weather_block(cfg) + todo_block(store, cfg) +
               f"# 기억 (지금까지 알게 된 것)\n{memory(store)}\n\n"
               f"# 최근 편지\n{clip((store['letters'].get(max(store['letters'] or [''])) or {}).get('body'), 400) or '(없음)'}\n\n"
               f"{recent_rp(store, cfg)}"
@@ -965,6 +1004,7 @@ def make_chat(store, cfg):
     at = stamp()
     patch = {'chat': [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model} for b in bubbles(cfg, text)],
              'answered_upto': max(r['at'] for r in pending)}
+    patch.update(todo_patch(patch['chat']))
     mem = make_memory(store, cfg, extra_chat=patch['chat'])
     if mem:
         patch.update(mem)
@@ -1166,7 +1206,7 @@ def make_nudge(store, cfg, decided=False):
     rule = P(cfg, 'nudge', NUDGE_FREE_RULE if free else NUDGE_RULE)
     if str(C(cfg, 'call_ai')) != 'off':
         rule += '\n' + CALL_RULE
-    prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}. {situation}\n\n") + weather_block(cfg) +
+    prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}. {situation}\n\n") + weather_block(cfg) + todo_block(store, cfg) +
               f"# 기억\n{memory(store)}\n\n# 마지막 대화\n{history(store, cfg)}\n\n"
               f"# 쓰는 법\n{names(cfg, rule)}\n"
               f"- 말풍선마다 줄을 바꿔. 메시지 본문만. 이번엔 말풍선 {random.choice([1, 1, 2, 2, 3])}개 정도.\n"
@@ -1175,8 +1215,8 @@ def make_nudge(store, cfg, decided=False):
     sp = system_prompt(cfg, scan_text(store, cfg))
     text, model = talk(lambda more: gemini(models(cfg, 'light'), sp, prompt + more, think_level=think(cfg, 'chat'), **gen(cfg, 'chat')))
     at = stamp()
-    return {'chat': [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model, 'nudge': True}
-                     for b in bubbles(cfg, regex(cfg, text))]}
+    rows = [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model, 'nudge': True} for b in bubbles(cfg, regex(cfg, text))]
+    return {'chat': rows} | todo_patch(rows)
 
 
 # ---------------------------------------------------------------- 프로필 상태메시지 (캐릭터가 2~5일마다 알아서 바꿈)
@@ -1411,6 +1451,69 @@ def make_memory(store, cfg, extra_chat=(), letter=None, force=False):
 
 # ---------------------------------------------------------------- 보이스톡 · 페이스톡: 통화용 임시 키 (한 번만 쓰고 몇 분 뒤 만료)
 CALL_FILE = 'data/call.json'
+WIDGET = 'data/widget.json'
+
+
+def show_text(r):
+    """위젯에 보일 말풍선 글"""
+    t = re.sub(r'\s+', ' ', OOC_RE.sub(' ', str(r.get('text') or ''))).strip()
+    if r.get('img') or re.match(r'^\(\s*사진\s*[:：]', t):
+        return '사진'
+    if r.get('audio'):
+        return '음성 메시지'
+    m = re.match(r'^\[\s*(보이스톡|페이스톡)\s*\]$', t)
+    if m or r.get('call'):
+        return m.group(1) if m else ('페이스톡' if r.get('call') == 'face' else '보이스톡')
+    m = TODO_ADD_RE.match(t) or TODO_DONE_RE.match(t)
+    if m:
+        return ('할 일 추가: ' if TODO_ADD_RE.match(t) else '할 일 완료: ') + m.group(1)
+    return clip(t, 120)
+
+
+def widget_data(store, cfg):
+    t = now()
+    ai = [r for r in store['chat'] if r['from'] == 'ai']
+    last = [r for r in ai if r['at'] == ai[-1]['at']][-3:] if ai else []
+    since = str(C(cfg, 'anniv')).strip() or (store['chat'][0]['at'][:10] if store['chat'] else '')
+    try:
+        dday = (t.date() - datetime.strptime(since, '%Y-%m-%d').date()).days + 1
+    except ValueError:
+        dday = 0
+    todo = store.get('todo') or []
+    today = t.strftime('%Y-%m-%d')
+    items = [x for x in todo if not x.get('done')] + [x for x in todo if x.get('done') and (x.get('done_at') or '')[:10] == today]
+    wx = {}
+    for k in ('weather_ai', 'weather_user'):
+        q = str(C(cfg, k)).strip()
+        if q and weather_at(q) and q in _WXS:
+            wx[k[8:]] = dict(_WXS[q], place=q.split(',')[0] if not re.match(r'^-?\d', q) else '')
+    lt = max(store['letters']) if store['letters'] else ''
+    first = next((x.strip() for x in ((store['letters'].get(lt) or {}).get('body') or '').split('\n') if x.strip()), '')
+    return {
+        'name': C(cfg, 'ai_name'), 'user': C(cfg, 'user_name'), 'av': cfg.get('ai_photo') or '',
+        'status': ((store.get('status') or {}).get('text') or ''),
+        'dday': dday, 'since': since,
+        'last': [show_text(r) for r in last], 'last_at': ai[-1]['at'] if ai else '',
+        'todo': [{'id': x['id'], 't': x['text'], 'done': bool(x.get('done')), 'by': x.get('by', 'me')} for x in items][:12],
+        'todo_left': sum(1 for x in todo if not x.get('done')),
+        'weather': wx,
+        'letter': {'date': lt, 'line': clip(first, 80)} if lt else None,
+    }
+
+
+def write_widget(store, cfg):
+    """바뀐 게 있을 때만 새로 씀 (안 그러면 20분마다 쓸데없는 기록이 쌓임)"""
+    try:
+        d = widget_data(store, cfg)
+    except Exception as e:
+        print(f'[위젯 못 만듦] {type(e).__name__}')
+        return False
+    old = load(WIDGET, None) or {}
+    if {k: v for k, v in old.items() if k != 'at'} == d:
+        return False
+    d['at'] = stamp()
+    write(WIDGET, d)
+    return True
 RETIRED_LIVE = {'gemini-2.5-flash-native-audio-preview-09-2025', 'gemini-2.5-flash-native-audio-preview-12-2025',
                 'gemini-3.1-flash-live-preview', 'gemini-live-2.5-flash-preview', 'gemini-2.0-flash-live-001'}
 
@@ -1533,6 +1636,15 @@ def apply(store, patch):
         store['status'] = patch['status']
     if patch.get('status_retry'):
         store.setdefault('status', {})['next'] = patch['status_retry']
+    todo = store.setdefault('todo', [])
+    for x in patch.get('todo_add') or []:
+        if not any(not y.get('done') and too_similar(y['text'], x['text']) for y in todo):
+            todo.append(x)
+    for d in patch.get('todo_done') or []:
+        y = next((y for y in todo if not y.get('done') and y['text'].strip() == d.strip()), None) or \
+            next((y for y in todo if not y.get('done') and too_similar(y['text'], d)), None)
+        if y:
+            y.update(done=True, done_at=stamp(), done_by='ai')
     archive(store['chat'])                       # 지난달까지 대화는 월별 기록으로 (지워지기 전에)
     cut = (now() - timedelta(days=KEEP_DAYS)).strftime('%Y-%m-%d')
     store['chat'] = sorted((r for r in store['chat'] if r['at'][:10] >= cut), key=lambda r: r['at'])
@@ -1545,7 +1657,7 @@ def apply(store, patch):
 def main():
     global TZ
     ap = argparse.ArgumentParser()
-    ap.add_argument('mode', choices=['run', 'chat', 'letter', 'reply', 'memory', 'nudge', 'ping', 'rp', 'call', 'tick', 'apply', 'notify', 'status'])
+    ap.add_argument('mode', choices=['run', 'chat', 'letter', 'reply', 'memory', 'nudge', 'ping', 'rp', 'call', 'tick', 'apply', 'notify', 'status', 'widget'])
     ap.add_argument('--action', default='reply')
     ap.add_argument('patch', nargs='?')
     ap.add_argument('--date', default='')
@@ -1589,12 +1701,19 @@ def main():
             return
         if patch.get('ping'):
             return
-        write(STORE, apply(load_store(), patch))
+        st = apply(load_store(), patch)
+        write(STORE, st)
+        write_widget(load_store(), cfg)
         log('저장했어요.')
         return
     if not cfg:
         sys.exit(f'{CONFIG} 를 읽지 못했어요. 사이트 설정에서 먼저 저장해 주세요.')
     store = load_store()
+    if a.mode == 'widget':                       # tick: 사이트에서 바꾼 할 일 · 날씨를 위젯 파일에
+        if write_widget(store, cfg) and a.out:
+            with open(a.out, 'a', encoding='utf-8') as f:
+                f.write('widget=1\n')
+        return
     try:
         patch = run_mode(a, store, cfg, decided)
     except Refused:

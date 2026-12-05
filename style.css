@@ -629,3 +629,37 @@ input, textarea, select { font-size: 14px; }
 .st-h { font-size: 12px; font-weight: 600; color: #8e8e93; margin: 6px 2px 6px; }
 .st-old { display: flex; justify-content: space-between; gap: 10px; padding: 9px 2px; border-top: .5px solid #e5e5ea; font-size: 13.5px; }
 .st-old small { flex: none; color: #8e8e93; font-size: 11.5px; }
+
+/* ===================== 편지 ↔ 할 일 · 우리 할 일 (미리 알림처럼) ===================== */
+.nt-seg { display: flex; gap: 2px; background: rgba(118,118,128,.12); border-radius: 9px; padding: 2px; width: 168px; margin: 0 0 12px; }
+.nt-seg button { flex: 1; border: 0; background: none; border-radius: 7px; padding: 5px 0; font-size: 12.5px; font-weight: 500; color: #000; }
+.nt-seg button.on { background: #fff; font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.12), 0 0 0 .5px rgba(0,0,0,.04); }
+#todo { background: #f2f2f7; }
+#todo .top.nt { padding: calc(env(safe-area-inset-top) + 10px) 18px 0; }
+#todo .top.nt b { font-size: 26px; font-weight: 700; letter-spacing: -.03em; color: #000; }
+#letters .top.nt, #todo .top.nt { display: block; }
+#letters .top.nt b, #todo .top.nt b { display: block; }
+#todoList { padding: 10px 16px 20px; }
+.td-row { position: relative; display: flex; align-items: flex-start; gap: 11px; padding: 10px 14px 10px 13px; }
+.td-row + .td-row::before { content: ""; position: absolute; top: 0; left: 46px; right: 0; height: .5px; background: #c6c6c8; }
+.td-ck { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid #c7c7cc; background: none; padding: 0; margin-top: -1px; position: relative; transition: all .15s; }
+.td-row.done .td-ck { border-color: var(--nt); background: var(--nt); }
+.td-row.done .td-ck::after { content: ""; position: absolute; left: 6.5px; top: 3px; width: 5px; height: 10px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.td-t { flex: 1; min-width: 0; cursor: pointer; }
+.td-t span { display: block; font-size: 14.5px; color: #000; line-height: 1.35; word-break: break-word; }
+.td-t small { display: block; font-size: 11.5px; color: #8e8e93; margin-top: 1px; }
+.td-row.done .td-t span { color: #8e8e93; }
+.td-t input { width: 100%; border: 0; outline: 0; background: none; font: inherit; font-size: 14.5px; padding: 0; color: #000; }
+.td-dh { display: flex; align-items: center; gap: 4px; border: 0; background: none; margin: 20px 4px 7px; padding: 0; font-size: 15px; font-weight: 700; color: #000; letter-spacing: -.02em; }
+.td-dh i { display: inline-flex; color: var(--nt); transition: transform .15s; }
+.td-dh i .pg { width: 16px; height: 16px; stroke-width: 2.4; }
+.td-dh i.open { transform: rotate(90deg); }
+.td-bar { justify-content: space-between; padding: 0 16px; }
+.td-add { display: flex; align-items: center; gap: 6px; border: 0; background: none; color: var(--nt); font-size: 14.5px; font-weight: 600; padding: 6px 0; }
+.td-add .pg { width: 22px; height: 22px; stroke-width: 1.8; }
+.bub.todocard { display: flex; align-items: center; gap: 9px; cursor: pointer; }
+.bub.todocard .ci { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: rgba(0,0,0,.06); flex: none; }
+.bub.todocard .ci .pg { width: 17px; height: 17px; stroke-width: 1.8; }
+.bub.todocard small { display: block; font-size: 11.5px; opacity: .7; margin-top: 1px; }
+.wg-steps { margin: 6px 0 10px; padding-left: 20px; font-size: 12.5px; line-height: 1.55; color: #3c3c43; }
+.wg-steps li { margin: 3px 0; }

@@ -8,7 +8,7 @@ on:
     - cron: '7,27,47 * * * *'
 
 permissions:
-  contents: read
+  contents: write
   actions: write
 
 concurrency:
@@ -27,6 +27,7 @@ jobs:
             .github
             data/chat.json
             data/config.json
+            data/widget.json
           sparse-checkout-cone-mode: false
       - uses: actions/setup-python@v5
         with:
@@ -48,3 +49,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run ai.yml --ref main -f k=status
+      # 위젯 (Scriptable): 사이트에서 바꾼 할 일 · 날씨를 반영. 바뀐 게 있을 때만 올림
+      - name: widget
+        env:
+          VAULT_KEY: ${{ secrets.VAULT_KEY }}
+        run: |
+          python .github/scripts/ai.py widget || exit 0
+          git diff --quiet -- data/widget.json 2>/dev/null && [ -z "$(git ls-files --others -- data/widget.json)" ] && exit 0
+          git config user.name 'update'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          cp data/widget.json "$RUNNER_TEMP/w.json"
+          for i in 1 2 3 4; do
+            git fetch -q --depth=1 origin main && git reset -q FETCH_HEAD     # 최신본 위에 위젯 파일만 얹음
+            cp "$RUNNER_TEMP/w.json" data/widget.json
+            git add data/widget.json
+            git commit -q -m update || exit 0
+            git push -q origin HEAD:main && exit 0
+            sleep $((i * 3))
+          done

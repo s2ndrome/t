@@ -1,0 +1,262 @@
+// 톡 위젯 (Scriptable) — 사이트 설정 → 위젯 → '스크립트 복사'로 받은 그대로 붙여 넣어 쓰세요.
+// 저장소의 data/widget.json (열쇠로 잠긴 작은 파일)을 받아 이 아이폰 안에서만 풀어서 보여 줘요.
+// 열쇠는 처음 한 번 물어보고 아이폰 키체인에만 둬요. GitHub 토큰은 필요 없어요.
+const REPO = '__REPO__';            // 예: 아이디/저장소
+const SITE = '__SITE__';            // 위젯을 누르면 열리는 사이트
+const ACCENT = '#e58fa6';           // 포인트 색 (바꿔도 돼요)
+
+const KC = 'talkw_key_' + REPO;
+const RAW = 'https://raw.githubusercontent.com/' + REPO + '/main/';
+const fm = FileManager.local();
+const CACHE = fm.joinPath(fm.cacheDirectory(), 'talkw_' + REPO.replace(/\W/g, '_'));
+if (!fm.fileExists(CACHE)) fm.createDirectory(CACHE, true);
+
+// ---------------------------------------------------------------- base64 · UTF-8
+const B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const B64I = (() => { const t = new Int16Array(256).fill(-1); for (let i = 0; i < 64; i++) t[B64.charCodeAt(i)] = i; t[45] = 62; t[95] = 63; return t; })();
+function unb64(s) {
+  s = s.replace(/[^A-Za-z0-9+/_-]/g, '');
+  const out = new Uint8Array(Math.floor(s.length * 3 / 4)); let o = 0, buf = 0, bits = 0;
+  for (let i = 0; i < s.length; i++) { buf = (buf << 6) | B64I[s.charCodeAt(i)]; bits += 6; if (bits >= 8) { bits -= 8; out[o++] = (buf >> bits) & 255; } }
+  return out.subarray(0, o);
+}
+function b64(u) {
+  let s = '';
+  for (let i = 0; i < u.length; i += 3) {
+    const n = (u[i] << 16) | ((u[i + 1] || 0) << 8) | (u[i + 2] || 0);
+    s += B64[n >> 18 & 63] + B64[n >> 12 & 63] + (i + 1 < u.length ? B64[n >> 6 & 63] : '=') + (i + 2 < u.length ? B64[n & 63] : '=');
+  }
+  return s;
+}
+function utf8(u) {
+  let s = '';
+  for (let i = 0; i < u.length;) {
+    let c = u[i++];
+    if (c >= 0xf0) c = ((c & 7) << 18) | ((u[i++] & 63) << 12) | ((u[i++] & 63) << 6) | (u[i++] & 63);
+    else if (c >= 0xe0) c = ((c & 15) << 12) | ((u[i++] & 63) << 6) | (u[i++] & 63);
+    else if (c >= 0xc0) c = ((c & 31) << 6) | (u[i++] & 63);
+    s += String.fromCodePoint(c);
+  }
+  return s;
+}
+
+// ---------------------------------------------------------------- AES-256-GCM 풀기 (암호문 부분만: CTR. 아이폰 위젯엔 브라우저 암호 기능이 없어서 직접)
+const SB = new Uint8Array(256), T0 = new Uint32Array(256), T1 = new Uint32Array(256), T2 = new Uint32Array(256), T3 = new Uint32Array(256);
+(() => {                             // 표 만들기 (sjcl 방식)
+  const d = [], th = [], T = [T0, T1, T2, T3];
+  for (let i = 0; i < 256; i++) th[(d[i] = i << 1 ^ (i >> 7) * 283) ^ i] = i;
+  const seen = new Uint8Array(256);
+  for (let x = 0, xi = 0; !seen[x]; x ^= d[x] || 1, xi = th[xi] || 1) {
+    let s = xi ^ xi << 1 ^ xi << 2 ^ xi << 3 ^ xi << 4; s = s >> 8 ^ s & 255 ^ 99;
+    SB[x] = s; seen[x] = 1;
+    let t = d[s] * 0x101 ^ s * 0x1010100;
+    for (let i = 0; i < 4; i++) T[i][x] = t = t << 24 ^ t >>> 8;
+  }
+})();
+function expand(key) {
+  const w = new Uint32Array(60);
+  for (let i = 0; i < 8; i++) w[i] = (key[4 * i] << 24 | key[4 * i + 1] << 16 | key[4 * i + 2] << 8 | key[4 * i + 3]) >>> 0;
+  let rc = 1;
+  for (let i = 8; i < 60; i++) {
+    let t = w[i - 1];
+    if (i % 8 === 0) { t = ((SB[t >>> 16 & 255] << 24) | (SB[t >>> 8 & 255] << 16) | (SB[t & 255] << 8) | SB[t >>> 24]) ^ (rc << 24); rc = (rc << 1) ^ ((rc >> 7) * 0x11b); }
+    else if (i % 8 === 4) t = (SB[t >>> 24] << 24) | (SB[t >>> 16 & 255] << 16) | (SB[t >>> 8 & 255] << 8) | SB[t & 255];
+    w[i] = (w[i - 8] ^ t) >>> 0;
+  }
+  return w;
+}
+function encBlock(w, a, b, c, d, out) {
+  a ^= w[0]; b ^= w[1]; c ^= w[2]; d ^= w[3];
+  let k = 4;
+  for (let r = 1; r < 14; r++) {
+    const a2 = T0[a >>> 24] ^ T1[b >>> 16 & 255] ^ T2[c >>> 8 & 255] ^ T3[d & 255] ^ w[k];
+    const b2 = T0[b >>> 24] ^ T1[c >>> 16 & 255] ^ T2[d >>> 8 & 255] ^ T3[a & 255] ^ w[k + 1];
+    const c2 = T0[c >>> 24] ^ T1[d >>> 16 & 255] ^ T2[a >>> 8 & 255] ^ T3[b & 255] ^ w[k + 2];
+    const d2 = T0[d >>> 24] ^ T1[a >>> 16 & 255] ^ T2[b >>> 8 & 255] ^ T3[c & 255] ^ w[k + 3];
+    a = a2; b = b2; c = c2; d = d2; k += 4;
+  }
+  out[0] = ((SB[a >>> 24] << 24) | (SB[b >>> 16 & 255] << 16) | (SB[c >>> 8 & 255] << 8) | SB[d & 255]) ^ w[k];
+  out[1] = ((SB[b >>> 24] << 24) | (SB[c >>> 16 & 255] << 16) | (SB[d >>> 8 & 255] << 8) | SB[a & 255]) ^ w[k + 1];
+  out[2] = ((SB[c >>> 24] << 24) | (SB[d >>> 16 & 255] << 16) | (SB[a >>> 8 & 255] << 8) | SB[b & 255]) ^ w[k + 2];
+  out[3] = ((SB[d >>> 24] << 24) | (SB[a >>> 16 & 255] << 16) | (SB[b >>> 8 & 255] << 8) | SB[c & 255]) ^ w[k + 3];
+}
+function unseal(text, keyB64) {      // 'ENC1.' + base64(iv 12 + 암호문 + 태그 16)
+  text = String(text).trim();
+  if (text.indexOf('ENC1.') !== 0) return unb64(b64(Array.from(text, (ch) => ch.charCodeAt(0) & 255)));
+  const raw = unb64(text.slice(5)), key = unb64(keyB64);
+  if (key.length !== 32) throw new Error('열쇠 모양이 틀려요');
+  const w = expand(key), iv = raw.subarray(0, 12), ct = raw.subarray(12, raw.length - 16), out = new Uint8Array(ct.length), ks = new Uint32Array(4);
+  const n0 = (iv[0] << 24 | iv[1] << 16 | iv[2] << 8 | iv[3]) >>> 0, n1 = (iv[4] << 24 | iv[5] << 16 | iv[6] << 8 | iv[7]) >>> 0, n2 = (iv[8] << 24 | iv[9] << 16 | iv[10] << 8 | iv[11]) >>> 0;
+  let ctr = 2;
+  for (let i = 0; i < ct.length; i += 16, ctr++) {
+    encBlock(w, n0, n1, n2, ctr >>> 0, ks);
+    for (let j = 0; j < 16 && i + j < ct.length; j++) out[i + j] = ct[i + j] ^ (ks[j >> 2] >>> (24 - 8 * (j & 3)) & 255);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- 데이터
+async function askKey() {
+  const a = new Alert();
+  a.title = '열쇠 넣기';
+  a.message = '사이트 → 설정 → 위젯 → "열쇠 복사"를 누른 뒤 여기에 붙여 넣어 주세요. 이 아이폰 키체인에만 저장돼요.';
+  const p = (Pasteboard.paste() || '').trim();
+  a.addSecureTextField('열쇠', /^[A-Za-z0-9+/=]{43,44}$/.test(p) ? p : '');
+  a.addAction('저장'); a.addCancelAction('취소');
+  if ((await a.present()) === -1) return null;
+  const k = a.textFieldValue(0).replace(/\s+/g, '');
+  if (k) Keychain.set(KC, k);
+  return k || null;
+}
+async function key() {
+  if (Keychain.contains(KC)) return Keychain.get(KC);
+  return config.runsInWidget ? null : askKey();
+}
+async function fetchText(p) {
+  const r = new Request(RAW + p + '?t=' + Date.now()); r.timeoutInterval = 15;
+  return r.loadString();
+}
+async function loadData(k) {
+  const f = fm.joinPath(CACHE, 'data.json');
+  try {
+    const d = JSON.parse(utf8(unseal(await fetchText('data/widget.json'), k)));
+    fm.writeString(f, JSON.stringify(d));
+    return d;
+  } catch (e) {
+    if (String(e.message || e).indexOf('열쇠') >= 0) throw e;
+    if (fm.fileExists(f)) return Object.assign(JSON.parse(fm.readString(f)), { offline: true });   // 인터넷이 없으면 지난 것
+    throw e;
+  }
+}
+async function avatar(d, k) {
+  if (!d.av) return null;
+  const f = fm.joinPath(CACHE, 'av_' + d.av.replace(/\W/g, '_') + '.jpg');
+  if (fm.fileExists(f)) return fm.readImage(f);
+  try {
+    const img = Image.fromData(Data.fromBase64String(b64(unseal(await fetchText(d.av), k))));
+    const s = 160, dc = new DrawContext(); dc.size = new Size(s, s); dc.opaque = false; dc.respectScreenScale = false;
+    const w = img.size.width, h = img.size.height, m = Math.min(w, h), z = s / m;
+    dc.drawImageInRect(img, new Rect(-(w - m) / 2 * z, -(h - m) / 2 * z, w * z, h * z));
+    const small = dc.getImage();
+    fm.listContents(CACHE).filter((x) => x.indexOf('av_') === 0).forEach((x) => fm.remove(fm.joinPath(CACHE, x)));
+    fm.writeImage(f, small);
+    return small;
+  } catch (e) { return null; }
+}
+
+// ---------------------------------------------------------------- 그리기
+const C = {
+  bg: Color.dynamic(new Color('#ffffff'), new Color('#1c1c1e')),
+  text: Color.dynamic(new Color('#111111'), new Color('#f2f2f7')),
+  sub: Color.dynamic(new Color('#8e8e93'), new Color('#98989f')),
+  bub: Color.dynamic(new Color(ACCENT, 0.13), new Color(ACCENT, 0.22)),
+  line: Color.dynamic(new Color('#e5e5ea'), new Color('#38383a')),
+  acc: new Color(ACCENT),
+};
+const F = (s, w) => (w === 'b' ? Font.semiboldSystemFont(s) : w === 'r' ? Font.boldRoundedSystemFont(s) : Font.systemFont(s));
+function txt(st, s, size, color, w, lines) {
+  const t = st.addText(s); t.font = F(size, w); t.textColor = color || C.text; if (lines) t.lineLimit = lines; return t;
+}
+function ago(at) {
+  if (!at) return '';
+  const m = Math.max(0, Math.round((Date.now() - new Date(at).getTime()) / 60000));
+  return m < 1 ? '방금' : m < 60 ? m + '분 전' : m < 1440 ? Math.floor(m / 60) + '시간 전' : Math.floor(m / 1440) + '일 전';
+}
+function wxIcon(w) {
+  const c = w.code, n = !w.day;
+  const s = c === 0 ? (n ? 'moon.stars' : 'sun.max') : c <= 2 ? (n ? 'cloud.moon' : 'cloud.sun') : c === 3 ? 'cloud' : c <= 48 ? 'cloud.fog'
+    : c <= 67 ? 'cloud.rain' : c <= 77 ? 'cloud.snow' : c <= 82 ? 'cloud.heavyrain' : c <= 86 ? 'cloud.snow' : 'cloud.bolt.rain';
+  const sym = SFSymbol.named(s); sym.applyFont(Font.systemFont(12)); return sym.image;
+}
+function header(w, d, av, big) {
+  const h = w.addStack(); h.centerAlignContent();
+  if (av) { const i = h.addImage(av); i.imageSize = new Size(big ? 38 : 30, big ? 38 : 30); i.cornerRadius = big ? 15 : 12; h.addSpacer(8); }
+  const col = h.addStack(); col.layoutVertically();
+  txt(col, d.name || '', big ? 15 : 13, C.text, 'b', 1);
+  if (d.status) txt(col, d.status, 11, C.sub, '', 1);
+  h.addSpacer();
+  if (d.dday > 0) {
+    const chip = h.addStack(); chip.backgroundColor = C.bub; chip.cornerRadius = 9; chip.setPadding(3, 8, 3, 8);
+    txt(chip, 'D+' + d.dday, 11, C.acc, 'r');
+  }
+}
+function bubbles(w, d, n, size) {
+  (d.last || []).slice(-n).forEach((m, i) => {
+    if (i) w.addSpacer(4);
+    const row = w.addStack(); const b = row.addStack();
+    b.backgroundColor = C.bub; b.cornerRadius = 12; b.setPadding(6, 10, 6, 10);
+    txt(b, m, size, C.text, '', 2); row.addSpacer();
+  });
+  if (d.last_at) { w.addSpacer(3); txt(w, ago(d.last_at), 10, C.sub); }
+}
+function todos(w, d, n) {
+  const h = w.addStack(); h.centerAlignContent();
+  txt(h, '우리 할 일', 11, C.acc, 'b'); h.addSpacer();
+  txt(h, d.todo_left ? d.todo_left + '개 남음' : '다 했어요', 10, C.sub);
+  w.addSpacer(5);
+  const items = (d.todo || []).slice(0, n);
+  if (!items.length) txt(w, '아직 없어요', 12, C.sub);
+  items.forEach((x, i) => {
+    if (i) w.addSpacer(4);
+    const r = w.addStack(); r.centerAlignContent();
+    const s = SFSymbol.named(x.done ? 'checkmark.circle.fill' : 'circle'); s.applyFont(Font.systemFont(13));
+    const ic = r.addImage(s.image); ic.imageSize = new Size(14, 14); ic.tintColor = x.done ? C.acc : C.sub;
+    r.addSpacer(7);
+    const t = txt(r, x.t, 12.5, x.done ? C.sub : C.text, '', 1);
+    if (x.by === 'ai' && !x.done) { r.addSpacer(5); txt(r, d.name, 9.5, C.acc); }
+    r.addSpacer();
+  });
+}
+function weather(w, d) {
+  const ws = Object.entries(d.weather || {}); if (!ws.length) return;
+  const r = w.addStack(); r.centerAlignContent();
+  ws.forEach(([k, x], i) => {
+    if (i) r.addSpacer(12);
+    const ic = r.addImage(wxIcon(x)); ic.imageSize = new Size(13, 13); ic.tintColor = C.sub; r.addSpacer(4);
+    txt(r, (ws.length > 1 ? (k === 'ai' ? d.name : d.user) + ' ' : '') + (x.place ? x.place + ' ' : '') + x.temp + '° ' + x.now, 10.5, C.sub, '', 1);
+  });
+}
+
+async function build() {
+  const w = new ListWidget(); w.backgroundColor = C.bg; w.url = SITE;
+  w.refreshAfterDate = new Date(Date.now() + 15 * 60000);
+  const fam = config.widgetFamily || 'large';
+  const k = await key();
+  if (!k) { txt(w, 'Scriptable 앱에서 이 스크립트를 한 번 실행해 열쇠를 넣어 주세요', 12, C.sub); return w; }
+  let d;
+  try { d = await loadData(k); } catch (e) { txt(w, '불러오지 못했어요\n' + String(e.message || e).slice(0, 60), 12, C.sub); return w; }
+  const last = (d.last || [])[d.last.length - 1] || '';
+  if (fam === 'accessoryInline') { txt(w, (d.name || '') + ': ' + last, 12); return w; }
+  if (fam === 'accessoryCircular') { w.addSpacer(); const t = txt(w, 'D+' + (d.dday || 0), 13, Color.white(), 'r'); t.centerAlignText(); txt(w, d.name || '', 9, Color.white()).centerAlignText(); w.addSpacer(); return w; }
+  if (fam === 'accessoryRectangular') { txt(w, d.name || '', 12, Color.white(), 'b', 1); txt(w, last, 12, Color.white(), '', 2); return w; }
+  const av = await avatar(d, k);
+  if (fam === 'small') {
+    w.setPadding(14, 14, 14, 14);
+    header(w, d, av, false); w.addSpacer(8);
+    txt(w, last, 13, C.text, '', 3); w.addSpacer();
+    txt(w, (d.todo_left ? '할 일 ' + d.todo_left + '개 · ' : '') + ago(d.last_at), 10, C.sub, '', 1);
+    return w;
+  }
+  if (fam === 'medium') {
+    w.setPadding(14, 15, 14, 15);
+    header(w, d, av, false); w.addSpacer(8);
+    bubbles(w, d, 2, 12.5); w.addSpacer();
+    const b = w.addStack(); b.centerAlignContent();
+    if (d.todo_left) { txt(b, '할 일 ' + d.todo_left + '개 남음', 10.5, C.acc, 'b'); b.addSpacer(10); }
+    weather(b, d);
+    return w;
+  }
+  w.setPadding(16, 16, 14, 16);                       // large · extraLarge
+  header(w, d, av, true); w.addSpacer(10);
+  bubbles(w, d, 3, 13); w.addSpacer(12);
+  const ln = w.addStack(); ln.backgroundColor = C.line; ln.size = new Size(0, 0.5); ln.addSpacer();
+  w.addSpacer(10);
+  todos(w, d, fam === 'extraLarge' ? 8 : 4); w.addSpacer();
+  weather(w, d);
+  return w;
+}
+
+const widget = await build();
+if (config.runsInWidget) Script.setWidget(widget);
+else await widget.presentLarge();
+Script.complete();

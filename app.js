@@ -10,6 +10,7 @@
     var OOC_RE = /\*\s*OOC\s*[:：][\s\S]*?\*/gi;
     var PHOTO_RE = /^\(\s*사진\s*[:：]\s*([^()]+?)\s*\)$/;
     var CALL_RE = /^\[\s*(보이스톡|페이스톡)\s*\]$/;
+    var TODO_RE = /^\[\s*(할\s*일|완료)\s*[:：]\s*(.+?)\s*\]$/;
     var WEEK = '일월화수목금토';
 
     var DEF = {
@@ -150,6 +151,8 @@
 
     // ---------------------------------------------------------------- 선 아이콘 (픽토그램)
     var PG = {
+        todo: '<rect x="4" y="4" width="16" height="16" rx="5"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/>',
+        widget: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="17" height="7" rx="2"/>',
         user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
         chat: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
         persona: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20a6.5 6.5 0 0 1 13 0"/><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18.5 20a6.5 6.5 0 0 0-2.5-5.1"/>',
@@ -220,9 +223,9 @@
     var tab = 'chat';
     function show(name) {
         tab = name;
-        ['setup', 'rooms', 'chat', 'rp', 'letters', 'letterView', 'settings'].forEach(function (v) { $('#' + v).hidden = true; });
+        ['setup', 'rooms', 'chat', 'rp', 'letters', 'letterView', 'todo', 'settings'].forEach(function (v) { $('#' + v).hidden = true; });
         $('#tabs').hidden = name === 'setup' || name === 'chat';     // 채팅방은 카톡처럼 전체 화면
-        var on = name === 'letterView' ? 'letters' : name === 'rooms' ? 'chat' : name;
+        var on = name === 'letterView' || name === 'todo' ? 'letters' : name === 'rooms' ? 'chat' : name;
         $$('#tabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === on); });
         $('#' + name).hidden = false;
         $('#drawer').hidden = true;
@@ -230,6 +233,7 @@
         if (name === 'rooms') renderRooms();
         if (name === 'rp') { renderRp(); rpBottom(); rpFirst(); }
         if (name === 'letters') renderLetters();
+        if (name === 'todo') renderTodo();
         if (name === 'settings') { setPage = null; renderSettings(); }
     }
     $$('#tabs button').forEach(function (b) {
@@ -317,7 +321,7 @@
         try {
             var r = await Core.readJSON(CHAT, STORE0()); setStore(r.data);
             var c = await Core.readJSON(CONFIG, null); if (!draft) { cfg = c.data || {}; cfgExists = !!c.data; }
-            if (tab === 'chat') renderChat(); else if (tab === 'rooms') renderRooms(); else if (tab === 'rp') renderRp(); else if (tab === 'letters') renderLetters(); else if (tab === 'letterView' && openLetter) renderLetter(openLetter);
+            if (tab === 'chat') renderChat(); else if (tab === 'rooms') renderRooms(); else if (tab === 'rp') renderRp(); else if (tab === 'letters') renderLetters(); else if (tab === 'todo') renderTodo(); else if (tab === 'letterView' && openLetter) renderLetter(openLetter);
             header(); firstMessage(); checkIncoming(store.chat.slice(-3));
         } catch (e) { if (!quiet) fail(e); }
     }
@@ -325,6 +329,7 @@
         try { await loadAll(); } catch (e) { return fail(e); }
         header();
         if (fresh || !cfgExists) { show('settings'); toast('먼저 이름·캐릭터·모델을 저장해 주세요', 3000); }
+        else if (location.hash === '#todo') show('todo');      // 위젯에서 할 일을 눌러 들어옴
         else { show('chat'); firstMessage(); }
     }
 
@@ -433,10 +438,14 @@
             body += '<div class="bub callcard" data-callback="' + (cm[1] === '페이스톡' ? 'face' : 'voice') + '"' + (me ? '' : ' data-callin="' + esc(m.id) + '"') + '><span class="ci">' +
                 pg(cm[1] === '페이스톡' ? 'video' : 'phone') + '</span><span>' + (m.call_state === 'missed' || m.call_state === 'declined' ? '부재중 ' : '') + cm[1] + '<small>' + st + '</small></span></div>';
             vis = '';
+        } else if (TODO_RE.test(vis)) {
+            var tm = TODO_RE.exec(vis), tdone = tm[1] === '완료';
+            body += '<div class="bub todocard' + (tdone ? ' done' : '') + '" data-todo="1"><span class="ci">' + pg('todo') + '</span><span>' + (tdone ? '할 일 완료' : '할 일에 추가') + '<small>' + esc(tm[2]) + '</small></span></div>';
+            vis = '';
         } else if (!me && PHOTO_RE.test(vis)) body += '<div class="pic photo-card"><span class="cam">' + pg('camera') + '</span><span>' + esc(PHOTO_RE.exec(vis)[1]) + '</span></div>';
         else if (vis) body += '<div class="bub txt">' + linkify(vis) + '</div>';
         if (m.audio) body += '<div class="bub voice" data-audio="' + esc(m.audio) + '"' + (m._url ? ' data-url="' + m._url + '"' : '') + '><span class="pl">▶</span><span class="wave"></span><span>' + dur(m.dur) + '</span></div>';
-        if (!m.img && !m.audio && !vis && !m.call && !cm) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
+        if (!m.img && !m.audio && !vis && !m.call && !cm && !TODO_RE.test(visible(m.text))) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
         var unread = me && m.at > (store.answered_upto || '') && m.at > readMark && !oocOnly(m.text);
         var meta = '<span class="meta">' + (unread ? '<span class="one">1</span>' : '') + (m.fav ? '<span class="fav">♥</span>' : '') +
             (last ? '<span>' + timeLabel(m.at) + '</span>' : '') + '</span>';
@@ -473,6 +482,7 @@
         if (pic && $('img', pic).src) { var v = $('#viewer'); $('img', v).src = $('img', pic).src; v.hidden = false; return; }
         if (e.target.closest('[data-retry]')) { failed = false; filtered = false; runChat(); return; }
         var vb = e.target.closest('.bub.voice'); if (vb && vb.dataset.audio !== 'uploading') { playVoice(vb); return; }
+        if (e.target.closest('.bub.todocard')) { show('todo'); return; }
         var cc = e.target.closest('.bub.callcard');
         if (cc) {
             var inId = cc.dataset.callin, im = inId && store.chat.find(function (r) { return r.id === inId; });
@@ -907,6 +917,7 @@
         if (m.audio) return '음성메시지';
         if (m.call) return (m.call === 'face' ? '페이스톡' : '보이스톡') + (m.dur ? ' 해요 ' + dur(m.dur) : ' 취소');
         if (CALL_RE.test(visible(m.text))) return visible(m.text).replace(/[\[\]\s]/g, '');
+        if (TODO_RE.test(visible(m.text))) { var tq = TODO_RE.exec(visible(m.text)); return (tq[1] === '완료' ? '할 일 완료: ' : '할 일: ') + tq[2]; }
         var v = visible(m.text);
         if (PHOTO_RE.test(v)) return '사진';
         return v || 'OOC';
@@ -1522,6 +1533,80 @@
     }
     $('#letterList').addEventListener('click', function (e) { var it = e.target.closest('[data-day]'); if (it) { openLetter = it.dataset.day; show('letterView'); $('#letterView').hidden = false; renderLetter(openLetter); } });
     $('#letterBack').onclick = function () { openLetter = null; show('letters'); };
+    $$('.nt-seg button').forEach(function (b) { b.onclick = function () { show(b.dataset.seg); }; });
+
+    // ---------------------------------------------------------------- 커플 할 일 (미리 알림처럼)
+    var tdShowDone = false, tdAdding = false;
+    function renderTodo() {
+        var all = store.todo || [], open = all.filter(function (x) { return !x.done; }), done = all.filter(function (x) { return x.done; });
+        done.sort(function (a, b) { return (b.done_at || '') < (a.done_at || '') ? -1 : 1; });
+        var a = C('ai_name') || 'AI';
+        var row = function (x) {
+            var meta = x.done ? ((x.done_by === 'ai' ? a + ' · ' : '') + whenShort(x.done_at) + ' 완료') : (x.by === 'ai' ? a + '이(가) 넣음' : '');
+            return '<div class="td-row' + (x.done ? ' done' : '') + '" data-td="' + esc(x.id) + '"><button class="td-ck" aria-label="' + (x.done ? '안 한 걸로' : '완료') + '"></button>' +
+                '<div class="td-t"><span>' + esc(x.text) + '</span>' + (meta ? '<small>' + esc(josa(meta)) + '</small>' : '') + '</div></div>';
+        };
+        var html = '';
+        if (open.length || tdAdding) html += '<div class="nt-group td-group">' + open.map(row).join('') +
+            (tdAdding ? '<div class="td-row adding"><span class="td-ck"></span><div class="td-t"><input id="tdIn" maxlength="60" placeholder="할 일" enterkeyhint="done"></div></div>' : '') + '</div>';
+        else html += '<div class="nt-empty">할 일 없음<small>같이 할 일을 적어 보세요. ' + esc(josa(a + '도(이도)')) + ' 대화하다 필요한 걸 여기에 넣어요</small></div>';
+        if (done.length) html += '<button class="td-dh" id="tdDh">완료됨 ' + done.length + '<i class="' + (tdShowDone ? 'open' : '') + '">' + CHEV + '</i></button>' +
+            (tdShowDone ? '<div class="nt-group td-group">' + done.slice(0, 50).map(row).join('') + '</div>' : '');
+        $('#todoList').innerHTML = html;
+        $('#tdCount').textContent = open.length ? open.length + '개 남음' : '';
+        var inp = $('#tdIn');
+        if (inp) {
+            inp.focus();
+            var commit = function () { var v = inp.value.trim(); tdAdding = false; if (v) todoAdd(v); else renderTodo(); };
+            inp.onkeydown = function (e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); var v = inp.value.trim(); if (v) { todoAdd(v); tdAdding = true; renderTodo(); } else commit(); } };
+            inp.onblur = function () { setTimeout(function () { if (tdAdding && document.activeElement !== $('#tdIn')) commit(); }, 120); };
+        }
+        var dh = $('#tdDh'); if (dh) dh.onclick = function () { tdShowDone = !tdShowDone; renderTodo(); };
+    }
+    function josa(s) {    // '오빠이(가)' → '오빠가'
+        return String(s).replace(/([가-힣])(이\(가\)|도\(이도\))/g, function (m, ch, j) {
+            var bat = (ch.charCodeAt(0) - 0xac00) % 28 > 0;
+            return ch + (j === '이(가)' ? (bat ? '이' : '가') : '도');
+        });
+    }
+    function whenShort(at) {
+        if (!at) return '';
+        var d = new Date(at), t = new Date(), y = new Date(Date.now() - 864e5);
+        var same = function (a, b) { return a.toDateString() === b.toDateString(); };
+        return same(d, t) ? '오늘 ' + timeLabel(at) : same(d, y) ? '어제' : (d.getMonth() + 1) + '. ' + d.getDate() + '.';
+    }
+    async function todoSave(fn) {
+        fn(store); renderTodo();
+        try { setStore(await Core.modifyJSON(CHAT, STORE0(), fn, '할 일')); } catch (e) { fail(e); }
+        if (tab === 'todo') renderTodo();
+    }
+    function todoAdd(text) {
+        var x = { id: uid('t'), text: text.slice(0, 60), by: 'me', at: stamp(), done: false };
+        todoSave(function (d) { d.todo = d.todo || []; if (!d.todo.some(function (y) { return y.id === x.id; })) d.todo.push(x); });
+    }
+    $('#tdAdd').onclick = function () { tdAdding = true; renderTodo(); };
+    $('#todoList').addEventListener('click', function (e) {
+        var r = e.target.closest('[data-td]'); if (!r) return;
+        var id = r.dataset.td, x = (store.todo || []).filter(function (y) { return y.id === id; })[0]; if (!x) return;
+        if (e.target.closest('.td-ck')) {
+            var v = !x.done, at = stamp();
+            r.classList.toggle('done', v);
+            setTimeout(function () {
+                todoSave(function (d) { (d.todo || []).forEach(function (y) { if (y.id === id) { y.done = v; y.done_at = v ? at : ''; y.done_by = v ? 'me' : ''; } }); });
+            }, v ? 350 : 0);
+            return;
+        }
+        sheet('할 일', '<div class="fld"><input id="tdEdit" maxlength="60" value="' + esc(x.text) + '"></div>' +
+            '<div class="btns"><button class="btn small primary" id="tdSave">저장</button><button class="btn small danger" id="tdDel">지우기</button></div>');
+        $('#tdSave').onclick = function () {
+            var v = $('#tdEdit').value.trim(); $('#sheet').hidden = true; if (!v) return;
+            todoSave(function (d) { (d.todo || []).forEach(function (y) { if (y.id === id) y.text = v.slice(0, 60); }); });
+        };
+        $('#tdDel').onclick = function () {
+            $('#sheet').hidden = true;
+            todoSave(function (d) { d.todo = (d.todo || []).filter(function (y) { return y.id !== id; }); });
+        };
+    });
     async function getLetter(day, force) {
         if (letterBusy || !cfgReady()) return;
         letterBusy = true; if (tab === 'letters') renderLetters(); if (tab === 'letterView') renderLetter(day);
@@ -1782,6 +1867,16 @@
         h.push('<details class="card" id="archCard"><summary>보관함<span class="sum-sub">지난달까지 대화</span></summary><div id="archList" class="muted">여는 중…</div></details>');
 
         h.push(window.Theme ? Theme.card() : '');
+        // 위젯 (Scriptable)
+        h.push('<details class="card"><summary>위젯<span class="sum-sub">홈 화면 · 잠금 화면 (Scriptable)</span></summary>' +
+            '<p class="desc">아이폰 홈 화면에 ' + esc(C('ai_name') || 'AI') + '의 최근 메시지 · 상태메시지 · 우리 할 일 · 날씨 · 만난 지 며칠째를 띄워요. 15~30분마다 iOS가 알아서 새로 고쳐요.</p>' +
+            '<ol class="wg-steps"><li>App Store에서 <b>Scriptable</b>을 설치해요.</li>' +
+            '<li><b>스크립트 복사</b> → Scriptable 열고 오른쪽 위 <b>+</b> → 붙여 넣기 → 위쪽 제목을 눌러 이름을 <b>톡 위젯</b>으로.</li>' +
+            '<li><b>열쇠 복사</b> → Scriptable에서 ▶︎로 한 번 실행 → 열쇠 칸에 붙여 넣고 저장. (열쇠는 아이폰 키체인에만 저장돼요)</li>' +
+            '<li>홈 화면을 길게 눌러 <b>+</b> → Scriptable → 크기 고르기(작게 · 중간 · 크게, 잠금 화면도 돼요) → 추가한 위젯을 길게 눌러 <b>위젯 편집</b> → Script: <b>톡 위젯</b>.</li></ol>' +
+            '<div class="btns"><button class="btn small primary" id="wgScript">스크립트 복사</button><button class="btn small" id="wgKey">열쇠 복사</button></div>' +
+            '<p class="desc">열쇠가 있으면 대화를 볼 수 있으니 복사한 다음엔 다른 데 붙여 넣지 마세요.</p>' +
+            fld('anniv', '처음 만난 날 (D+)', '비우면 첫 대화 날부터 세요', 'text', { ph: '2026-01-01' }) + '</details>');
         // 10. 이 기기
         h.push('<details class="card"><summary>이 기기</summary>' +
             '<p class="desc">저장소: <b>' + esc(Core.repo()) + '</b> · <a href="https://github.com/' + esc(Core.repo()) + '/actions" target="_blank" rel="noopener">Actions 기록 열기</a></p>' +
@@ -1809,13 +1904,13 @@
     // ---------------------------------------------------------------- 아이폰 설정처럼: 목록 → 눌러서 들어가기
     var setPage = null;    // 지금 들어가 있는 항목 이름 (null = 목록)
     var IOS_GROUPS = [['프로필', '캐릭터', '페르소나'], ['프롬프트 · 문체', '로어북', '정규식'],
-                      ['행동', '보이스톡 · 페이스톡', '먼저 연락하기'], ['AI 옵션', '기억', '보관함'], ['테마', '이 기기']];
+                      ['행동', '보이스톡 · 페이스톡', '먼저 연락하기'], ['AI 옵션', '기억', '보관함'], ['테마', '위젯', '이 기기']];
     var IOS_HEAD = ['캐릭터', '대화', '연락', '데이터', '기기'];
     var IOS_ICON = {
         '프로필': 'user', '캐릭터': 'chat', '페르소나': 'persona',
         '프롬프트 · 문체': 'pen', '로어북': 'book', '정규식': 'code',
         '행동': 'spark', '보이스톡 · 페이스톡': 'phone', '먼저 연락하기': 'bell',
-        'AI 옵션': 'cpu', '기억': 'folder', '보관함': 'box', '이 기기': 'device', '테마': 'palette'
+        'AI 옵션': 'cpu', '기억': 'folder', '보관함': 'box', '이 기기': 'device', '테마': 'palette', '위젯': 'widget'
     };
     var CHEV = '<svg viewBox="0 0 24 24" class="pg"><path d="m9 6 6 6-6 6"/></svg>';
     function iosSettings() {
@@ -2042,6 +2137,12 @@
         $('#pushPreview').onchange = function (e) { e.stopPropagation(); pushPrev(this.checked ? '1' : '0'); if (pushReady()) pushOn(true); };
         pushStatus();
         $('#keyCopy').onclick = function () { copy(Core.keyText()); };
+        var wgSrc = '';
+        fetch('widget.js', { cache: 'no-store' }).then(function (r) { return r.text(); }).then(function (t) {
+            wgSrc = t.replace("'__REPO__'", JSON.stringify(Core.repo())).replace("'__SITE__'", JSON.stringify(location.origin + location.pathname + '#todo'));
+        }).catch(function () {});
+        $('#wgScript').onclick = function () { if (wgSrc) copy(wgSrc); else toast('스크립트를 아직 못 받았어요. 잠시 뒤 다시 눌러 주세요'); };
+        $('#wgKey').onclick = function () { copy(Core.keyText()); };
         $('#keyChange').onclick = async function () {
             var k = await modal('<p><b>열쇠 바꾸기</b></p><p class="desc">다른 기기에서 쓰는 열쇠를 넣을 때만 쓰세요. 틀리면 대화를 못 열어요.</p><input type="password" id="newKeyIn" style="width:100%;border:1px solid #c9dfeb;border-radius:10px;padding:8px">',
                 [{ label: '취소', value: null }, { label: '바꾸기', cls: 'danger', value: function () { return $('#newKeyIn').value.replace(/\s+/g, ''); } }]);
