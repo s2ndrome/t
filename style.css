@@ -910,3 +910,7 @@ span.rw-av { display: grid; place-items: center; background: #dfe9f1; color: #5d
 /* 공통 안내 박스: 배경 없이 얇은 테두리만 */
 #setBody > .root-note { background: transparent; border: 1px solid #d3d8de; }
 .line:has(> .bub > .rx-i-wrap, > .pic > .rx-i-wrap) { margin-top: 22px; }   /* 반응 배지가 위 말풍선을 덮지 않게 */
+
+/* 아이메시지 읽음 표시 */
+.imsg-read { text-align: right; font-size: 11px; color: #8e8e93; margin: 2px 14px 4px 0; }
+.imsg-read b { font-weight: 600; }
