@@ -723,6 +723,31 @@
     $('#audioIn').onchange = function () { var f = this.files[0]; this.value = ''; if (f) sendAudio(f); };
     $('#photoIn').onchange = function () { var f = this.files[0]; this.value = ''; if (f) sendPhoto(f); };
 
+    // 사진 붙여넣기 (복사한 사진 → 입력칸에 붙여넣기) · 컴퓨터에선 끌어다 놓기도
+    async function pastePhoto(f) {
+        var u = URL.createObjectURL(f);
+        var ok = await modal('<p><b>이 사진을 보낼까요?</b></p><img src="' + u + '" alt="" style="display:block;max-width:100%;max-height:50vh;margin:8px auto 0;border-radius:10px">',
+            [{ label: '취소', value: false }, { label: '보내기', value: true, cls: 'primary' }]);
+        URL.revokeObjectURL(u);
+        if (ok) sendPhoto(f);
+    }
+    function clipImage(dt) {
+        var it = Array.prototype.slice.call((dt && dt.items) || []).filter(function (x) { return x.kind === 'file' && /^image\//.test(x.type); })[0];
+        return it ? it.getAsFile() : Array.prototype.slice.call((dt && dt.files) || []).filter(function (f) { return /^image\//.test(f.type); })[0] || null;
+    }
+    document.addEventListener('paste', function (e) {
+        if (tab !== 'chat' || $('#chat').hidden) return;
+        var t = e.target; if (t && t !== $('#input') && /^(INPUT|TEXTAREA)$/.test(t.tagName)) return;
+        var f = clipImage(e.clipboardData); if (!f) return;
+        e.preventDefault(); pastePhoto(f);
+    });
+    document.addEventListener('dragover', function (e) { if (tab === 'chat' && e.dataTransfer && Array.prototype.indexOf.call(e.dataTransfer.types || [], 'Files') >= 0) e.preventDefault(); });
+    document.addEventListener('drop', function (e) {
+        if (tab !== 'chat') return;
+        var f = clipImage(e.dataTransfer); if (!f) return;
+        e.preventDefault(); pastePhoto(f);
+    });
+
     function cfgReady() {
         var m = (cfg && cfg.models) || {};
         if (![].concat(m.main || [], m.light || []).some(function (x) { return String(x).trim(); })) {
