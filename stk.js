@@ -3,7 +3,8 @@
 (function (g) {
     'use strict';
     var RE = /^\[\s*이모티콘\s*[:：]\s*([^\]]+?)\s*\]$/;
-    var PATH = 'data/stickers.json', MAX = 320;
+    var MAX = 320;
+    var P = function () { return (opt.path && opt.path()) || 'data/stickers.json'; };   // cotalk: 캐릭터마다 따로
     var list = [], opt = {}, ready = null;
     var $ = function (s, r) { return (r || document).querySelector(s); };
     var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
@@ -16,7 +17,8 @@
 
     function find(name) { var n = norm(name); return list.filter(function (x) { return norm(x.name) === n; })[0] || null; }
     function load() {
-        ready = Core.readJSON(PATH, { list: [] }).then(function (r) {
+        list = []; renderGrid(); renderList();
+        ready = Core.readJSON(P(), { list: [] }).then(function (r) {
             list = ((r.data || {}).list || []).filter(function (x) { return x && x.path; });
             renderGrid(); renderList();
             return list;
@@ -25,7 +27,7 @@
     }
     function persist() {
         var snap = list.map(function (x) { return { id: x.id, name: x.name, path: x.path }; });
-        return Core.modifyJSON(PATH, { list: [] }, function (d) { d.list = snap; return d; }, '이모티콘');
+        return Core.modifyJSON(P(), { list: [] }, function (d) { d.list = snap; return d; }, '이모티콘');
     }
     function url(s) { return Core.mediaURL(s.path, 'image/png'); }
 
@@ -51,7 +53,7 @@
     // ---------------------------------------------------------------- 설정 카드
     function card() {
         return '<details class="card" id="stkCard"><summary>이모티콘<span class="sum-sub">내가 올린 이모티콘 · 이름</span></summary>' +
-            '<p class="desc">투명 배경 PNG를 올리고 <b>기쁨 · 분노 · 졸림</b>처럼 상황이나 기분으로 이름을 붙여요. 채팅창 😊 버튼으로 보낼 수 있고, 캐릭터도 이름을 보고 상황에 맞춰 가끔 보내요. 모든 캐릭터 공통이고 바로 저장돼요.</p>' +
+            '<p class="desc">투명 배경 PNG를 올리고 <b>기쁨 · 분노 · 졸림</b>처럼 상황이나 기분으로 이름을 붙여요. 채팅창 😊 버튼으로 보낼 수 있고, 캐릭터도 이름을 보고 상황에 맞춰 가끔 보내요. ' + (opt.scope || '') + '바로 저장돼요.</p>' +
             '<div class="stk-list" id="stkList"></div>' +
             '<button type="button" class="btn small" id="stkAdd">+ 이모티콘 올리기</button>' +
             '<input type="file" id="stkIn" accept="image/png,image/webp,image/gif,image/*" multiple hidden></details>';
