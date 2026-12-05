@@ -452,8 +452,12 @@ def scan_text(store, cfg, extra=''):
     return '\n'.join(r.get('text') or '' for r in rows) + '\n' + extra
 
 
+MEMO_ECHO = re.compile(r'[ \t]*\(\s*←[^)\n]*\)')
+
+
 def regex(cfg, text):
     """설정 → 정규식: AI 답을 저장하기 전에 찾아 바꾸기 (JS 식 $1 도 됨)"""
+    text = MEMO_ECHO.sub('', text or '') if isinstance(text, str) else text      # 대화 기록 메모 '(← 상대가 … 반응)' 를 따라 쓴 것 지우기
     for r in cfg.get('regex') or []:
         if not isinstance(r, dict) or not r.get('enabled', True) or not r.get('find'):
             continue
@@ -713,7 +717,7 @@ def load_store():
         if r.get('react') and t:
             rx = r['react']
             if rx.get('me') and r.get('from') == 'ai':
-                t += f" (← 상대가 이 말에 '{REACT_NAME.get(rx['me'], rx['me'])}' 반응)"
+                t += f" (← 상대가 이 말에 '{REACT_NAME.get(rx['me'], rx['me'])}' 반응 · 기록용 메모라 답장에 따라 쓰지 마)"
             if rx.get('ai') and r.get('from') == 'me':
                 t += f" (← 네가 이 말에 '{REACT_NAME.get(rx['ai'], rx['ai'])}' 반응함)"
         if PAY.fullmatch(t) and r.get('from') == 'ai':

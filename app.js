@@ -75,7 +75,7 @@
         return (h < 12 ? '오전 ' : '오후 ') + (h % 12 || 12) + ':' + m;
     }
     function letterDay() { return stamp(new Date(Date.now() - 5 * 3600e3)).slice(0, 10); }   // 새벽 5시 전은 어제
-    function visible(t) { return String(t || '').replace(OOC_RE, ' ').replace(/[ \t]{2,}/g, ' ').trim(); }
+    function visible(t) { return String(t || '').replace(OOC_RE, ' ').replace(/[ \t]*\(\s*←[^)\n]*\)/g, '').replace(/[ \t]{2,}/g, ' ').trim(); }
     function oocOnly(t) { t = String(t || ''); OOC_RE.lastIndex = 0; var has = OOC_RE.test(t); OOC_RE.lastIndex = 0; return has && !visible(t); }
     var JOSA = [['이(가)', '이', '가'], ['은(는)', '은', '는'], ['을(를)', '을', '를'], ['와(과)', '과', '와'], ['아(야)', '아', '야']];
     function names(s) {
