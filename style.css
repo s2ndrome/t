@@ -1005,3 +1005,5 @@ span.rw-av { display: grid; place-items: center; background: #dfe9f1; color: #5d
 [data-rid] { cursor: pointer; position: relative; }
 .nt-rr { display: inline-block; margin: 6px 0 0; border: 1px solid #d9dde2; background: #fff; color: #6b7280; font-size: 12px; padding: 3px 10px; border-radius: 999px; cursor: pointer; }
 [data-rid] .nt-rr { display: table; }
+[data-rid] { -webkit-touch-callout: none; cursor: default; }
+[data-rid] { -webkit-user-select: none; user-select: none; }

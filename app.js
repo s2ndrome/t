@@ -2308,20 +2308,23 @@
         bindReps(day, box);
         var ta = $('#replyIn'); if (ta) { ta.oninput = function () { autoGrow(ta); }; $('#replySend').onclick = function () { sendReply(day, ta.value); }; }
     }
-    // 답장 · 답글: 눌러서 메뉴 (다시 받기 · 복사 · 삭제). 마지막 답글엔 ↻ 버튼
+    // 답장 · 답글: 꾹 눌러서 메뉴 (다시 받기 · 복사 · 삭제)
     function bindReps(day, box) {
         var l = store.letters[day], reps = (l && l.replies) || [];
         $$('[data-rid]', box).forEach(function (el) {
-            el.onclick = function (e) {
-                if (e.target.closest('a') || String(window.getSelection && window.getSelection()) !== '') return;
-                if (e.target.closest('.nt-rr')) { e.stopPropagation(); return rerollRep(day, el.dataset.rid); }
-                repMenu(day, el.dataset.rid, e.clientX, e.clientY);
-            };
+            var lt = null, sx = 0, sy = 0;           // 꾹 누르면 메뉴 (컴퓨터는 오른쪽 클릭)
+            el.addEventListener('pointerdown', function (e) {
+                if (e.target.closest('a, button')) return;
+                sx = e.clientX; sy = e.clientY; clearTimeout(lt);
+                lt = setTimeout(function () { lt = null; if (navigator.vibrate) navigator.vibrate(10); repMenu(day, el.dataset.rid, sx, sy); }, 480);
+            });
+            el.addEventListener('pointermove', function (e) { if (lt && Math.abs(e.clientX - sx) + Math.abs(e.clientY - sy) > 10) { clearTimeout(lt); lt = null; } });
+            ['pointerup', 'pointercancel', 'pointerleave'].forEach(function (k) { el.addEventListener(k, function () { clearTimeout(lt); lt = null; }); });
+            el.addEventListener('contextmenu', function (e) { e.preventDefault(); clearTimeout(lt); lt = null; repMenu(day, el.dataset.rid, e.clientX, e.clientY); });
         });
         var last = reps[reps.length - 1];
         if (last && !replyBusy && !letterBusy) {
             var el = $('[data-rid="' + last.id + '"]', box);
-            if (el) el.insertAdjacentHTML('beforeend', last.from === 'ai' ? '<button type="button" class="nt-rr">↻ 다시 받기</button>' : '');
             if (el && last.from === 'me') { el.insertAdjacentHTML('beforeend', '<button type="button" class="nt-rr ask">답글 받기</button>'); $('.nt-rr.ask', el).onclick = function (e) { e.stopPropagation(); askReply(day); }; }
         }
     }
