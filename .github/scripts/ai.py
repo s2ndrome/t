@@ -130,13 +130,16 @@ def _place(q):
     m = re.fullmatch(r'\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*', q)
     if m:
         return float(m.group(1)), float(m.group(2))
-    for name in dict.fromkeys([q, q.split()[0]]):      # '부산 해운대'가 안 나오면 '부산'으로
+    words = [w for w in re.split(r'[\s,·]+', q) if w]
+    cands = [q] + words[::-1]                            # '서울 마포구 합정동' → 전체, 합정동, 마포구, 서울
+    cands += [re.sub(r'(특별시|광역시|특별자치시|특별자치도|시|군|구|동|읍|면|도)$', '', w) for w in words[::-1]]   # '마포구' → '마포'
+    for name in dict.fromkeys(c for c in cands if len(c) >= 2):
         for lang in ('ko', 'en'):
             d = _get_json('https://geocoding-api.open-meteo.com/v1/search?count=1&language=' + lang + '&name=' + urllib.parse.quote(name))
             if d.get('results'):
                 x = d['results'][0]
                 return x['latitude'], x['longitude']
-    raise ValueError('place not found')
+    raise LookupError('place not found')
 
 
 def weather_at(q):
@@ -162,7 +165,7 @@ def weather_at(q):
         _WXS[q] = {'now': WMO.get(c['weather_code'], ''), 'temp': r(c['temperature_2m']), 'min': r(dl['temperature_2m_min'][0]),
                    'max': r(dl['temperature_2m_max'][0]), 'rain': dl['precipitation_probability_max'][0], 'code': c['weather_code'], 'day': c.get('is_day', 1)}
     except Exception as e:
-        print(f'[날씨 못 가져옴] {type(e).__name__}')     # 지역 이름은 안 찍음
+        print(f'[날씨 못 가져옴] ' + ('지역을 못 찾음 — 설정의 지역 이름을 시·구 이름(예: 서울, 마포구)이나 위도,경도로' if isinstance(e, LookupError) else type(e).__name__))     # 지역 이름은 안 찍음
     return _WX[q]
 
 
