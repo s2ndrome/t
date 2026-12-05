@@ -55,6 +55,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run ai.yml --ref main -f k=now
+      # 위젯의 오늘의 노래: 하루 한 번 (아침 7시 넘어서)
+      - name: song
+        if: steps.check.outputs.song == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ai.yml --ref main -f k=song
       # 위젯 (Scriptable): 사이트에서 바꾼 할 일 · 날씨를 반영. 바뀐 게 있을 때만 올림
       - name: widget
         env:

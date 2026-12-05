@@ -50,6 +50,8 @@ jobs:
           GEMINI_API_KEY_4: ${{ secrets.GEMINI_API_KEY_4 }}
           VERTEX_JSON: ${{ secrets.VERTEX_JSON }}
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
+          SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
+          SPOTIFY_CLIENT_SECRET: ${{ secrets.SPOTIFY_CLIENT_SECRET }}
           VAULT_KEY: ${{ secrets.VAULT_KEY }}
           Q: ${{ inputs.q }}
           K: ${{ inputs.k }}

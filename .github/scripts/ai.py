@@ -294,6 +294,7 @@ DEFAULTS = {
     'ai_real_name': '',
     'now_auto': True,
     'loc_auto': False,
+    'song_auto': True,
     'anniv': '',
     'weather_user': '',
 }
@@ -1323,6 +1324,97 @@ def make_now(store, cfg):
     return {'now': out}
 
 
+# ---------------------------------------------------------------- 위젯: 오늘의 노래 (캐릭터가 하루 한 곡. 실제로 있는 곡인지 검색해서 확인)
+SONG_RULE = ('오늘 {ai}이(가) {user}에게 노래 한 곡을 추천해. 반드시 실제로 발매된 곡이어야 해 (지어내면 절대 안 됨).\n'
+             '- 근거: {ai}의 성격 · 취향 (캐릭터 설정), 오늘 날짜 · 요일 · 날씨, 최근 대화 분위기 · {user}의 요즘 상태\n'
+             '- 예전에 추천한 곡 · 같은 가수는 피해. 너무 뻔한 히트곡만 고르지 말고 {ai}다운 선곡으로.\n'
+             '아래 JSON 한 줄만 써 (설명 · 코드블록 없이):\n'
+             '{"title": "곡 제목 (원래 표기 그대로)", "artist": "가수 (원래 표기 그대로)", '
+             '"say": "이 곡을 건네며 {ai}이(가) {user}에게 하는 한마디 ({ai}의 말투 그대로, 30자 안팎)"}')
+
+
+def song_due(store, cfg, t=None):
+    t = t or now()
+    return bool(C(cfg, 'song_auto')) and t.hour >= 7 and ((store.get('song') or {}).get('day') or '') < t.strftime('%Y-%m-%d') and \
+        (store.get('song') or {}).get('retry', '') <= stamp(t)
+
+
+def _norm(s):
+    return re.sub(r'[\s\W_]+', '', re.sub(r'\(.*?\)|\[.*?\]|feat\..*$', '', str(s or ''), flags=re.I)).lower()
+
+
+def find_song(title, artist):
+    """실제 곡 찾기: 스포티파이 키가 있으면 스포티파이, 없으면 애플 뮤직(아이튠즈) 검색. 못 찾으면 None"""
+    tm = lambda t: bool(_norm(t)) and (_norm(title) in _norm(t) or _norm(t) in _norm(title))
+    am = lambda a: _norm(artist)[:4] in _norm(a) or _norm(a)[:4] in _norm(artist)
+    # 제목이 맞고 가수도 맞으면 확실. 가수 표기만 다르면(아이유 / IU) 검색어에 가수를 넣었으니 제목 맞는 첫 결과를 믿음
+    pick = lambda rows: next((x for x in rows if tm(x[0]) and am(x[1])), None) or next((x for x in rows if tm(x[0])), None)
+    clean = lambda s: re.sub(r'\s*[\(\[].*?[\)\]]', '', s).strip()
+    cid, sec = (os.environ.get('SPOTIFY_CLIENT_ID') or '').strip(), (os.environ.get('SPOTIFY_CLIENT_SECRET') or '').strip()
+    if cid and sec:
+        try:
+            req = urllib.request.Request('https://accounts.spotify.com/api/token', data=b'grant_type=client_credentials',
+                                         headers={'Authorization': 'Basic ' + base64.b64encode(f'{cid}:{sec}'.encode()).decode(),
+                                                  'Content-Type': 'application/x-www-form-urlencoded'})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                tok = json.load(r)['access_token']
+            for q in (f'track:{title} artist:{artist}', f'{title} {artist}'):
+                req = urllib.request.Request('https://api.spotify.com/v1/search?type=track&limit=8&market=KR&q=' + urllib.parse.quote(q),
+                                             headers={'Authorization': 'Bearer ' + tok})
+                with urllib.request.urlopen(req, timeout=10) as r:
+                    items = json.load(r)['tracks']['items']
+                hit = pick([(x['name'], ', '.join(a['name'] for a in x['artists']), x) for x in items])
+                if hit:
+                    x = hit[2]
+                    img = (x['album'].get('images') or [{}])
+                    return {'title': x['name'], 'artist': hit[1], 'art': (img[-2] if len(img) > 1 else img[0]).get('url', ''),
+                            'url': x['external_urls']['spotify'], 'src': 'spotify'}
+        except Exception as e:
+            print(f'[스포티파이 검색 안 됨] {type(e).__name__}')
+    for country in ('KR', 'US', 'JP'):
+        try:
+            d = _get_json('https://itunes.apple.com/search?entity=song&limit=10&country=' + country + '&term=' + urllib.parse.quote(f'{title} {artist}'), timeout=10)
+        except Exception:
+            continue
+        hit = pick([(x.get('trackName') or '', x.get('artistName') or '', x) for x in d.get('results') or []])
+        if hit:
+            x = hit[2]
+            return {'title': x['trackName'], 'artist': x['artistName'], 'art': (x.get('artworkUrl100') or '').replace('100x100', '300x300'),
+                        'url': 'https://open.spotify.com/search/' + urllib.parse.quote(f"{clean(x['trackName'])} {clean(x['artistName'])}"),
+                        'apple': x.get('trackViewUrl', ''), 'src': 'itunes'}
+    return None
+
+
+def make_song(store, cfg):
+    t = now()
+    day = t.strftime('%Y-%m-%d')
+    log_ = store.get('song_log') or []
+    old = '\n'.join(f"- {x['title']} — {x['artist']}" for x in log_[-40:]) or '(없음)'
+    base = (fix_josa(f"# 오늘\n{date_label(day)} {part_of_day(t.hour)}" + (' (주말)' if t.weekday() >= 5 else ' (평일)') + "\n\n") +
+            weather_block(cfg, '날씨 분위기도 참고.') + f"# 기억\n{memory(store)}\n\n# 최근 대화\n{history(store, cfg, 25, 3) or '(최근 대화 없음)'}\n\n"
+            f"# 예전에 추천한 곡 (또 고르지 마)\n{old}\n\n# 할 일\n{names(cfg, SONG_RULE)}\n" + note(cfg))
+    sp = system_prompt(cfg, scan_text(store, cfg))
+    seen = {_norm(x['title']) for x in log_} | {_norm(x.get('asked', '')) for x in log_}
+    extra = ''
+    for _ in range(4):
+        try:
+            text, model = gemini(models(cfg, 'light'), sp, base + extra, think_level='low', temperature=1.0, max_tokens=1024)
+            m = re.search(r'\{[\s\S]*\}', text or '')
+            d = json.loads(m.group(0)) if m else {}
+        except (SystemExit, Exception) as e:
+            print(f'[오늘의 노래 못 고름] {type(e).__name__}')
+            return {'song_retry': stamp(t + timedelta(hours=2))}
+        title, artist = str(d.get('title') or '').strip(), str(d.get('artist') or '').strip()
+        hit = find_song(title, artist) if title and artist else None
+        if hit and _norm(hit['title']) not in seen and _norm(title) not in seen:
+            hit.update(asked=title, say=clip(re.sub(r'\s+', ' ', regex(cfg, str(d.get('say') or ''))).strip(), 60), day=day, at=stamp(t), model=model)
+            return {'song': hit}
+        extra = (f"\n\n# 다시\n방금 고른 '{title} — {artist}'은(는) " + ('예전에 추천한 곡이야.' if hit else '검색해도 안 나와 (없는 곡이거나 제목 · 가수 표기가 틀림).') +
+                 ' 확실히 실제로 있는 다른 곡으로, 제목과 가수를 정확한 원래 표기로 다시 골라.')
+    print('[오늘의 노래 못 고름] 실제 곡을 못 찾음')
+    return {'song_retry': stamp(t + timedelta(hours=2))}
+
+
 def status_due(store, cfg, t=None):
     """정해 둔 '다음 변경 날짜'가 지났는지 (처음이면 바로)"""
     if not C(cfg, 'status_auto'):
@@ -1572,6 +1664,7 @@ def widget_data(store, cfg):
         'last_at': ai[-1]['at'] if ai else '',
         'talk_at': store['chat'][-1]['at'] if store['chat'] else '',
         'km': km,
+        'song': {k: v for k, v in (store.get('song') or {}).items() if k in ('title', 'artist', 'art', 'url', 'say', 'day')} if (store.get('song') or {}).get('title') else None,
         'todo': [{'id': x['id'], 't': x['text'], 'done': bool(x.get('done')), 'by': x.get('by', 'me')} for x in items][:12],
         'todo_left': sum(1 for x in todo if not x.get('done')),
         'weather': wx,
@@ -1716,6 +1809,11 @@ def apply(store, patch):
         store.setdefault('status', {})['next'] = patch['status_retry']
     if patch.get('now'):
         store['now'] = patch['now']
+    if patch.get('song'):
+        store['song'] = patch['song']
+        store['song_log'] = ((store.get('song_log') or []) + [{k: patch['song'].get(k, '') for k in ('title', 'artist', 'day', 'asked')}])[-60:]
+    if patch.get('song_retry'):
+        store.setdefault('song', {})['retry'] = patch['song_retry']
     todo = store.setdefault('todo', [])
     for x in patch.get('todo_add') or []:
         if not any(not y.get('done') and too_similar(y['text'], x['text']) for y in todo):
@@ -1737,7 +1835,7 @@ def apply(store, patch):
 def main():
     global TZ
     ap = argparse.ArgumentParser()
-    ap.add_argument('mode', choices=['run', 'chat', 'letter', 'reply', 'memory', 'nudge', 'ping', 'rp', 'call', 'tick', 'apply', 'notify', 'status', 'widget', 'now'])
+    ap.add_argument('mode', choices=['run', 'chat', 'letter', 'reply', 'memory', 'nudge', 'ping', 'rp', 'call', 'tick', 'apply', 'notify', 'status', 'widget', 'now', 'song'])
     ap.add_argument('--action', default='reply')
     ap.add_argument('patch', nargs='?')
     ap.add_argument('--date', default='')
@@ -1748,14 +1846,14 @@ def main():
     if a.mode == 'run' and not (os.environ.get('Q') or '').strip():
         a.mode = 'nudge'            # tick 이 보내기로 정했거나(K=nudge), 요청 없는 실행 → 먼저 연락
         decided = os.environ.get('K') == 'nudge'
-        if os.environ.get('K') in ('status', 'now'):
+        if os.environ.get('K') in ('status', 'now', 'song'):
             a.mode = os.environ['K']    # tick: 상태메시지 / 위젯의 '지금' 바꿀 때가 됨
     if a.mode == 'run':             # 사이트가 보낸 요청 (암호화돼 있어서 기록엔 무슨 요청인지 안 보임)
         try:
             q = json.loads(unseal(os.environ.get('Q') or ''))
         except Exception:
             sys.exit('요청을 풀지 못했어요. 사이트의 열쇠와 Secret VAULT_KEY 가 같은지 확인해 주세요.')
-        a.mode = q.get('mode') if q.get('mode') in ('chat', 'letter', 'reply', 'memory', 'ping', 'rp', 'call', 'status', 'now') else 'chat'
+        a.mode = q.get('mode') if q.get('mode') in ('chat', 'letter', 'reply', 'memory', 'ping', 'rp', 'call', 'status', 'now', 'song') else 'chat'
         a.action = str(q.get('action') or 'reply')
         a.date = str(q.get('date') or '')
         a.force = str(q.get('force')).lower() == 'true'
@@ -1821,9 +1919,10 @@ def run_mode(a, store, cfg, decided):
         go = should_nudge(store, cfg)
         st = not go and status_due(store, cfg)       # 먼저 연락이랑 겹치면 상태메시지는 다음 확인 때
         nw = not go and not st and now_due(store, cfg)
+        sg = not go and not st and not nw and song_due(store, cfg)
         if a.out:
             with open(a.out, 'a', encoding='utf-8') as f:
-                f.write(f"go={'1' if go else '0'}\nstatus={'1' if st else '0'}\nnow={'1' if nw else '0'}\n")
+                f.write(f"go={'1' if go else '0'}\nstatus={'1' if st else '0'}\nnow={'1' if nw else '0'}\nsong={'1' if sg else '0'}\n")
         return 'tick'
     elif a.mode == 'ping':
         patch = {'ping': True}
@@ -1831,6 +1930,8 @@ def run_mode(a, store, cfg, decided):
         patch = make_status(store, cfg)
     elif a.mode == 'now':
         patch = make_now(store, cfg)
+    elif a.mode == 'song':
+        patch = make_song(store, cfg)
     elif a.mode == 'rp':
         patch = make_rp(store, cfg, a.action)
     elif a.mode == 'call':

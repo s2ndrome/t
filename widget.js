@@ -211,6 +211,34 @@ function nowCard(w, d, big) {
     f.addSpacer();
   }
 }
+// 오늘의 노래 (캐릭터가 아침마다 한 곡. 누르면 스포티파이)
+async function art(url) {
+  if (!url) return null;
+  const f = fm.joinPath(CACHE, 'art_' + url.replace(/\W/g, '').slice(-40) + '.jpg');
+  if (fm.fileExists(f)) return fm.readImage(f);
+  try {
+    const img = await new Request(url).loadImage();
+    fm.listContents(CACHE).filter((x) => x.indexOf('art_') === 0).forEach((x) => fm.remove(fm.joinPath(CACHE, x)));
+    fm.writeImage(f, img); return img;
+  } catch (e) { return null; }
+}
+function songCard(w, d, cover, size) {      // size: 's' 한 줄 · 'm' 보통 · 'l' 크게
+  const g = d.song; if (!g) return;
+  const box = w.addStack(); box.centerAlignContent(); if (g.url) box.url = g.url;
+  if (size !== 's') { box.backgroundColor = C.bub; box.cornerRadius = 14; box.setPadding(8, 8, 8, 12); }
+  const sz = size === 'l' ? 64 : size === 'm' ? 44 : 30;
+  if (cover) { const i = box.addImage(cover); i.imageSize = new Size(sz, sz); i.cornerRadius = sz / 6; }
+  else { const s = SFSymbol.named('music.note'); s.applyFont(Font.systemFont(sz / 2)); const i = box.addImage(s.image); i.imageSize = new Size(sz, sz); i.tintColor = C.acc; }
+  box.addSpacer(10);
+  const col = box.addStack(); col.layoutVertically();
+  txt(col, '오늘의 노래', 9.5, C.acc, 'b');
+  txt(col, g.title, size === 'l' ? 14.5 : 13, C.text, 'b', 1);
+  txt(col, g.artist, 10.5, C.sub, '', 1);
+  if (g.say && size !== 's') { col.addSpacer(2); txt(col, '“' + g.say + '”', size === 'l' ? 11.5 : 10.5, C.text, '', size === 'l' ? 2 : 1); }
+  box.addSpacer();
+  const sp = SFSymbol.named('play.circle.fill'); sp.applyFont(Font.systemFont(20)); const pi = box.addImage(sp.image);
+  pi.imageSize = new Size(size === 'l' ? 26 : 20, size === 'l' ? 26 : 20); pi.tintColor = new Color('#1db954');   // 스포티파이 초록
+}
 function footer(w, d) {        // 날씨 · 거리 · 마지막 연락
   const r = w.addStack(); r.centerAlignContent();
   weather(r, d);
@@ -259,6 +287,16 @@ async function build() {
   if (fam === 'accessoryCircular') { w.addSpacer(); const t = txt(w, 'D+' + (d.dday || 0), 13, Color.white(), 'r'); t.centerAlignText(); txt(w, d.name || '', 9, Color.white()).centerAlignText(); w.addSpacer(); return w; }
   if (fam === 'accessoryRectangular') { txt(w, '지금 ' + josa(d.name || '', '은', '는') + ' ' + (n.doing || '…'), 12, Color.white(), 'b', 1); txt(w, n.think ? '“' + n.think + '”' : (n.place || ''), 11.5, Color.white(), '', 2); return w; }
   const av = await avatar(d, k);
+  const cover = await art(d.song && d.song.art);
+  if (/노래|song/i.test(args.widgetParameter || '') && d.song && !fam.startsWith('accessory')) {   // 위젯 편집 → Parameter 에 '노래'
+    w.setPadding(14, 14, 14, 14); if (d.song.url) w.url = d.song.url;
+    if (fam === 'small') {
+      if (cover) { const i = w.addImage(cover); i.imageSize = new Size(70, 70); i.cornerRadius = 12; }
+      w.addSpacer(6); txt(w, d.song.title, 12.5, C.text, 'b', 1); txt(w, d.song.artist, 10, C.sub, '', 1);
+      w.addSpacer(); txt(w, (d.name || '') + '의 추천', 9.5, C.acc, 'b'); return w;
+    }
+    header(w, d, av, false); w.addSpacer(); songCard(w, d, cover, 'l'); w.addSpacer(); return w;
+  }
   if (fam === 'small') {
     w.setPadding(14, 14, 14, 14);
     header(w, d, av, false); w.addSpacer(8);
@@ -280,8 +318,9 @@ async function build() {
   }
   w.setPadding(16, 16, 14, 16);                       // large · extraLarge
   header(w, d, av, true); w.addSpacer(10);
-  nowCard(w, d, true); w.addSpacer(12);
-  todos(w, d, fam === 'extraLarge' ? 8 : 4); w.addSpacer();
+  nowCard(w, d, true); w.addSpacer(8);
+  if (d.song) { songCard(w, d, cover, 'm'); w.addSpacer(10); } else w.addSpacer(4);
+  todos(w, d, fam === 'extraLarge' ? 8 : d.song ? 3 : 4); w.addSpacer();
   footer(w, d);
   return w;
 }

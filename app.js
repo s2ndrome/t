@@ -27,7 +27,7 @@
         nudge: false, nudge_hours: 6, nudge_quiet: '0-8', nudge_max: 2, nudge_mode: 'gap', nudge_per_day: 3, short_style: 'some', status_auto: true,
         short_every: 10, short_count: 12, short_chars: 150, web_search: false, safety: 'off',
         call_model: 'gemini-3.8-live', call_voice: 'Charon', call_ai: 'some', call_note: '', call_captions: true, call_provider: 'auto', call_location: 'us-central1', eleven_agent: '', eleven_voice: '', call_face: 'same',
-        call_bargein: false, call_wait: '450', ai_real_name: '', now_auto: true, loc_auto: false, weather_ai: '', weather_user: '', call_first_out: '응, 여보세요?', call_first_in: '어, 받았네.',
+        call_bargein: false, call_wait: '450', ai_real_name: '', now_auto: true, loc_auto: false, song_auto: true, weather_ai: '', weather_user: '', call_first_out: '응, 여보세요?', call_first_in: '어, 받았네.',
         rp: { style: '', user_note: '', note: '', first: '', format: '', models: [], think: '', history: 20, kakao: 15, cmds: '',
               len_on: true, len_min: 700, len_max: 1200, max_tokens: 8192, web: false }
     };
@@ -1921,6 +1921,8 @@
             '<p class="desc">열쇠가 있으면 대화를 볼 수 있으니 복사한 다음엔 다른 데 붙여 넣지 마세요.</p>' +
             fld('anniv', '처음 만난 날 (D+)', '비우면 첫 대화 날부터 세요', 'text', { ph: '2026-01-01' }) +
             fld('now_auto', '캐릭터의 지금 · 속마음 정하기', '2~4시간마다 캐릭터 설정 · 시각 · 날씨 · 최근 대화를 보고 AI가 한 번 정해요 (가벼운 모델로 하루 6~10번)', 'chk') +
+            fld('song_auto', '오늘의 노래', '아침마다 캐릭터가 실제로 있는 곡을 하나 골라요 (검색해서 확인). 위젯에서 누르면 스포티파이로 열려요. 위젯 편집 → Parameter 에 노래 라고 쓰면 노래만 크게 보여요', 'chk') +
+            ((store.song || {}).title ? '<div class="st-state"><b>' + esc(store.song.title + ' — ' + store.song.artist) + '</b><small>' + esc(store.song.say || '') + (store.song.url ? ' · <a href="' + esc(store.song.url) + '" target="_blank" rel="noopener">스포티파이</a>' : '') + '</small></div>' : '') +
             ((store.now || {}).doing ? '<div class="st-state"><b>' + esc(store.now.doing + (store.now.place ? ' · ' + store.now.place : '')) + '</b><small>' + esc(store.now.think || '') + '</small></div>' : '') + '</details>');
         // 10. 이 기기
         h.push('<details class="card"><summary>이 기기</summary>' +
