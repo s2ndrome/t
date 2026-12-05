@@ -426,6 +426,7 @@
         if ((running && lastPendingMine(list)) || (revealing && Object.keys(hidden).length)) html.push('<div class="row ai first typing"><img class="av" data-ai src="' + esc(avURL) + '" alt=""><div class="col"><div class="name">' + esc(C('ai_name') || 'AI') + '</div><div class="line"><div class="bub"><span class="dots"><i></i><i></i><i></i></span></div></div></div></div>');
         var oldH = box.scrollHeight, oldTop = box.scrollTop;
         box.innerHTML = html.join('');
+        fxScan(box);
         if (keep) box.scrollTop = box.scrollHeight - oldH + oldTop;
         loadImgs(box);
         if (tab === 'chat' && document.visibilityState === 'visible') markSeen();
@@ -455,7 +456,7 @@
             body += payHTML(m, me, PAY_RE.exec(vis));
             vis = '';
         } else if (!me && PHOTO_RE.test(vis)) body += '<div class="pic photo-card"><span class="cam">' + pg('camera') + '</span><span>' + esc(PHOTO_RE.exec(vis)[1]) + '</span></div>';
-        else if (vis) body += '<div class="bub txt">' + linkify(vis) + '</div>';
+        else if (vis) { var fxn = fxOf(m, vis); body += '<div class="bub txt' + (fxn === 'ink' && !inkShown[m.id] ? ' ink' : '') + '"' + (fxn ? ' data-fx="' + fxn + '" data-fxid="' + esc(m.id) + '"' : '') + '>' + linkify(vis) + (fxn === 'ink' ? '<i class="ink-dust"></i>' : '') + '</div>'; }
         if (m.audio) body += '<div class="bub voice" data-audio="' + esc(m.audio) + '"' + (m._url ? ' data-url="' + m._url + '"' : '') + '><span class="pl">▶</span><span class="wave"></span><span>' + dur(m.dur) + '</span></div>';
         if (!m.img && !m.audio && !vis && !m.call && !cm && !TODO_RE.test(visible(m.text)) && !PAY_RE.test(visible(m.text)) && !m._receipt) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
         var unread = me && !m._receipt && m.at > (store.answered_upto || '') && m.at > readMark && !oocOnly(m.text);
@@ -468,6 +469,8 @@
         var parts = body.split(/(?=<div class="(?:pic|bub)|<span class="ooc)/);  // 사진 + 글이면 줄 두 개
         var lines = parts.map(function (p, i) { return '<div class="line">' + p + (i === parts.length - 1 ? meta : '') + '</div>'; }).join('');
         if (rxv && !imsg) lines += rxPill(m, rxv);
+        var fxr = imsg && vis && fxOf(m, vis);
+        if (fxr && fxr !== 'ink') lines += '<div class="line fx-replay"><button type="button" data-replay="' + esc(m.id) + '">' + esc(names(FX_NAME[fxr] + '와(과) 함께 보냄')) + ' · <b>↻ 재생</b></button></div>';
         if (me) return '<div class="' + cls + '" data-id="' + esc(m.id) + '"><div class="col">' + lines + '</div></div>';
         return '<div class="' + cls + '" data-id="' + esc(m.id) + '">' + (first ? '<img class="av" data-ai src="' + esc(avURL) + '" alt="">' : '<span class="gap"></span>') +
             '<div class="col">' + (first ? '<div class="name">' + esc(C('ai_name') || 'AI') + '</div>' : '') + lines + '</div></div>';
@@ -497,6 +500,8 @@
         if (pic && $('img', pic).src) { var v = $('#viewer'); $('img', v).src = $('img', pic).src; v.hidden = false; return; }
         if (e.target.closest('[data-retry]')) { failed = false; filtered = false; runChat(); return; }
         var vb = e.target.closest('.bub.voice'); if (vb && vb.dataset.audio !== 'uploading') { playVoice(vb); return; }
+        var rpl = e.target.closest('[data-replay]'); if (rpl) { var rb = $('.bub[data-fxid="' + rpl.dataset.replay + '"]'); if (rb) fxPlay(rb.dataset.fx, rb); return; }
+        var ink = e.target.closest('.bub.ink'); if (ink) { inkShown[ink.dataset.fxid] = 1; ink.classList.remove('ink'); setTimeout(function () { delete inkShown[ink.dataset.fxid]; ink.classList.add('ink'); }, 6000); return; }
         var rxb = e.target.closest('[data-rx]'); if (rxb) { var rm = store.chat.find(function (r) { return r.id === rxb.dataset.rx; }); if (rm) rxWho(rm); return; }
         if (e.target.closest('.bub.todocard')) { show('todo'); return; }
         var pc = e.target.closest('.bub.paycard'); if (pc) { payOpen(pc.dataset.pay); return; }
@@ -592,7 +597,7 @@
         }
         return true;
     }
-    async function send() {
+    async function send(fx) {
         var text = input.value.replace(/\s+$/, '');
         if (!text.trim()) return;
         if (/^!만남/.test(text.trim()) && rpCmds()['만남']) {        // 카톡에서 !만남 → 행동 탭에서 만나는 장면 시작
@@ -600,6 +605,7 @@
             show('rp'); rpIn.value = text.trim(); return rpSend();
         }
         var m = { id: uid('m'), from: 'me', text: text.trim(), at: stamp() };
+        if (typeof fx === 'string' && fx) m.fx = fx;
         input.value = ''; autoGrow(input); sendOn();
         await save(m, function () { input.value = text; autoGrow(input); sendOn(); });
     }
@@ -698,6 +704,7 @@
         saving++; lastSend = Date.now();
         if (!ooc) arm();
         var row = { id: m.id, from: 'me', text: m.text, at: m.at };
+        if (m.fx) row.fx = m.fx;
         if (m.img) { row.img = m.img; row.land = !!m.land; }
         if (m.audio) { row.audio = m.audio; row.dur = m.dur; }
         try {
@@ -944,6 +951,129 @@
         }
         sheet(imsg ? '반응' : '공감한 친구', '<div class="rw ' + (imsg ? 'i' : 'k') + '">' + tabs + list.map(row).join('') + '</div>');
     }
+
+    // ---------------------------------------------------------------- 아이메시지 특수 효과 (말풍선 · 화면)
+    var FX_BUBBLE = ['slam', 'loud', 'gentle', 'ink'];
+    var FX_SCREEN = ['echo', 'spotlight', 'balloons', 'confetti', 'love', 'lasers', 'fireworks', 'celebration'];
+    var FX_NAME = { slam: '충격 효과', loud: '강하게', gentle: '부드럽게', ink: '비밀 잉크', echo: '메아리', spotlight: '스포트라이트', balloons: '풍선',
+        confetti: '색종이', love: '하트', lasers: '레이저', fireworks: '불꽃놀이', celebration: '축하' };
+    var FX_SEND = { slam: '충격 효과로 보냄', loud: '강하게 보냄', gentle: '부드럽게 보냄', ink: '비밀 잉크로 보냄' };
+    var FX_AUTO = [[/생일\s*축하/, 'balloons'], [/새해\s*복|해피\s*뉴\s*이어|happy new year/i, 'fireworks'], [/축하(해|합니다|드려|한다)|congrat/i, 'confetti'], [/pew\s*pew|퓨퓨/i, 'lasers']];
+    var fxPlayed = {}, inkShown = {}, fxBoot = Date.now();
+    function fxOf(m, vis) {
+        if (!isImsg()) return '';
+        if (m.fx && FX_NAME[m.fx]) return m.fx;
+        for (var i = 0; i < FX_AUTO.length; i++) if (FX_AUTO[i][0].test(vis || '')) return FX_AUTO[i][1];
+        return '';
+    }
+    function fxScan(box) {   // 방금 온(또는 보낸) 효과 메시지만 한 번 재생
+        $$('.bub[data-fx]', box).forEach(function (b) {
+            var id = b.dataset.fxid, m = allMsgs().find(function (r) { return r.id === id; });
+            if (!m || fxPlayed[id] || b.dataset.fx === 'ink') return;
+            fxPlayed[id] = 1;
+            if (Date.now() - new Date(m.at).getTime() < 90000 && Date.now() - fxBoot > 1500) setTimeout(function () { var nb = $('.bub[data-fxid="' + id + '"]'); if (nb) fxPlay(b.dataset.fx, nb); }, 120);
+        });
+    }
+    function fxPlay(name, bub, layerIn) {
+        if (FX_BUBBLE.indexOf(name) >= 0) {
+            bub.classList.remove('fx-' + name); void bub.offsetWidth; bub.classList.add('fx-' + name);
+            if (name === 'slam') { var ms = $('#msgs'); ms.classList.remove('fx-shake'); void ms.offsetWidth; ms.classList.add('fx-shake'); }
+            setTimeout(function () { bub.classList.remove('fx-' + name); }, 2600);
+            return;
+        }
+        return fxScreen(name, bub, layerIn);
+    }
+    function fxScreen(name, bub, layerIn) {   // 화면 효과: 캔버스 한 장 위에 그림. 반환값 = 멈추기
+        var layer = layerIn || document.body, W = layer === document.body ? innerWidth : layer.clientWidth, H = layer === document.body ? innerHeight : layer.clientHeight;
+        var wrap = document.createElement('div'); wrap.className = 'fx-layer fx-' + name + (layerIn ? ' inside' : '');
+        var cv = document.createElement('canvas'), dpr = Math.min(2, devicePixelRatio || 1);
+        cv.width = W * dpr; cv.height = H * dpr; cv.style.width = W + 'px'; cv.style.height = H + 'px';
+        wrap.appendChild(cv); layer.appendChild(wrap);
+        var g = cv.getContext('2d'); g.scale(dpr, dpr);
+        var lr = layer === document.body ? { left: 0, top: 0 } : layer.getBoundingClientRect();
+        var br = bub ? bub.getBoundingClientRect() : { left: W / 2 - 60, top: H / 2 - 20, width: 120, height: 40 };
+        var bx = br.left - lr.left + br.width / 2, by = br.top - lr.top + br.height / 2;
+        var dark = { lasers: 1, fireworks: 1, celebration: 1, spotlight: 1 }[name];
+        var t0 = performance.now(), DUR = layerIn ? 1e9 : (name === 'echo' ? 3200 : 4200), parts = [], stop = false;
+        var COL = ['#ff3b30', '#ff9500', '#ffcc00', '#34c759', '#0a84ff', '#5e5ce6', '#ff2d55', '#bf5af2'];
+        var rnd = function (a, b) { return a + Math.random() * (b - a); };
+        var txt = bub ? (bub.innerText || '').slice(0, 40) : '';
+        function spawn(t) {
+            if (name === 'confetti' && parts.length < 160) for (var i = 0; i < 4; i++) parts.push({ x: rnd(0, W), y: -10, vx: rnd(-.6, .6), vy: rnd(1.5, 3.4), r: rnd(0, 6.3), vr: rnd(-.15, .15), w: rnd(6, 11), h: rnd(3, 6), c: COL[i * 2 % 8 + (Math.random() < .5 ? 1 : 0)] });
+            if (name === 'balloons' && parts.length < 14 && Math.random() < .05) parts.push({ x: rnd(20, W - 20), y: H + 60, vy: rnd(1.4, 2.4), s: rnd(26, 40), c: COL[Math.floor(rnd(0, 8))], ph: rnd(0, 6) });
+            if (name === 'fireworks' && Math.random() < .035) { var fx0 = rnd(W * .15, W * .85), fy0 = rnd(H * .12, H * .45), c = COL[Math.floor(rnd(0, 8))]; for (var k = 0; k < 70; k++) { var a = k / 70 * 6.283, sp = rnd(1.5, 4.2); parts.push({ x: fx0, y: fy0, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1, c: c }); } }
+            if (name === 'celebration' && parts.length < 220) for (var j = 0; j < 3; j++) parts.push({ x: W + 5, y: rnd(-10, H * .3), vx: rnd(-4.5, -2), vy: rnd(1, 3), life: 1, s: rnd(1.5, 3.4) });
+            if (name === 'echo' && parts.length < 60 && Math.random() < .5) parts.push({ x: rnd(-40, W), y: rnd(0, H), vx: rnd(2, 6), s: rnd(.45, 1), a: 0 });
+            if (name === 'love' && !parts.length) parts.push({ s: 0 });
+        }
+        function heart(x, y, s, c) { g.save(); g.translate(x, y); g.scale(s / 30, s / 30); g.beginPath(); g.moveTo(0, 9); g.bezierCurveTo(-30, -10, -12, -30, 0, -14); g.bezierCurveTo(12, -30, 30, -10, 0, 9); g.fillStyle = c; g.fill(); g.restore(); }
+        function frame(now) {
+            if (stop) return;
+            var t = now - t0, k = Math.min(1, t / 400), out = layerIn ? 1 : Math.max(0, Math.min(1, (DUR - t) / 500));
+            g.clearRect(0, 0, W, H);
+            if (dark) { g.fillStyle = 'rgba(0,0,0,' + (name === 'spotlight' ? .78 : .82) * k * out + ')'; g.fillRect(0, 0, W, H); }
+            if (name === 'spotlight') { var sx = bx + Math.sin(t / 900) * 30, sy = by + Math.cos(t / 1100) * 12; g.save(); g.globalCompositeOperation = 'destination-out'; var gr = g.createRadialGradient(sx, sy, 10, sx, sy, Math.max(90, br.width * .8)); gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(.75, 'rgba(0,0,0,.9)'); gr.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = gr; g.beginPath(); g.arc(sx, sy, Math.max(90, br.width * .8), 0, 6.3); g.fill(); g.restore(); }
+            if (name === 'lasers') { g.save(); g.globalCompositeOperation = 'lighter'; for (var L = 0; L < 7; L++) { var ang = t / 700 + L * .9, c2 = COL[L % 8]; g.strokeStyle = c2; g.globalAlpha = .55 * k * out; g.lineWidth = 3 + (L % 3) * 2; g.shadowColor = c2; g.shadowBlur = 18; g.beginPath(); g.moveTo(bx, by); g.lineTo(bx + Math.cos(ang) * 2000, by + Math.sin(ang) * 2000); g.stroke(); } g.restore(); }
+            if (t < DUR - 700 || layerIn) spawn(t);
+            parts = parts.filter(function (p) {
+                if (name === 'confetti') { p.x += p.vx + Math.sin(t / 300 + p.r) * .4; p.y += p.vy; p.r += p.vr; g.save(); g.globalAlpha = out; g.translate(p.x, p.y); g.rotate(p.r); g.fillStyle = p.c; g.fillRect(-p.w / 2, -p.h / 2, p.w, p.h * Math.abs(Math.cos(p.r * 2))); g.restore(); return p.y < H + 20; }
+                if (name === 'balloons') { p.y -= p.vy; var x = p.x + Math.sin(t / 600 + p.ph) * 8; g.globalAlpha = out; g.strokeStyle = 'rgba(120,120,120,.6)'; g.lineWidth = 1; g.beginPath(); g.moveTo(x, p.y + p.s * .62); g.quadraticCurveTo(x + 6, p.y + p.s * 1.2, x - 2, p.y + p.s * 1.9); g.stroke(); var bg = g.createRadialGradient(x - p.s * .2, p.y - p.s * .25, 2, x, p.y, p.s * .7); bg.addColorStop(0, 'rgba(255,255,255,.85)'); bg.addColorStop(.25, p.c); bg.addColorStop(1, p.c); g.fillStyle = bg; g.beginPath(); g.ellipse(x, p.y, p.s * .5, p.s * .62, 0, 0, 6.3); g.fill(); g.globalAlpha = 1; return p.y > -p.s * 3; }
+                if (name === 'fireworks') { p.x += p.vx; p.y += p.vy; p.vy += .045; p.vx *= .985; p.life -= .012; g.globalAlpha = Math.max(0, p.life) * out; g.fillStyle = p.c; g.beginPath(); g.arc(p.x, p.y, 2.1, 0, 6.3); g.fill(); g.globalAlpha = 1; return p.life > 0; }
+                if (name === 'celebration') { p.x += p.vx; p.y += p.vy; p.life -= .008; g.globalAlpha = Math.max(0, p.life) * out; g.fillStyle = '#ffd86b'; g.shadowColor = '#ffcf40'; g.shadowBlur = 8; g.beginPath(); g.arc(p.x, p.y, p.s, 0, 6.3); g.fill(); g.shadowBlur = 0; g.globalAlpha = 1; return p.life > 0 && p.x > -10; }
+                if (name === 'echo') { p.x += p.vx; p.a = Math.min(1, p.a + .05); g.save(); g.globalAlpha = p.a * out * .9; g.translate(p.x, p.y); g.scale(p.s, p.s); g.fillStyle = '#0b84ff'; var tw = Math.max(60, Math.min(220, txt.length * 13 + 28)); g.beginPath(); g.roundRect ? g.roundRect(0, 0, tw, 34, 17) : g.rect(0, 0, tw, 34); g.fill(); g.fillStyle = '#fff'; g.font = '15px -apple-system, sans-serif'; g.fillText(txt, 14, 22, tw - 24); g.restore(); return p.x < W + 20; }
+                if (name === 'love') { var q = (t % 2600) / 2600, s2 = 30 + q * 230; heart(bx, by - q * 60, s2, 'rgba(255,45,85,' + (1 - q) * .85 * out + ')'); if (q > .97 && !layerIn) p.s = 1; return true; }
+                return false;
+            });
+            if (t < DUR) requestAnimationFrame(frame); else wrap.remove();
+        }
+        requestAnimationFrame(frame);
+        return function () { stop = true; wrap.remove(); };
+    }
+    // 보내기 버튼 꾹 → 특수 효과 고르기 (아이메시지 테마)
+    function fxPick() {
+        var text = input.value.trim(); if (!text) return;
+        var tab = 'bubble', cur = 'slam', si = 2, stopFx = null;
+        var ov = document.createElement('div'); ov.id = 'fxPick';
+        ov.innerHTML = '<p class="fxp-title">특수 효과 보내기</p><div class="fxp-seg"><button type="button" data-t="bubble" class="on">말풍선</button><button type="button" data-t="screen">화면</button></div><div class="fxp-stage"></div><button type="button" class="fxp-x" aria-label="닫기">✕</button>';
+        document.body.appendChild(ov);
+        var stage = $('.fxp-stage', ov);
+        var arrow = '<button type="button" class="fxp-go" aria-label="보내기"><svg viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button>';
+        function close() { if (stopFx) stopFx(); ov.remove(); }
+        function draw() {
+            if (stopFx) { stopFx(); stopFx = null; }
+            $$('.fxp-seg button', ov).forEach(function (b) { b.classList.toggle('on', b.dataset.t === tab); });
+            ov.classList.toggle('screen', tab === 'screen');
+            if (tab === 'bubble') {
+                stage.innerHTML = '<div class="fxp-list">' + FX_BUBBLE.map(function (k) {
+                    return '<div class="fxp-row' + (k === cur ? ' on' : '') + '" data-k="' + k + '">' + (k === cur ? '<div class="fxp-prev"><small>' + FX_SEND[k] + '</small><span class="fxp-bub' + (k === 'ink' ? ' ink' : '') + '">' + esc(text) + (k === 'ink' ? '<i class="ink-dust"></i>' : '') + '</span></div>' : '<span class="fxp-lb">' + FX_NAME[k] + '</span>') + '<span class="fxp-dot">' + (k === cur ? arrow : '<i></i>') + '</span></div>';
+                }).join('') + '</div>';
+                var pb = $('.fxp-row.on .fxp-bub', stage); if (pb && cur !== 'ink') fxPlay(cur, pb);
+            } else {
+                var k = FX_SCREEN[si];
+                stage.innerHTML = '<div class="fxp-scr"><small>' + FX_NAME[k] + '과(와) 함께 보냄</small><div class="fxp-one"><span class="fxp-bub">' + esc(text) + '</span>' + arrow + '</div><div class="fxp-dots">' + FX_SCREEN.map(function (x, i) { return '<i class="' + (i === si ? 'on' : '') + '"></i>'; }).join('') + '</div></div>';
+                stage.querySelector('small').textContent = names(FX_NAME[k] + '와(과) 함께 보냄');
+                stopFx = fxScreen(k, $('.fxp-bub', stage), ov);
+            }
+        }
+        ov.addEventListener('click', function (e) {
+            if (e.target.closest('.fxp-x')) return close();
+            var sg = e.target.closest('.fxp-seg button'); if (sg) { tab = sg.dataset.t; return draw(); }
+            if (e.target.closest('.fxp-go')) { var f = tab === 'bubble' ? cur : FX_SCREEN[si]; close(); send(f); return; }
+            var r = e.target.closest('.fxp-row'); if (r) { cur = r.dataset.k; return draw(); }
+            if (tab === 'screen' && e.target.closest('.fxp-stage')) { si = (si + (e.clientX > innerWidth / 2 ? 1 : FX_SCREEN.length - 1)) % FX_SCREEN.length; draw(); }
+        });
+        var sx0 = null;
+        ov.addEventListener('pointerdown', function (e) { sx0 = e.clientX; });
+        ov.addEventListener('pointerup', function (e) { if (tab !== 'screen' || sx0 == null) return; var dx = e.clientX - sx0; sx0 = null; if (Math.abs(dx) > 50) { si = (si + (dx < 0 ? 1 : FX_SCREEN.length - 1)) % FX_SCREEN.length; draw(); } });
+        draw();
+    }
+    (function () {
+        var b = $('#btnSend'), t = null, fired = false;
+        b.addEventListener('pointerdown', function () { fired = false; if (!isImsg() || !input.value.trim()) return; t = setTimeout(function () { fired = true; fxPick(); }, 450); });
+        ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (n) { b.addEventListener(n, function () { clearTimeout(t); }); });
+        b.addEventListener('click', function (e) { if (fired) { e.preventDefault(); e.stopPropagation(); fired = false; } }, true);
+        b.addEventListener('contextmenu', function (e) { if (isImsg() && input.value.trim()) e.preventDefault(); });
+    })();
 
     // ---------------------------------------------------------------- 여러 개 골라서 삭제
     var selecting = false, picked = {};
