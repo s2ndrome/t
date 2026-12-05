@@ -728,6 +728,7 @@ PAY = re.compile(r'\[\s*송금\s*[:：]\s*[\d,]+\s*원?\s*(?:[/|·][^\]]*)?\]')
 PAY_RULE = ('- 아주 가끔, 정말 어울릴 때만(밥 사주고 싶을 때, 고생했을 때, 장난으로 등) 말풍선 하나를 통째로 [송금: 30,000원 / 짧은 메모] 로 써서 '
             '{user}에게 카카오페이 송금을 보낼 수 있어. 메모는 빼도 돼. 자주 하지 마.\n'
             '- {user}이(가) 송금을 보내면 받은 걸로 치고 자연스럽게 반응해.')
+PAY_ON = [True]                 # 아이메시지 테마면 사이트가 nopay 를 보냄 → 송금 안 씀
 CALL_RULE = ('- 아주 가끔(목소리가 너무 듣고 싶거나, 문자로 하기엔 긴 얘기일 때) 말풍선 하나를 통째로 [보이스톡] 또는 [페이스톡] 으로 보내면 '
              '{user}에게 전화를 거는 거야. 하루에 한두 번 이하로, 정말 그럴 만할 때만.')
 
@@ -1011,7 +1012,7 @@ def make_chat(store, cfg):
               f"- 말풍선마다 줄을 바꿔. 메시지 본문만 (이름표·시각 표시 없이).\n"
               f"{REPLY_RULE}"
               f"{reply_style(cfg, pending, target)}"
-              f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}\n{names(cfg, PAY_RULE)}"
+              f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}" + (f"\n{names(cfg, PAY_RULE)}" if PAY_ON[0] else '')
               + (f"\n{names(cfg, CALL_RULE)}" if str(C(cfg, 'call_ai')) != 'off' else ''))
     if imgs:
         prompt += fix_josa(f'\n- {u}이(가) 사진을 보냈어 (첨부). 사진을 직접 보고 그 내용에 맞게 반응해.')
@@ -1866,6 +1867,7 @@ def main():
         a.action = str(q.get('action') or 'reply')
         a.date = str(q.get('date') or '')
         a.force = str(q.get('force')).lower() == 'true'
+        PAY_ON[0] = not q.get('nopay')
     cfg = load(CONFIG, None) or {}
     try:
         TZ = ZoneInfo(C(cfg, 'timezone'))

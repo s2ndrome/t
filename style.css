@@ -665,19 +665,21 @@ input, textarea, select { font-size: 14px; }
 .wg-steps li { margin: 3px 0; }
 
 /* 송금 카드 (카카오페이 느낌) */
-.bub.paycard { border: 0; border-image: none; width: 214px; max-width: 100%; border-radius: 14px; overflow: hidden; background: #fff; cursor: pointer;
-  box-shadow: 0 1px 1.5px rgba(0,0,0,.08); white-space: normal; }
-.paycard .pc-top { display: flex; align-items: center; gap: 11px; padding: 14px 14px 13px; background: #fee500; color: #191919; }
-.paycard .pc-ic { width: 38px; height: 38px; border-radius: 50%; background: #fff; display: grid; place-items: center; flex: none; }
-.paycard .pc-ic .pg { width: 22px; height: 22px; stroke: #191919; stroke-width: 1.7; }
-.paycard .pc-tx b { display: block; font-size: 17px; font-weight: 700; letter-spacing: -.2px; font-variant-numeric: tabular-nums; }
-.paycard .pc-tx small { display: block; font-size: 12px; color: rgba(25,25,25,.62); margin-top: 1px; }
-.paycard .pc-memo { background: #fee500; color: rgba(25,25,25,.78); font-size: 12.5px; padding: 0 14px 12px; margin-top: -4px; }
-.paycard .pc-bot { display: flex; align-items: center; gap: 5px; padding: 7px 14px; font-size: 11.5px; color: #9a9a9a; background: #fff; }
-.paycard .pc-pay { font-weight: 800; font-size: 13px; color: #191919; letter-spacing: -.4px; font-family: -apple-system, 'Helvetica Neue', Arial, sans-serif; }
-.paycard.done .pc-top, .paycard.done .pc-memo { background: #fff6b0; }
-.paycard.done .pc-tx b { color: rgba(25,25,25,.6); }
-.paycard.back .pc-top, .paycard.back .pc-memo { background: #f1f1f1; }
+.bub.paycard { border: 0; border-image: none; width: 232px; max-width: 100%; border-radius: 14px; overflow: hidden; background: #fff; cursor: pointer;
+  box-shadow: 0 1px 2px rgba(0,0,0,.08); white-space: normal; color: #191919; }
+.paycard .kp-art { background: #fee500; height: 112px; display: grid; place-items: center; }
+.paycard .kp-art svg { width: 86%; height: auto; }
+.paycard .kp-body { padding: 14px 14px 12px; }
+.paycard .kp-h { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -.2px; }
+.paycard .kp-sub { margin: 5px 0 0; font-size: 12.5px; color: #8a8a8a; line-height: 1.45; }
+.paycard .kp-btn { display: block; margin-top: 12px; background: #f4f4f4; border-radius: 8px; padding: 10px; text-align: center; font-size: 13.5px; color: #333; }
+.paycard.done .kp-btn { color: #aaa; }
+.paycard.done .kp-art { filter: saturate(.55) brightness(1.04); }
+.paycard .kp-foot { display: flex; align-items: center; gap: 6px; padding: 9px 14px 10px; border-top: 1px solid #f0f0f0; font-size: 12px; color: #8a8a8a; }
+.paycard .kp-logo { width: 18px; height: 18px; border-radius: 50%; background: #fee500; display: grid; place-items: center; }
+.paycard .kp-logo svg { width: 13px; height: 13px; }
+.paycard .kp-ch { margin-left: auto; font-size: 15px; color: #b5b5b5; }
+.paycard.receipt .kp-body { padding-top: 15px; }
 .pay-view, .pay-new { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 8px 4px 6px; }
 .pay-view .pv-ic { width: 54px; height: 54px; border-radius: 50%; background: #fee500; display: grid; place-items: center; margin: 6px 0 10px; }
 .pay-view .pv-ic .pg { width: 30px; height: 30px; stroke: #191919; stroke-width: 1.6; }

@@ -418,6 +418,8 @@
             var first = newDay || prev.from !== m.from;
             var last = !next || next.from !== m.from || next.at.slice(0, 16) !== m.at.slice(0, 16);
             html.push(rowHTML(m, first, last, m.id === retryId));
+            var rc = receiptOf(m);
+            if (rc) { var nx = list[i + 1]; html.push(rowHTML(rc, true, !nx || nx.from !== rc.from, false)); }
         }
         if ((running && lastPendingMine(list)) || (revealing && Object.keys(hidden).length)) html.push('<div class="row ai first typing"><img class="av" data-ai src="' + esc(avURL) + '" alt=""><div class="col"><div class="name">' + esc(C('ai_name') || 'AI') + '</div><div class="line"><div class="bub"><span class="dots"><i></i><i></i><i></i></span></div></div></div></div>');
         var oldH = box.scrollHeight, oldTop = box.scrollTop;
@@ -445,14 +447,16 @@
             var tm = TODO_RE.exec(vis), tdone = tm[1] === '완료';
             body += '<div class="bub todocard' + (tdone ? ' done' : '') + '" data-todo="1"><span class="ci">' + pg('todo') + '</span><span>' + (tdone ? '할 일 완료' : '할 일에 추가') + '<small>' + esc(tm[2]) + '</small></span></div>';
             vis = '';
-        } else if (PAY_RE.test(vis)) {
+        } else if (m._receipt) {
+            body += receiptHTML(m);
+        } else if (payOn() && PAY_RE.test(vis)) {
             body += payHTML(m, me, PAY_RE.exec(vis));
             vis = '';
         } else if (!me && PHOTO_RE.test(vis)) body += '<div class="pic photo-card"><span class="cam">' + pg('camera') + '</span><span>' + esc(PHOTO_RE.exec(vis)[1]) + '</span></div>';
         else if (vis) body += '<div class="bub txt">' + linkify(vis) + '</div>';
         if (m.audio) body += '<div class="bub voice" data-audio="' + esc(m.audio) + '"' + (m._url ? ' data-url="' + m._url + '"' : '') + '><span class="pl">▶</span><span class="wave"></span><span>' + dur(m.dur) + '</span></div>';
-        if (!m.img && !m.audio && !vis && !m.call && !cm && !TODO_RE.test(visible(m.text)) && !PAY_RE.test(visible(m.text))) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
-        var unread = me && m.at > (store.answered_upto || '') && m.at > readMark && !oocOnly(m.text);
+        if (!m.img && !m.audio && !vis && !m.call && !cm && !TODO_RE.test(visible(m.text)) && !PAY_RE.test(visible(m.text)) && !m._receipt) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
+        var unread = me && !m._receipt && m.at > (store.answered_upto || '') && m.at > readMark && !oocOnly(m.text);
         var meta = '<span class="meta">' + (unread ? '<span class="one">1</span>' : '') + (m.fav ? '<span class="fav">♥</span>' : '') +
             (last ? '<span>' + timeLabel(m.at) + '</span>' : '') + '</span>';
         if (retry) meta = (filtered ? '<button class="retry wide" data-retry title="다시 받기">필터링됨 · ↻ 다시 받기</button>' : '<button class="retry" data-retry title="다시 요청">↻</button>') + meta;
@@ -570,7 +574,7 @@
     $('#btnSend').addEventListener('mousedown', function (e) { e.preventDefault(); });
     $('#btnPhoto').onclick = function () {
         var r = this.getBoundingClientRect();
-        menu(r.left, r.top - 150, [['사진', function () { $('#photoIn').click(); }, 'image'], ['음성 파일', function () { $('#audioIn').click(); }, 'music'], ['송금', paySend, 'won']]);
+        menu(r.left, r.top - 150, [['사진', function () { $('#photoIn').click(); }, 'image'], ['음성 파일', function () { $('#audioIn').click(); }, 'music']].concat(payOn() ? [['송금', paySend, 'won']] : []));
     };
     $('#audioIn').onchange = function () { var f = this.files[0]; this.value = ''; if (f) sendAudio(f); };
     $('#photoIn').onchange = function () { var f = this.files[0]; this.value = ''; if (f) sendPhoto(f); };
@@ -739,7 +743,7 @@
         }
         failed = false; filtered = false; readMark = stamp(); renderChat(); if (nearBottom()) scrollBottom();
         var old = store.updated_at, res, runAt = stamp().slice(0, 19);
-        try { res = await Core.runAI('chat'); } catch (e) { res = 'error'; fail(e); }
+        try { res = await Core.runAI('chat', payOn() ? null : { nopay: true }); } catch (e) { res = 'error'; fail(e); }
         var fresh = [];
         if (res === 'success') {
             try {
@@ -961,7 +965,7 @@
         if (m.audio) return '음성메시지';
         if (m.call) return (m.call === 'face' ? '페이스톡' : '보이스톡') + (m.dur ? ' 해요 ' + dur(m.dur) : ' 취소');
         if (CALL_RE.test(visible(m.text))) return visible(m.text).replace(/[\[\]\s]/g, '');
-        if (PAY_RE.test(visible(m.text))) return '송금 ' + won(PAY_RE.exec(visible(m.text))[1]);
+        if (payOn() && PAY_RE.test(visible(m.text))) return '송금 ' + won(PAY_RE.exec(visible(m.text))[1]);
         if (TODO_RE.test(visible(m.text))) { var tq = TODO_RE.exec(visible(m.text)); return (tq[1] === '완료' ? '할 일 완료: ' : '할 일: ') + tq[2]; }
         var v = visible(m.text);
         if (PHOTO_RE.test(v)) return '사진';
@@ -1325,13 +1329,31 @@
         if (me && m.at <= (store.answered_upto || '')) return 'recv';
         return '';
     }
+    function payOn() { return document.documentElement.getAttribute('data-theme') !== 'imsg'; }
+    var PAY_ART = '<svg viewBox="0 0 220 96" aria-hidden="true"><g transform="rotate(-14 52 40)"><rect x="22" y="26" width="58" height="30" rx="4" fill="#7cc576"/><rect x="26" y="30" width="50" height="22" rx="2" fill="none" stroke="#4f9f4a" stroke-width="2"/><circle cx="51" cy="41" r="7" fill="#4f9f4a"/></g>' +
+        '<g transform="rotate(16 170 34)"><rect x="140" y="18" width="58" height="30" rx="4" fill="#7cc576"/><rect x="144" y="22" width="50" height="22" rx="2" fill="none" stroke="#4f9f4a" stroke-width="2"/><circle cx="169" cy="33" r="7" fill="#4f9f4a"/></g>' +
+        '<rect x="80" y="38" width="62" height="44" rx="6" fill="#fff"/><path d="M80 44l31 20 31-20" fill="none" stroke="#f2c200" stroke-width="3"/><circle cx="111" cy="34" r="15" fill="#ffc83a" stroke="#e39b00" stroke-width="3"/><text x="111" y="40" font-size="16" font-weight="800" text-anchor="middle" fill="#b36b00" font-family="Arial">₩</text>' +
+        '<circle cx="186" cy="74" r="9" fill="#ffc83a" stroke="#e39b00" stroke-width="2.5"/><circle cx="34" cy="78" r="6" fill="#ffc83a" stroke="#e39b00" stroke-width="2"/><path d="M60 14l3 6M66 10l1 6M156 66l5 3M150 74l6 1" stroke="#191919" stroke-width="2.4" stroke-linecap="round"/></svg>';
+    var PAY_FOOT = '<div class="kp-foot"><span class="kp-logo"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 4.5c-3.6 0-6.5 2.2-6.5 5 0 1.8 1.2 3.4 3 4.3l-.6 2.3 2.6-1.7c.5.1 1 .1 1.5.1 3.6 0 6.5-2.2 6.5-5s-2.9-5-6.5-5z" fill="#191919"/></svg></span>카카오페이<span class="kp-ch">›</span></div>';
     function payHTML(m, me, pm) {
-        var st = payState(m, me), memo = (pm[2] || '').trim();
-        var label = st === 'recv' ? '받기 완료' : st === 'back' ? (me ? '돌려받음' : '돌려보냄') : me ? '송금했어요' : '송금 받기';
-        return '<div class="bub paycard' + (st ? ' done' : '') + (st === 'back' ? ' back' : '') + '" data-pay="' + esc(m.id) + '">' +
-            '<div class="pc-top"><span class="pc-ic">' + pg('won') + '</span><span class="pc-tx"><b>' + won(pm[1]) + '</b><small>' + label + '</small></span></div>' +
-            (memo ? '<div class="pc-memo">' + esc(memo) + '</div>' : '') +
-            '<div class="pc-bot"><span class="pc-pay">pay</span><span>송금</span></div></div>';
+        var st = payState(m, me), memo = (pm[2] || '').trim(), amt = won(pm[1]);
+        var head = me ? amt + '을 보냈어요.' : amt + '을 받으세요.';
+        var sub = memo || (me ? '송금 받기 전까지 보낸 분은 내역 상세 화면에서 취소할 수 있어요.' : '');
+        var btn = me ? '내역 보기' : st === 'recv' ? '받기 완료' : st === 'back' ? '돌려보냄' : '받기';
+        return '<div class="bub paycard' + (!me && st ? ' done' : '') + '" data-pay="' + esc(m.id) + '"><div class="kp-art">' + PAY_ART + '</div>' +
+            '<div class="kp-body"><p class="kp-h">' + head + '</p>' + (sub ? '<p class="kp-sub">' + esc(sub) + '</p>' : '') +
+            '<span class="kp-btn">' + btn + '</span></div>' + PAY_FOOT + '</div>';
+    }
+    function receiptOf(m) {          // 받은 쪽에서 '받기 완료!' 카드 (저장 안 하고 그려 주기만)
+        if (m._receipt || !payOn()) return null;
+        var pm = PAY_RE.exec(visible(m.text)); if (!pm) return null;
+        var st = payState(m, m.from === 'me'); if (!st) return null;
+        return { id: m.id + '_r', from: m.from === 'me' ? 'ai' : 'me', text: '', at: m.pay_at || m.at, _receipt: { st: st, amt: won(pm[1]), of: m.id } };
+    }
+    function receiptHTML(m) {
+        var r = m._receipt, back = r.st === 'back';
+        return '<div class="bub paycard receipt" data-pay="' + esc(r.of) + '"><div class="kp-body"><p class="kp-h">' + r.amt + (back ? ' 돌려보냈어요.' : ' 받기 완료!') + '</p>' +
+            '<p class="kp-sub">' + (back ? '보낸 분에게 다시 돌아갔어요.' : '받은 카카오페이머니는 송금 및 온/오프라인 결제에 쓸 수 있어요.') + '</p></div>' + PAY_FOOT + '</div>';
     }
     function payOpen(id) {
         var m = allMsgs().find(function (r) { return r.id === id; }); if (!m) return;
@@ -1348,7 +1370,7 @@
         if (no) no.onclick = function () { $('#sheet').hidden = true; markPay(id, 'back'); toast('돌려보냈어요'); };
     }
     async function markPay(id, state) {
-        var fn = function (d) { (d.chat || []).forEach(function (r) { if (r.id === id) r.pay_state = state; }); };
+        var fn = function (d) { (d.chat || []).forEach(function (r) { if (r.id === id) { r.pay_state = state; r.pay_at = stamp(); } }); };
         fn(store); renderChat(true);
         try { setStore(await Core.modifyJSON(CHAT, STORE0(), fn, '송금')); } catch (e) {}
     }
