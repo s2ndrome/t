@@ -742,12 +742,14 @@ PAY = re.compile(r'\[\s*송금\s*[:：]\s*[\d,]+\s*원?\s*(?:[/|·][^\]]*)?\]')
 PAY_RULE = ('- 아주 가끔, 정말 어울릴 때만(밥 사주고 싶을 때, 고생했을 때, 장난으로 등) 말풍선 하나를 통째로 [송금: 30,000원 / 짧은 메모] 로 써서 '
             '{user}에게 카카오페이 송금을 보낼 수 있어. 메모는 빼도 돼. 자주 하지 마.\n'
             '- {user}이(가) 송금을 보내면 받은 걸로 치고 자연스럽게 반응해.')
-REACT = re.compile(r'\[\s*반응\s*[:：]\s*([^\]\s]+)\s*\]')
+REACT = re.compile(r'\[\s*반응\s*[:：]\s*([^\]\s|>]+)\s*(?:[|>]\s*([^\]]*?))?\s*\]')
 REACT_KEY = {'하트': 'heart', '좋아요': 'like', '체크': 'check', '웃겨요': 'laugh', '웃김': 'laugh', '놀라워요': 'wow', '놀람': 'wow', '슬퍼요': 'sad', '슬픔': 'sad',
              '싫어요': 'dislike', '하하': 'haha', '강조': 'emph', '물음표': 'ask'}
 REACT_NAME = {v: k for k, v in reversed(list(REACT_KEY.items()))}
-REACT_RULE = ('- {user}의 마지막 메시지에 공감 반응을 달 수 있어: 말풍선 대신 한 줄을 통째로 [반응: {set}] 처럼 써. '
-              '정말 와닿을 때만 가끔. 반응만 하고 답장을 안 써도 돼 (대화가 자연스럽게 끝나는 말일 때).')
+REACT_RULE = ('- 진짜 메신저처럼 {user}의 말풍선에 반응을 달 수 있어: 한 줄을 통째로 [반응: {set}] 처럼 써 (마지막 메시지에 달림). '
+              '다른 말풍선에 달고 싶으면 [반응: 하트 | 그 말풍선의 앞 몇 글자] 처럼 써. '
+              '귀엽거나 웃기거나 고맙거나 슬픈 말엔 편하게 자주 달아도 돼 (한 번에 한두 개). 반응만 하고 답장을 안 써도 돼 (대화가 자연스럽게 끝나는 말일 때).\n'
+              '- 기록에 (← 상대가 이 말에 \'하트\' 반응) 처럼 적힌 건 {user}이(가) 네 말풍선에 단 반응이야. 알아채고, 어울리면 자연스럽게 언급해 (매번은 말고).')
 REACT_SET = {False: '하트 / 좋아요 / 체크 / 웃겨요 / 놀라워요 / 슬퍼요 중 하나',
              True: '하트 / 좋아요 / 싫어요 / 하하 / 강조 / 물음표 중 하나, 또는 이모지 하나 (예: [반응: 🥹])'}
 IMSG = [False]
@@ -1065,13 +1067,20 @@ def make_chat(store, cfg):
                       think_level=think(cfg, 'chat'), images=imgs, **gen(cfg, 'chat'))
     text, model = talk(once)
     text = regex(cfg, text)
-    rx = [REACT_KEY.get(x, x) for x in REACT.findall(text) if REACT_KEY.get(x) or not re.search(r'[\w가-힣]', x)]
+    rx = [(REACT_KEY.get(x, x), q) for x, q in REACT.findall(text) if REACT_KEY.get(x) or not re.search(r'[\w가-힣]', x)]
     text = REACT.sub('', text).strip()
     at = stamp()
     patch = {'chat': [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model} for b in bubbles(cfg, text)] if text or not rx else [],
              'answered_upto': max(r['at'] for r in pending)}
     if rx:
-        patch['react'] = {pending[-1]['id']: rx[0][:8]}
+        patch['react'] = {}
+        mine = [r for r in store['chat'] if r.get('from') == 'me'][-30:]
+        for v, q in rx:
+            q = re.sub(r'\s+', '', q or '')
+            hit = next((r for r in reversed(mine) if q and q[:12] in re.sub(r'\s+', '', r.get('text') or '')), None) if q else None
+            rid = (hit or pending[-1])['id']
+            if rid not in patch['react']:
+                patch['react'][rid] = v[:8]
     patch.update(todo_patch(patch['chat']))
     mem = make_memory(store, cfg, extra_chat=patch['chat'])
     if mem:

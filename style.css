@@ -711,29 +711,29 @@ input, textarea, select { font-size: 14px; }
 .rk-n { margin-left: 3px; }
 #rxBar { position: fixed; z-index: 42; display: flex; animation: rxIn .16s ease-out; }
 @keyframes rxIn { from { transform: scale(.85); opacity: 0; } }
-.rx-bar-k { gap: 6px; background: #fff; border-radius: 18px; padding: 8px 10px; box-shadow: 0 6px 24px rgba(0,0,0,.18); }
-.rx-bar-k button { border: 0; background: none; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; padding: 0; }
+.rx-bar-k { gap: 1px; background: #fff; border-radius: 14px; padding: 4px 5px; box-shadow: 0 6px 24px rgba(0,0,0,.18); }
+.rx-bar-k button { border: 0; background: none; width: 32px; height: 32px; border-radius: 9px; display: grid; place-items: center; padding: 0; }
 .rx-bar-k button.on { background: #f1f1f3; }
-.rx-bar-k .rk-ic { width: 34px; height: 34px; font-size: 30px; }
-.rx-bar-k .rk-ic svg { width: 34px; height: 34px; }
+.rx-bar-k .rk-ic { width: 23px; height: 23px; font-size: 20px; line-height: 23px; }
+.rx-bar-k .rk-ic svg { width: 23px; height: 23px; }
 /* 아이메시지 탭백 */
 #rxDim { position: fixed; inset: 0; z-index: 39; background: rgba(255,255,255,.35); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); animation: rxFade .18s; }
 @keyframes rxFade { from { opacity: 0; } }
 .row.rx-hold > .col { visibility: hidden; }
 .rx-lift { pointer-events: none; animation: rxPop .2s ease-out; }
 @keyframes rxPop { from { transform: scale(.96); } 60% { transform: scale(1.03); } }
-.rx-bar-i { gap: 2px; background: rgba(242,242,247,.96); border-radius: 999px; padding: 5px 7px; box-shadow: 0 4px 22px rgba(0,0,0,.16); }
-.rx-bar-i button { border: 0; background: none; width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center; padding: 0; color: #8e8e93; }
+.rx-bar-i { gap: 0; background: rgba(242,242,247,.96); border-radius: 999px; padding: 3px 5px; box-shadow: 0 4px 22px rgba(0,0,0,.16); }
+.rx-bar-i button { border: 0; background: none; width: 31px; height: 31px; border-radius: 50%; display: grid; place-items: center; padding: 0; color: #8e8e93; }
 .rx-bar-i button.on { background: #0b84ff; color: #fff; }
-.rx-bar-i .ri-g svg { width: 21px; height: 21px; display: block; }
-.rx-bar-i .ri-e { font-size: 22px; line-height: 1; }
-.rx-bar-i.emoji { flex-wrap: wrap; width: 292px; border-radius: 22px; padding: 8px; justify-content: center; }
-.rx-bar-i.emoji button { font-size: 24px; color: inherit; }
-.ri-plus { position: relative; font-size: 22px; line-height: 1; color: #8e8e93; }
+.rx-bar-i .ri-g svg { width: 17px; height: 17px; display: block; }
+.rx-bar-i .ri-e { font-size: 18px; line-height: 1; }
+.rx-bar-i.emoji { flex-wrap: wrap; width: 232px; border-radius: 18px; padding: 6px; justify-content: center; }
+.rx-bar-i.emoji button { font-size: 19px; color: inherit; }
+.ri-plus { position: relative; font-size: 18px; line-height: 1; color: #8e8e93; }
 .ri-plus i { position: absolute; right: -6px; bottom: -3px; font-style: normal; font-size: 11px; font-weight: 800; background: rgba(242,242,247,.96); border-radius: 50%; width: 12px; height: 12px; line-height: 12px; text-align: center; }
 .ha { display: block; font-size: 8px; font-weight: 900; line-height: .95; letter-spacing: -.2px; text-align: center; }
 .em { display: block; font-size: 17px; font-weight: 900; line-height: 1; letter-spacing: -1px; }
-.rx-bar-i .ha { font-size: 9.5px; }
+.rx-bar-i .ha { font-size: 8px; }
 .rx-i-wrap { position: absolute; top: -26px; z-index: 2; display: flex; cursor: pointer; }
 .row.ai .rx-i-wrap { right: -20px; flex-direction: row-reverse; }
 .row.me .rx-i-wrap { left: -20px; }
