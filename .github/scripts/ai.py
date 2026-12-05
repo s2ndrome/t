@@ -110,6 +110,80 @@ def letter_day(t=None):
     return ((t or now()) - timedelta(hours=5)).strftime('%Y-%m-%d')
 
 
+# ---------------------------------------------------------------- 실제 날씨 (Open-Meteo: 키 없이 쓰는 공개 날씨 API)
+# 공개 저장소의 Actions 기록은 누구나 보므로 지역 이름·날씨는 절대 찍지 않음
+WMO = {0: '맑음', 1: '대체로 맑음', 2: '구름 조금', 3: '흐림', 45: '안개', 48: '안개', 51: '약한 이슬비', 53: '이슬비', 55: '굵은 이슬비',
+       56: '얼어붙는 이슬비', 57: '얼어붙는 이슬비', 61: '약한 비', 63: '비', 65: '강한 비', 66: '얼어붙는 비', 67: '얼어붙는 비',
+       71: '약한 눈', 73: '눈', 75: '함박눈', 77: '싸락눈', 80: '약한 소나기', 81: '소나기', 82: '세찬 소나기', 85: '눈발', 86: '많은 눈발',
+       95: '뇌우', 96: '우박 섞인 뇌우', 99: '우박 섞인 뇌우'}
+_WX = {}
+
+
+def _get_json(url, timeout=8):
+    with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'weather-client'}), timeout=timeout) as r:
+        return json.load(r)
+
+
+def _place(q):
+    """'서울' · '부산 해운대' · 'Tokyo' · '37.56,126.97' → (위도, 경도)"""
+    m = re.fullmatch(r'\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*', q)
+    if m:
+        return float(m.group(1)), float(m.group(2))
+    for name in dict.fromkeys([q, q.split()[0]]):      # '부산 해운대'가 안 나오면 '부산'으로
+        for lang in ('ko', 'en'):
+            d = _get_json('https://geocoding-api.open-meteo.com/v1/search?count=1&language=' + lang + '&name=' + urllib.parse.quote(name))
+            if d.get('results'):
+                x = d['results'][0]
+                return x['latitude'], x['longitude']
+    raise ValueError('place not found')
+
+
+def weather_at(q):
+    q = (q or '').strip()
+    if not q:
+        return ''
+    if q in _WX:
+        return _WX[q]
+    _WX[q] = ''
+    try:
+        lat, lon = _place(q)
+        d = _get_json('https://api.open-meteo.com/v1/forecast?latitude=%s&longitude=%s&timezone=auto&forecast_days=2&wind_speed_unit=ms'
+                      '&current=temperature_2m,apparent_temperature,weather_code,precipitation,wind_speed_10m,relative_humidity_2m,is_day'
+                      '&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max' % (lat, lon))
+        c, dl = d['current'], d['daily']
+        r = lambda v: int(round(v))
+        cur = (f"지금 {WMO.get(c['weather_code'], '알 수 없음')}{'' if c.get('is_day', 1) else ' (밤)'}, {r(c['temperature_2m'])}°C"
+               f" (체감 {r(c['apparent_temperature'])}°C), 습도 {r(c['relative_humidity_2m'])}%, 바람 {r(c['wind_speed_10m'])}m/s"
+               + (f", 강수 {c['precipitation']}mm" if c.get('precipitation') else ''))
+        day = lambda i, label: (f"{label} {WMO.get(dl['weather_code'][i], '?')} {r(dl['temperature_2m_min'][i])}~{r(dl['temperature_2m_max'][i])}°C"
+                                + (f", 비·눈 올 확률 {dl['precipitation_probability_max'][i]}%" if dl['precipitation_probability_max'][i] is not None else ''))
+        _WX[q] = f"{cur} · {day(0, '오늘')} · {day(1, '내일')}"
+    except Exception as e:
+        print(f'[날씨 못 가져옴] {type(e).__name__}')     # 지역 이름은 안 찍음
+    return _WX[q]
+
+
+def weather_lines(cfg):
+    """캐릭터 · 나 사는 곳 날씨 (설정 안 했으면 빈 글)"""
+    a, u = str(C(cfg, 'weather_ai')).strip(), str(C(cfg, 'weather_user')).strip()
+    if not a and not u:
+        return ''
+    if a and (a == u or not u):
+        w = weather_at(a)
+        return fix_josa(f"- {C(cfg, 'ai_name')}{'와(과) ' + C(cfg, 'user_name') if a == u else ''} 있는 곳 ({a}): {w}") if w else ''
+    out = []
+    if a and weather_at(a):
+        out.append(f"- {C(cfg, 'ai_name')} 있는 곳 ({a}): {weather_at(a)}")
+    if u and weather_at(u):
+        out.append(f"- {C(cfg, 'user_name')} 있는 곳 ({u}): {weather_at(u)}")
+    return fix_josa('\n'.join(out))
+
+
+def weather_block(cfg, hint='말할 거리가 없을 때 억지로 꺼내지 말고, 흐름에 맞을 때만 자연스럽게 (비 오면 우산, 추우면 옷 같은 식으로). 지금 날씨와 안 맞는 말은 하지 마.'):
+    w = weather_lines(cfg)
+    return f"# 실제 날씨 (지금)\n{w}\n- {hint}\n\n" if w else ''
+
+
 def date_label(day):
     d = datetime.strptime(day, '%Y-%m-%d')
     return f'{d.year}년 {d.month}월 {d.day}일 {WEEK[d.weekday()]}요일'
@@ -164,6 +238,8 @@ DEFAULTS = {
     'provider': 'vertex',
     'vertex_location': 'global',
     'status_auto': True,
+    'weather_ai': '',
+    'weather_user': '',
 }
 
 
@@ -847,6 +923,7 @@ def make_chat(store, cfg):
     turns = chat_turns(store, cfg, int(C(cfg, 'history')), pending)
     # 대화 자체는 주고받기로 넘기고, 상황·기억·쓰는 법은 시스템 쪽 뒷부분(매번 바뀌는 곳)에
     prompt = (fix_josa(f"# 지금\n{date_label(day)} {t.strftime('%H:%M')}. 너는 {C(cfg, 'ai_name')}이고, 지금 {u}와(과) 카톡 중이야. 마지막에 온 {u}의 메시지에 이어서 답장해.\n\n") +
+              weather_block(cfg) +
               f"# 기억 (지금까지 알게 된 것)\n{memory(store)}\n\n"
               f"# 최근 편지\n{clip((store['letters'].get(max(store['letters'] or [''])) or {}).get('body'), 400) or '(없음)'}\n\n"
               f"{recent_rp(store, cfg)}"
@@ -970,6 +1047,7 @@ def make_rp(store, cfg, action='reply'):
     kakao = '\n'.join(f"{who(cfg, r)}: {clip(r.get('text') or ('(사진)' if r.get('img') else '(음성)'), 200)}"
                       for r in store['view'][-int(RPC(cfg, 'kakao', 15) or 15):])
     ctx = (fix_josa(f"# 지금\n{date_label(t.strftime('%Y-%m-%d'))} {t.strftime('%H:%M')}. 너는 {a}. {u}와(과) 직접 만나 함께 있는 장면을 이어서 써.\n\n") +
+           weather_block(cfg, '장면의 하늘 · 기온 · 옷차림 · 소리는 이 실제 날씨와 맞게.') +
            f"# 기억 (지금까지 알게 된 것)\n{memory(store)}\n\n"
            f"# 최근 카톡 (만나기 전까지 나눈 대화 — 이어지는 상황)\n{kakao or '(없음)'}\n\n"
            f"# 장면 쓰는 법\n{names(cfg, RPC(cfg, 'format', RP_FORMAT))}\n"
@@ -1088,7 +1166,7 @@ def make_nudge(store, cfg, decided=False):
     rule = P(cfg, 'nudge', NUDGE_FREE_RULE if free else NUDGE_RULE)
     if str(C(cfg, 'call_ai')) != 'off':
         rule += '\n' + CALL_RULE
-    prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}. {situation}\n\n") +
+    prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}. {situation}\n\n") + weather_block(cfg) +
               f"# 기억\n{memory(store)}\n\n# 마지막 대화\n{history(store, cfg)}\n\n"
               f"# 쓰는 법\n{names(cfg, rule)}\n"
               f"- 말풍선마다 줄을 바꿔. 메시지 본문만. 이번엔 말풍선 {random.choice([1, 1, 2, 2, 3])}개 정도.\n"
@@ -1158,7 +1236,7 @@ def make_status(store, cfg):
     if rows:
         g = (t - datetime.fromisoformat(rows[-1]['at'])).total_seconds() / 3600
         last_gap = f"\n(마지막 대화는 {int(g * 60)}분 전)" if g < 1 else f"\n(마지막 대화는 {int(g)}시간 전)"
-    base = (fix_josa(f"# 지금 시각 (가장 중요)\n{when}\n\n") +
+    base = (fix_josa(f"# 지금 시각 (가장 중요)\n{when}\n\n") + weather_block(cfg, '상태메시지에 날씨를 꼭 쓸 필요는 없지만, 쓴다면 이 실제 날씨와 맞게.') +
             f"# 기억\n{memory(store)}\n\n# 최근 대화 (최대 30개)\n{talk_block}{last_gap}\n\n"
             f"# 예전 상태메시지 (최근 것이 위) — 이것들과 비슷하면 안 됨\n{old_block}\n\n"
             f"# 할 일\n{names(cfg, P(cfg, 'status', STATUS_RULE))}\n" + note(cfg))
@@ -1243,7 +1321,7 @@ def make_letter(store, cfg, day, force):
         return None
     u = C(cfg, 'user_name')
     prev = sorted(k for k in store['letters'] if k < day)[-1:]
-    prompt = (f"오늘은 {date_label(day)}. 하루를 마무리하며 {u}에게 오늘의 편지를 써 줘.\n\n"
+    prompt = (f"오늘은 {date_label(day)}. 하루를 마무리하며 {u}에게 오늘의 편지를 써 줘.\n\n" + weather_block(cfg, '오늘 날씨를 쓴다면 이 실제 날씨와 맞게.') +
               f"# 기억\n{memory(store)}\n\n"
               f"# 지난 편지 (같은 말 되풀이하지 않기)\n{''.join(clip(store['letters'][k]['body'], 500) for k in prev) or '(없음)'}\n\n"
               f"# 오늘 주고받은 메시지\n{history(store, cfg, n=40, days=1) or '(없음)'}\n\n"
@@ -1343,7 +1421,7 @@ def make_call(cfg, kind='voice'):
     model = str(C(cfg, 'call_model')).strip()
     if model in RETIRED_LIVE or 'preview' in model and 'native-audio' in model:
         model = DEFAULTS['call_model']                     # 종료된 미리보기 모델 → 현재 모델로
-    info = {'model': model, 'voice': str(C(cfg, 'call_voice')), 'at': stamp(), 'exp': (t + timedelta(minutes=10)).isoformat()}
+    info = {'model': model, 'voice': str(C(cfg, 'call_voice')), 'at': stamp(), 'exp': (t + timedelta(minutes=10)).isoformat(), 'weather': weather_lines(cfg)}
     prov = str(C(cfg, 'call_provider'))
     if kind == 'face' and str(C(cfg, 'call_face')) == 'google':
         prov = 'vertex' if (os.environ.get('VERTEX_JSON') or '').strip() else 'studio'   # 페이스톡은 화면을 볼 수 있는 구글로

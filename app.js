@@ -26,7 +26,7 @@
         nudge: false, nudge_hours: 6, nudge_quiet: '0-8', nudge_max: 2, nudge_mode: 'gap', nudge_per_day: 3, short_style: 'some', status_auto: true,
         short_every: 10, short_count: 12, short_chars: 150, web_search: false, safety: 'off',
         call_model: 'gemini-3.8-live', call_voice: 'Charon', call_ai: 'some', call_note: '', call_captions: true, call_provider: 'auto', call_location: 'us-central1', eleven_agent: '', eleven_voice: '', call_face: 'same',
-        call_bargein: false, call_wait: '450', call_first_out: '응, 여보세요?', call_first_in: '어, 받았네.',
+        call_bargein: false, call_wait: '450', weather_ai: '', weather_user: '', call_first_out: '응, 여보세요?', call_first_in: '어, 받았네.',
         rp: { style: '', user_note: '', note: '', first: '', format: '', models: [], think: '', history: 20, kakao: 15, cmds: '',
               len_on: true, len_min: 700, len_max: 1200, max_tokens: 8192, web: false }
     };
@@ -1288,6 +1288,7 @@
             return;
         }
         if (call !== c) return;
+        c.weather = tok.weather || '';
         if (tok.provider === 'eleven') return connectEleven(c, tok);
         var vx = tok.provider === 'vertex', loc = tok.location || 'us-central1';
         var model = String(tok.model).replace(/^models\//, '');
@@ -1396,6 +1397,7 @@
             var t = visible(r.text) || (r.img ? '(사진)' : r.audio ? '(음성 메시지)' : ''); return t ? (r.from === 'me' ? u : a) + ': ' + t : '';
         }).filter(Boolean);
         if (lines.length) parts.push('방금 전까지 카톡 (통화 직전 흐름)\n' + lines.join('\n'));
+        if (call && call.weather) parts.push('실제 날씨 (지금)\n' + call.weather + '\n- 흐름에 맞을 때만 자연스럽게. 날씨와 안 맞는 말은 하지 마.');
         var oocs = []; store.chat.forEach(function (r) { if (r.from === 'me') (String(r.text || '').match(OOC_RE) || []).forEach(function (o) { oocs.push(o.replace(/^\*\s*OOC\s*[:：]\s*|\s*\*$/gi, '')); }); });
         if (oocs.length) parts.push(names('{user}의 지시 (OOC, 언급하지 말고 따를 것)\n') + oocs.map(function (o) { return '- ' + o; }).join('\n'));
         parts.push(names('# 지금\n' + dateLabel(stamp().slice(0, 10)) + ' ' + stamp().slice(11, 16) + '. 너는 {ai}. 지금 {user}와(과) ' + (kind === 'face' ? '페이스톡(영상 통화)' : '보이스톡(음성 통화)') + ' 중이야.\n' +
@@ -1633,6 +1635,8 @@
             '<button class="btn small" id="clearAv">기본 그림</button><input type="file" id="avIn" accept="image/*" hidden></div></div>' +
             '<div class="grid2">' + fld('ai_name', 'AI 이름', '', 'text') + fld('user_name', 'AI가 나를 부를 이름', '', 'text') + '</div><br>' +
             fld('timezone', '시간대', '이 기기의 시간대: ' + esc(deviceTZ()) + ' (같아야 해요)', 'text', { ph: 'Asia/Seoul' }) +
+            '<div class="grid2">' + fld('weather_ai', '캐릭터가 있는 곳', '', 'text', { ph: '예: 서울 마포' }) + fld('weather_user', '내가 있는 곳', '', 'text', { ph: '예: 부산' }) + '</div>' +
+            '<p class="desc">적어 두면 그곳의 실제 날씨를 카톡 · 선톡 · 통화 · 편지 · 상태메시지에 반영해요. 도시 이름이나 \'위도,경도\'. 비우면 안 써요. 같은 곳이면 하나만 적어도 돼요.</p>' +
             '<div class="fld"><div class="lbl">상태메시지</div><p class="desc">캐릭터가 요즘 기분이나 대화를 보고 2~5일에 한 번씩 아무 때나 알아서 바꿔요. 채팅방에서 프사를 누르면 보여요.</p>' +
             '<div class="st-state" id="stState">' + statusInfo() + '</div><div class="btns"><button class="btn small" id="stNow">지금 바꾸기</button></div></div>' +
             fld('status_auto', '상태메시지 자동으로 바꾸기', '', 'chk') + '</details>');
