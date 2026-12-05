@@ -11,6 +11,7 @@
     var PHOTO_RE = /^\(\s*사진\s*[:：]\s*([^()]+?)\s*\)$/;
     var CALL_RE = /^\[\s*(보이스톡|페이스톡)\s*\]$/;
     var TODO_RE = /^\[\s*(할\s*일|완료)\s*[:：]\s*(.+?)\s*\]$/;
+    var PAY_RE = /^\[\s*송금\s*[:：]\s*([\d,]+)\s*원?\s*(?:[\/|·]\s*(.*?))?\s*\]$/;
     var WEEK = '일월화수목금토';
 
     var DEF = {
@@ -151,6 +152,7 @@
 
     // ---------------------------------------------------------------- 선 아이콘 (픽토그램)
     var PG = {
+        won: '<circle cx="12" cy="12" r="8.5"/><path d="m7.8 8.5 1.9 7 2.3-6 2.3 6 1.9-7M7 11.6h10"/>',
         todo: '<rect x="4" y="4" width="16" height="16" rx="5"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/>',
         widget: '<rect x="3.5" y="3.5" width="7" height="7" rx="2"/><rect x="13.5" y="3.5" width="7" height="7" rx="2"/><rect x="3.5" y="13.5" width="17" height="7" rx="2"/>',
         user: '<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',
@@ -443,10 +445,13 @@
             var tm = TODO_RE.exec(vis), tdone = tm[1] === '완료';
             body += '<div class="bub todocard' + (tdone ? ' done' : '') + '" data-todo="1"><span class="ci">' + pg('todo') + '</span><span>' + (tdone ? '할 일 완료' : '할 일에 추가') + '<small>' + esc(tm[2]) + '</small></span></div>';
             vis = '';
+        } else if (PAY_RE.test(vis)) {
+            body += payHTML(m, me, PAY_RE.exec(vis));
+            vis = '';
         } else if (!me && PHOTO_RE.test(vis)) body += '<div class="pic photo-card"><span class="cam">' + pg('camera') + '</span><span>' + esc(PHOTO_RE.exec(vis)[1]) + '</span></div>';
         else if (vis) body += '<div class="bub txt">' + linkify(vis) + '</div>';
         if (m.audio) body += '<div class="bub voice" data-audio="' + esc(m.audio) + '"' + (m._url ? ' data-url="' + m._url + '"' : '') + '><span class="pl">▶</span><span class="wave"></span><span>' + dur(m.dur) + '</span></div>';
-        if (!m.img && !m.audio && !vis && !m.call && !cm && !TODO_RE.test(visible(m.text))) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
+        if (!m.img && !m.audio && !vis && !m.call && !cm && !TODO_RE.test(visible(m.text)) && !PAY_RE.test(visible(m.text))) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
         var unread = me && m.at > (store.answered_upto || '') && m.at > readMark && !oocOnly(m.text);
         var meta = '<span class="meta">' + (unread ? '<span class="one">1</span>' : '') + (m.fav ? '<span class="fav">♥</span>' : '') +
             (last ? '<span>' + timeLabel(m.at) + '</span>' : '') + '</span>';
@@ -484,6 +489,7 @@
         if (e.target.closest('[data-retry]')) { failed = false; filtered = false; runChat(); return; }
         var vb = e.target.closest('.bub.voice'); if (vb && vb.dataset.audio !== 'uploading') { playVoice(vb); return; }
         if (e.target.closest('.bub.todocard')) { show('todo'); return; }
+        var pc = e.target.closest('.bub.paycard'); if (pc) { payOpen(pc.dataset.pay); return; }
         var cc = e.target.closest('.bub.callcard');
         if (cc) {
             var inId = cc.dataset.callin, im = inId && store.chat.find(function (r) { return r.id === inId; });
@@ -564,7 +570,7 @@
     $('#btnSend').addEventListener('mousedown', function (e) { e.preventDefault(); });
     $('#btnPhoto').onclick = function () {
         var r = this.getBoundingClientRect();
-        menu(r.left, r.top - 110, [['사진', function () { $('#photoIn').click(); }, 'image'], ['음성 파일', function () { $('#audioIn').click(); }, 'music']]);
+        menu(r.left, r.top - 150, [['사진', function () { $('#photoIn').click(); }, 'image'], ['음성 파일', function () { $('#audioIn').click(); }, 'music'], ['송금', paySend, 'won']]);
     };
     $('#audioIn').onchange = function () { var f = this.files[0]; this.value = ''; if (f) sendAudio(f); };
     $('#photoIn').onchange = function () { var f = this.files[0]; this.value = ''; if (f) sendPhoto(f); };
@@ -955,6 +961,7 @@
         if (m.audio) return '음성메시지';
         if (m.call) return (m.call === 'face' ? '페이스톡' : '보이스톡') + (m.dur ? ' 해요 ' + dur(m.dur) : ' 취소');
         if (CALL_RE.test(visible(m.text))) return visible(m.text).replace(/[\[\]\s]/g, '');
+        if (PAY_RE.test(visible(m.text))) return '송금 ' + won(PAY_RE.exec(visible(m.text))[1]);
         if (TODO_RE.test(visible(m.text))) { var tq = TODO_RE.exec(visible(m.text)); return (tq[1] === '완료' ? '할 일 완료: ' : '할 일: ') + tq[2]; }
         var v = visible(m.text);
         if (PHOTO_RE.test(v)) return '사진';
@@ -1310,6 +1317,58 @@
         if (!call) return;
         var m = call.msg; clearTimeout(call.missT); ring(false); closeCall();
         if (m) markCall(m.id, state);
+    }
+    // ---------------------------------------------------------------- 송금 (카카오페이처럼 보이는 카드 · 진짜 돈은 안 오감)
+    function won(n) { return (+String(n).replace(/\D/g, '') || 0).toLocaleString('ko-KR') + '원'; }
+    function payState(m, me) {   // 내가 보낸 건 캐릭터가 답하면 받은 걸로
+        if (m.pay_state) return m.pay_state;
+        if (me && m.at <= (store.answered_upto || '')) return 'recv';
+        return '';
+    }
+    function payHTML(m, me, pm) {
+        var st = payState(m, me), memo = (pm[2] || '').trim();
+        var label = st === 'recv' ? '받기 완료' : st === 'back' ? (me ? '돌려받음' : '돌려보냄') : me ? '송금했어요' : '송금 받기';
+        return '<div class="bub paycard' + (st ? ' done' : '') + (st === 'back' ? ' back' : '') + '" data-pay="' + esc(m.id) + '">' +
+            '<div class="pc-top"><span class="pc-ic">' + pg('won') + '</span><span class="pc-tx"><b>' + won(pm[1]) + '</b><small>' + label + '</small></span></div>' +
+            (memo ? '<div class="pc-memo">' + esc(memo) + '</div>' : '') +
+            '<div class="pc-bot"><span class="pc-pay">pay</span><span>송금</span></div></div>';
+    }
+    function payOpen(id) {
+        var m = allMsgs().find(function (r) { return r.id === id; }); if (!m) return;
+        var pm = PAY_RE.exec(visible(m.text)); if (!pm) return;
+        var me = m.from === 'me', st = payState(m, me), memo = (pm[2] || '').trim();
+        var who = me ? (C('ai_name') || 'AI') + '에게' : (C('ai_name') || 'AI') + '이(가) 보냄';
+        var b = sheet('송금', '<div class="pay-view"><span class="pv-ic">' + pg('won') + '</span><p class="pv-who">' + esc(names(who)) + '</p>' +
+            '<p class="pv-amt">' + won(pm[1]) + '</p>' + (memo ? '<p class="pv-memo">' + esc(memo) + '</p>' : '') +
+            '<p class="pv-at">' + esc(m.at.slice(0, 10).replace(/-/g, '.') + ' ' + m.at.slice(11, 16)) + '</p>' +
+            (!me && !st ? '<div class="pv-btns"><button type="button" class="pv-no">돌려보내기</button><button type="button" class="pv-ok">받기</button></div>'
+                : '<p class="pv-st">' + (st === 'recv' ? '받기 완료' : st === 'back' ? (me ? '돌려받았어요' : '돌려보냈어요') : '상대가 아직 안 받았어요') + '</p>') + '</div>');
+        var ok = $('.pv-ok', b), no = $('.pv-no', b);
+        if (ok) ok.onclick = function () { $('#sheet').hidden = true; markPay(id, 'recv'); toast(won(pm[1]) + ' 받았어요'); };
+        if (no) no.onclick = function () { $('#sheet').hidden = true; markPay(id, 'back'); toast('돌려보냈어요'); };
+    }
+    async function markPay(id, state) {
+        var fn = function (d) { (d.chat || []).forEach(function (r) { if (r.id === id) r.pay_state = state; }); };
+        fn(store); renderChat(true);
+        try { setStore(await Core.modifyJSON(CHAT, STORE0(), fn, '송금')); } catch (e) {}
+    }
+    function paySend() {
+        var b = sheet('송금', '<div class="pay-new"><p class="pv-who">' + esc(C('ai_name') || 'AI') + '에게</p>' +
+            '<input class="pn-amt" inputmode="numeric" placeholder="얼마를 보낼까요?" autocomplete="off">' +
+            '<div class="pn-chips"><button type="button" data-add="10000">+1만</button><button type="button" data-add="50000">+5만</button><button type="button" data-add="100000">+10만</button><button type="button" data-add="0">지우기</button></div>' +
+            '<input class="pn-memo" maxlength="30" placeholder="받는 분에게 표시 (선택)">' +
+            '<button type="button" class="pn-go" disabled>보내기</button></div>');
+        var amt = $('.pn-amt', b), go = $('.pn-go', b), val = 0;
+        function put(v) { val = Math.min(Math.max(0, v), 99999999); amt.value = val ? val.toLocaleString('ko-KR') + '원' : ''; go.disabled = !val; go.textContent = val ? won(val) + ' 보내기' : '보내기'; }
+        amt.oninput = function () { put(+amt.value.replace(/\D/g, '') || 0); };
+        $$('.pn-chips button', b).forEach(function (x) { x.onclick = function () { put(+x.dataset.add ? val + +x.dataset.add : 0); }; });
+        go.onclick = async function () {
+            if (!val) return;
+            var memo = $('.pn-memo', b).value.replace(/[\[\]\/|]/g, ' ').trim();
+            $('#sheet').hidden = true;
+            await save({ id: uid('m'), from: 'me', text: '[송금: ' + won(val) + (memo ? ' / ' + memo : '') + ']', at: stamp() });
+        };
+        setTimeout(function () { amt.focus(); }, 50);
     }
     async function markCall(id, state) {
         var fn = function (d) { (d.chat || []).forEach(function (r) { if (r.id === id) r.call_state = state; }); };

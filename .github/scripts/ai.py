@@ -675,6 +675,10 @@ def load_store():
             t = call_text(r)
         elif CALL.fullmatch(t) and r.get('call_state'):
             t += {'answered': ' (받아서 통화함)', 'declined': ' (상대가 거절함)', 'missed': ' (상대가 안 받음)'}.get(r['call_state'], '')
+        elif PAY.fullmatch(t) and r.get('from') == 'ai':
+            t += {'recv': ' (상대가 받음)', 'back': ' (상대가 안 받고 돌려보냄)'}.get(r.get('pay_state'), ' (상대가 아직 안 받음)')
+        elif PAY.fullmatch(t) and r.get('pay_state') == 'back':
+            t += ' (돌려보냄)'
         if r.get('from') == 'me' and not t and not r.get('img') and not r.get('audio'):
             continue
         view.append(dict(r, text=t))
@@ -720,6 +724,10 @@ def memory(store):
 # ---------------------------------------------------------------- 답을 말풍선으로
 PHOTO = re.compile(r'\(\s*사진\s*[:：]\s*([^()]+?)\s*\)')
 CALL = re.compile(r'\[\s*(보이스톡|페이스톡)\s*\]')
+PAY = re.compile(r'\[\s*송금\s*[:：]\s*[\d,]+\s*원?\s*(?:[/|·][^\]]*)?\]')
+PAY_RULE = ('- 아주 가끔, 정말 어울릴 때만(밥 사주고 싶을 때, 고생했을 때, 장난으로 등) 말풍선 하나를 통째로 [송금: 30,000원 / 짧은 메모] 로 써서 '
+            '{user}에게 카카오페이 송금을 보낼 수 있어. 메모는 빼도 돼. 자주 하지 마.\n'
+            '- {user}이(가) 송금을 보내면 받은 걸로 치고 자연스럽게 반응해.')
 CALL_RULE = ('- 아주 가끔(목소리가 너무 듣고 싶거나, 문자로 하기엔 긴 얘기일 때) 말풍선 하나를 통째로 [보이스톡] 또는 [페이스톡] 으로 보내면 '
              '{user}에게 전화를 거는 거야. 하루에 한두 번 이하로, 정말 그럴 만할 때만.')
 
@@ -754,6 +762,7 @@ def bubbles(cfg, text):
     name = re.escape(C(cfg, 'ai_name'))
     text = PHOTO.sub(lambda m: f'\n(사진: {m.group(1).strip()})\n', clean(text))
     text = CALL.sub(lambda m: f'\n[{m.group(1)}]\n', text)
+    text = PAY.sub(lambda m: f'\n{m.group(0)}\n', text)
     parts = []
     for p in re.split(r'\n+', text):
         p = re.sub(rf'^{name}\s*[:：]\s*', '', p.strip()).strip().strip('"“”').strip()
@@ -762,11 +771,11 @@ def bubbles(cfg, text):
     if C(cfg, 'one_sentence'):      # 말풍선 하나에 한 문장
         out = []
         for p in parts:
-            out += [p] if PHOTO.fullmatch(p) or CALL.fullmatch(p) else [x.strip() for x in SENT_END.split(p) if x.strip()]
+            out += [p] if PHOTO.fullmatch(p) or CALL.fullmatch(p) or PAY.fullmatch(p) else [x.strip() for x in SENT_END.split(p) if x.strip()]
         parts = out
     while len(parts) > limit:       # 넘치면 뒤에서부터 옆 말풍선과 합침 (말이 잘리지 않게, 사진은 따로)
         i = next((i for i in range(len(parts) - 1, 0, -1)
-                  if not any(X.fullmatch(parts[j]) for X in (PHOTO, CALL) for j in (i, i - 1))), None)
+                  if not any(X.fullmatch(parts[j]) for X in (PHOTO, CALL, PAY) for j in (i, i - 1))), None)
         if i is None:
             parts = parts[:limit]
             break
@@ -1002,7 +1011,7 @@ def make_chat(store, cfg):
               f"- 말풍선마다 줄을 바꿔. 메시지 본문만 (이름표·시각 표시 없이).\n"
               f"{REPLY_RULE}"
               f"{reply_style(cfg, pending, target)}"
-              f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}"
+              f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}\n{names(cfg, PAY_RULE)}"
               + (f"\n{names(cfg, CALL_RULE)}" if str(C(cfg, 'call_ai')) != 'off' else ''))
     if imgs:
         prompt += fix_josa(f'\n- {u}이(가) 사진을 보냈어 (첨부). 사진을 직접 보고 그 내용에 맞게 반응해.')
