@@ -162,7 +162,7 @@ def weather_at(q):
         day = lambda i, label: (f"{label} {WMO.get(dl['weather_code'][i], '?')} {r(dl['temperature_2m_min'][i])}~{r(dl['temperature_2m_max'][i])}°C"
                                 + (f", 비·눈 올 확률 {dl['precipitation_probability_max'][i]}%" if dl['precipitation_probability_max'][i] is not None else ''))
         _WX[q] = f"{cur} · {day(0, '오늘')} · {day(1, '내일')}"
-        _WXS[q] = {'now': WMO.get(c['weather_code'], ''), 'temp': r(c['temperature_2m']), 'min': r(dl['temperature_2m_min'][0]),
+        _WXS[q] = {'lat': lat, 'lon': lon, 'now': WMO.get(c['weather_code'], ''), 'temp': r(c['temperature_2m']), 'min': r(dl['temperature_2m_min'][0]),
                    'max': r(dl['temperature_2m_max'][0]), 'rain': dl['precipitation_probability_max'][0], 'code': c['weather_code'], 'day': c.get('is_day', 1)}
     except Exception as e:
         print(f'[날씨 못 가져옴] ' + ('지역을 못 찾음 — 설정의 지역 이름을 시·구 이름(예: 서울, 마포구)이나 위도,경도로' if isinstance(e, LookupError) else type(e).__name__))     # 지역 이름은 안 찍음
@@ -280,6 +280,8 @@ DEFAULTS = {
     'vertex_location': 'global',
     'status_auto': True,
     'weather_ai': '',
+    'ai_real_name': '',
+    'now_auto': True,
     'anniv': '',
     'weather_user': '',
 }
@@ -362,12 +364,24 @@ class SysPrompt(str):
         return o
 
 
+def real_name(cfg):
+    """캐릭터의 실제 이름 (기억 · 기록용). 비우면 카톡 이름"""
+    return str(C(cfg, 'ai_real_name')).strip() or C(cfg, 'ai_name')
+
+
+def name_note(cfg):
+    r, a = real_name(cfg), C(cfg, 'ai_name')
+    return fix_josa(f"이름\n- 너의 실제 이름: {r}\n- {C(cfg, 'user_name')}의 카톡에 저장된 네 이름: {a}\n- 기억 · 기록에 나오는 {r}은(는) 바로 너야.") if r != a else ''
+
+
 def system_prompt(cfg, scan=''):
     parts = []
     for k, title in PROMPT_PARTS:
         v = P(cfg, k)
         if v:
             parts.append((names(cfg, title) + '\n' if title else '') + names(cfg, v))
+    if name_note(cfg):
+        parts.append(name_note(cfg))
     parts.append(names(cfg, '형식 규칙\n' + P(cfg, 'format', FORMAT_RULE) +
                        '\n- 아래 [대화] 안의 [시각] 표시는 참고용이야. 답에는 시각을 붙이지 마.'))
     rest = []
@@ -1245,6 +1259,58 @@ def too_similar(a, b):
     return a == b or a in b or b in a or difflib.SequenceMatcher(None, a, b).ratio() >= 0.6
 
 
+# ---------------------------------------------------------------- 위젯: 캐릭터의 '지금' (하는 일 · 장소 · 기분 · 속마음). 2~4시간마다 한 번
+NOW_RULE = ('지금 이 순간 {ai}의 모습을 정해. 아무렇게나 지어내지 말고 반드시 아래를 근거로:\n'
+            '1) {ai}의 성격 · 직업 · 생활 (캐릭터 설정 그대로)\n'
+            '2) 지금 시각 · 요일 · 실제 날씨 (새벽엔 자거나 뒤척이고, 출근 시간엔 출근길, 주말엔 주말답게)\n'
+            '3) 최근 대화 흐름 · {user}와(과)의 지금 분위기 · 대화에 나온 계획\n'
+            '- 바로 전의 모습과 너무 똑같지 않게. 시간이 흐른 만큼 자연스럽게 이어지게.\n'
+            '아래 JSON 한 줄만 써 (설명 · 코드블록 없이):\n'
+            '{"doing": "지금 하는 일 (12자 안팎, 예: 퇴근길 지하철)", "place": "있는 곳 (8자 안팎)", '
+            '"mood": "기분 (6자 안팎)", "think": "{user}에 대한 지금 속마음 한 줄 ({ai}의 말투 그대로, 25자 안팎)", '
+            '"miss": {user}이(가) 보고 싶은 정도 0~100 숫자}')
+
+
+def now_due(store, cfg, t=None):
+    if not C(cfg, 'now_auto'):
+        return False
+    nx = (store.get('now') or {}).get('next')
+    try:
+        return not nx or (t or now()) >= datetime.fromisoformat(nx)
+    except ValueError:
+        return True
+
+
+def make_now(store, cfg):
+    t = now()
+    day = t.strftime('%Y-%m-%d')
+    when = f"{date_label(day)} {part_of_day(t.hour)} {t.strftime('%H:%M')}" + (' (주말)' if t.weekday() >= 5 else ' (평일)')
+    prev = store.get('now') or {}
+    prev_line = f"{prev.get('doing', '')} · {prev.get('place', '')} · {prev.get('mood', '')} ({(prev.get('at') or '')[5:16].replace('T', ' ')})" if prev.get('doing') else '(없음)'
+    prompt = (fix_josa(f"# 지금 시각 (가장 중요)\n{when}\n\n") + weather_block(cfg, '이 날씨에 맞게.') + todo_block(store, cfg).split('\n- 같이 할 일')[0] + '\n\n' +
+              f"# 기억\n{memory(store)}\n\n# 최근 대화\n{history(store, cfg, 20, 3) or '(최근 대화 없음)'}\n\n"
+              f"# 바로 전의 모습\n{prev_line}\n\n# 할 일\n{names(cfg, NOW_RULE)}\n" + note(cfg))
+    sp = system_prompt(cfg, scan_text(store, cfg))
+    retry = {'now': dict(prev, next=stamp(t + timedelta(hours=1)))}
+    try:
+        text, model = gemini(models(cfg, 'light'), sp, prompt, think_level='low', temperature=0.9, max_tokens=1024)
+        m = re.search(r'\{[\s\S]*\}', regex(cfg, text) or '')
+        d = json.loads(m.group(0)) if m else {}
+    except (SystemExit, Exception) as e:
+        print(f'[지금 모습 못 정함] {type(e).__name__}')
+        return retry
+    out = {k: clip(re.sub(r'\s+', ' ', str(d.get(k) or '')).strip(), n) for k, n in (('doing', 24), ('place', 16), ('mood', 14), ('think', 60))}
+    if not out['doing']:
+        print('[지금 모습 못 정함] 빈 답')
+        return retry
+    try:
+        out['miss'] = max(0, min(100, int(float(d.get('miss')))))
+    except (TypeError, ValueError):
+        out['miss'] = None
+    out.update(at=stamp(t), next=stamp(t + timedelta(seconds=random.randint(2 * 3600, 4 * 3600))), model=model)
+    return {'now': out}
+
+
 def status_due(store, cfg, t=None):
     """정해 둔 '다음 변경 날짜'가 지났는지 (처음이면 바로)"""
     if not C(cfg, 'status_auto'):
@@ -1415,15 +1481,17 @@ def make_memory(store, cfg, extra_chat=(), letter=None, force=False):
     if not force and not letter and turns < int(C(cfg, 'short_every')):
         return None
     out = {}
-    u, a = C(cfg, 'user_name'), C(cfg, 'ai_name')
+    u, a = C(cfg, 'user_name'), real_name(cfg)          # 기억엔 카톡 이름(예: 오빠) 말고 실제 이름으로
+    nick = C(cfg, 'ai_name')
     mdl = models(cfg, 'light')
+    call = f"- 캐릭터 이름: {a} (카톡 이름 '{nick}' 대신 꼭 이 이름으로 적기. 대화 속에서 누가 '{nick}'라고 부른 말은 인용해도 됨)\n" if a != nick else ''
     if rows or letter:
-        convo = '\n'.join(f"[{r['at'][5:16].replace('T', ' ')}] {who(cfg, r)}: {r.get('text') or ('(음성)' if r.get('audio') else '(사진)')}" for r in rows[-300:])
+        convo = '\n'.join(f"[{r['at'][5:16].replace('T', ' ')}] {a if r['from'] == 'ai' else u}: {r.get('text') or ('(음성)' if r.get('audio') else '(사진)')}" for r in rows[-300:])
         lt = f"\n\n# 이 날 쓴 편지\n{letter[1]}" if letter else ''
         size = min(3000, max(150, int(C(cfg, 'short_chars')) * max(turns, 1)))
         prompt = (fix_josa(f"아래는 {a}와(과) {u}이(가) 나눈 대화의 한 구간이야. 이 구간에 있었던 일을 {size}자 안쪽으로 요약해 줘.\n") +
                   f"- 무슨 일이 있었는지, {u}에 대해 새로 알게 된 것, 약속·앞으로 있을 일(날짜 포함), 감정·관계의 변화 위주.\n"
-                  "- 짧은 문장 목록으로, 대화에 실제로 나온 것만. 지어내지 마.\n\n"
+                  "- 짧은 문장 목록으로, 대화에 실제로 나온 것만. 지어내지 마.\n" + call + "\n"
                   f"# 대화\n{convo or '(없음)'}{lt}")
         try:
             summary, _ = gemini(mdl, '너는 대화 기록을 간결하게 정리하는 비서야.', prompt, temperature=0.3, think_level='low')
@@ -1439,7 +1507,8 @@ def make_memory(store, cfg, extra_chat=(), letter=None, force=False):
         merged = '\n'.join(f"- [{b['from'][5:10]}~{b['upto'][5:10]}] {b['summary']}" for b in over)
         prompt = (fix_josa(f"{a}이(가) {u}와(과) 대화할 때 참고할 장기 기억을 {C(cfg, 'memory_chars')}자 안쪽으로 다시 정리해 줘.\n") +
                   f"- 기존 장기 기억에 아래 지난 일들을 합쳐. {u}에 대한 사실, 관계, 약속, 중요한 사건 위주로.\n"
-                  "- 오래되고 덜 중요한 건 과감히 빼. 기존 기억에 사람이 직접 고친 내용은 존중해. 지어내지 마.\n\n"
+                  "- 오래되고 덜 중요한 건 과감히 빼. 기존 기억에 사람이 직접 고친 내용은 존중해. 지어내지 마.\n" + call +
+                  (f"- 기존 기억에서 캐릭터를 가리키는 '{nick}' → '{a}' 로 바꿔 적기\n" if a != nick else '') + "\n"
                   f"# 기존 장기 기억\n{m.get('summary') or '(없음)'}\n\n# 합칠 지난 일들\n{merged}")
         try:
             summary, _ = gemini(mdl, '너는 대화 기록을 간결하게 정리하는 비서야.', prompt, temperature=0.3, think_level='low')
@@ -1457,26 +1526,9 @@ CALL_FILE = 'data/call.json'
 WIDGET = 'data/widget.json'
 
 
-def show_text(r):
-    """위젯에 보일 말풍선 글"""
-    t = re.sub(r'\s+', ' ', OOC_RE.sub(' ', str(r.get('text') or ''))).strip()
-    if r.get('img') or re.match(r'^\(\s*사진\s*[:：]', t):
-        return '사진'
-    if r.get('audio'):
-        return '음성 메시지'
-    m = re.match(r'^\[\s*(보이스톡|페이스톡)\s*\]$', t)
-    if m or r.get('call'):
-        return m.group(1) if m else ('페이스톡' if r.get('call') == 'face' else '보이스톡')
-    m = TODO_ADD_RE.match(t) or TODO_DONE_RE.match(t)
-    if m:
-        return ('할 일 추가: ' if TODO_ADD_RE.match(t) else '할 일 완료: ') + m.group(1)
-    return clip(t, 120)
-
-
 def widget_data(store, cfg):
     t = now()
     ai = [r for r in store['chat'] if r['from'] == 'ai']
-    last = [r for r in ai if r['at'] == ai[-1]['at']][-3:] if ai else []
     since = str(C(cfg, 'anniv')).strip() or (store['chat'][0]['at'][:10] if store['chat'] else '')
     try:
         dday = (t.date() - datetime.strptime(since, '%Y-%m-%d').date()).days + 1
@@ -1490,13 +1542,24 @@ def widget_data(store, cfg):
         q = str(C(cfg, k)).strip()
         if q and weather_at(q) and q in _WXS:
             wx[k[8:]] = dict(_WXS[q], place=q.split(',')[0] if not re.match(r'^-?\d', q) else '')
+    km = None
+    if len(wx) == 2 and all('lat' in x for x in wx.values()):
+        import math
+        (a1, o1), (a2, o2) = [(math.radians(x['lat']), math.radians(x['lon'])) for x in (wx['ai'], wx['user'])]
+        h = math.sin((a2 - a1) / 2) ** 2 + math.cos(a1) * math.cos(a2) * math.sin((o2 - o1) / 2) ** 2
+        km = round(2 * 6371 * math.asin(math.sqrt(h)))
+    for x in wx.values():
+        x.pop('lat', None), x.pop('lon', None)
     lt = max(store['letters']) if store['letters'] else ''
     first = next((x.strip() for x in ((store['letters'].get(lt) or {}).get('body') or '').split('\n') if x.strip()), '')
     return {
         'name': C(cfg, 'ai_name'), 'user': C(cfg, 'user_name'), 'av': cfg.get('ai_photo') or '',
         'status': ((store.get('status') or {}).get('text') or ''),
         'dday': dday, 'since': since,
-        'last': [show_text(r) for r in last], 'last_at': ai[-1]['at'] if ai else '',
+        'now': {k: v for k, v in (store.get('now') or {}).items() if k in ('doing', 'place', 'mood', 'think', 'miss', 'at')},
+        'last_at': ai[-1]['at'] if ai else '',
+        'talk_at': store['chat'][-1]['at'] if store['chat'] else '',
+        'km': km,
         'todo': [{'id': x['id'], 't': x['text'], 'done': bool(x.get('done')), 'by': x.get('by', 'me')} for x in items][:12],
         'todo_left': sum(1 for x in todo if not x.get('done')),
         'weather': wx,
@@ -1639,6 +1702,8 @@ def apply(store, patch):
         store['status'] = patch['status']
     if patch.get('status_retry'):
         store.setdefault('status', {})['next'] = patch['status_retry']
+    if patch.get('now'):
+        store['now'] = patch['now']
     todo = store.setdefault('todo', [])
     for x in patch.get('todo_add') or []:
         if not any(not y.get('done') and too_similar(y['text'], x['text']) for y in todo):
@@ -1660,7 +1725,7 @@ def apply(store, patch):
 def main():
     global TZ
     ap = argparse.ArgumentParser()
-    ap.add_argument('mode', choices=['run', 'chat', 'letter', 'reply', 'memory', 'nudge', 'ping', 'rp', 'call', 'tick', 'apply', 'notify', 'status', 'widget'])
+    ap.add_argument('mode', choices=['run', 'chat', 'letter', 'reply', 'memory', 'nudge', 'ping', 'rp', 'call', 'tick', 'apply', 'notify', 'status', 'widget', 'now'])
     ap.add_argument('--action', default='reply')
     ap.add_argument('patch', nargs='?')
     ap.add_argument('--date', default='')
@@ -1671,14 +1736,14 @@ def main():
     if a.mode == 'run' and not (os.environ.get('Q') or '').strip():
         a.mode = 'nudge'            # tick 이 보내기로 정했거나(K=nudge), 요청 없는 실행 → 먼저 연락
         decided = os.environ.get('K') == 'nudge'
-        if os.environ.get('K') == 'status':
-            a.mode = 'status'       # tick: 상태메시지 바꿀 때가 됨
+        if os.environ.get('K') in ('status', 'now'):
+            a.mode = os.environ['K']    # tick: 상태메시지 / 위젯의 '지금' 바꿀 때가 됨
     if a.mode == 'run':             # 사이트가 보낸 요청 (암호화돼 있어서 기록엔 무슨 요청인지 안 보임)
         try:
             q = json.loads(unseal(os.environ.get('Q') or ''))
         except Exception:
             sys.exit('요청을 풀지 못했어요. 사이트의 열쇠와 Secret VAULT_KEY 가 같은지 확인해 주세요.')
-        a.mode = q.get('mode') if q.get('mode') in ('chat', 'letter', 'reply', 'memory', 'ping', 'rp', 'call', 'status') else 'chat'
+        a.mode = q.get('mode') if q.get('mode') in ('chat', 'letter', 'reply', 'memory', 'ping', 'rp', 'call', 'status', 'now') else 'chat'
         a.action = str(q.get('action') or 'reply')
         a.date = str(q.get('date') or '')
         a.force = str(q.get('force')).lower() == 'true'
@@ -1740,14 +1805,17 @@ def run_mode(a, store, cfg, decided):
     elif a.mode == 'tick':
         go = should_nudge(store, cfg)
         st = not go and status_due(store, cfg)       # 먼저 연락이랑 겹치면 상태메시지는 다음 확인 때
+        nw = not go and not st and now_due(store, cfg)
         if a.out:
             with open(a.out, 'a', encoding='utf-8') as f:
-                f.write(f"go={'1' if go else '0'}\nstatus={'1' if st else '0'}\n")
+                f.write(f"go={'1' if go else '0'}\nstatus={'1' if st else '0'}\nnow={'1' if nw else '0'}\n")
         return 'tick'
     elif a.mode == 'ping':
         patch = {'ping': True}
     elif a.mode == 'status':
         patch = make_status(store, cfg)
+    elif a.mode == 'now':
+        patch = make_now(store, cfg)
     elif a.mode == 'rp':
         patch = make_rp(store, cfg, a.action)
     elif a.mode == 'call':

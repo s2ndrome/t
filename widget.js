@@ -180,14 +180,43 @@ function header(w, d, av, big) {
     txt(chip, 'D+' + d.dday, 11, C.acc, 'r');
   }
 }
-function bubbles(w, d, n, size) {
-  (d.last || []).slice(-n).forEach((m, i) => {
-    if (i) w.addSpacer(4);
-    const row = w.addStack(); const b = row.addStack();
-    b.backgroundColor = C.bub; b.cornerRadius = 12; b.setPadding(6, 10, 6, 10);
-    txt(b, m, size, C.text, '', 2); row.addSpacer();
-  });
-  if (d.last_at) { w.addSpacer(3); txt(w, ago(d.last_at), 10, C.sub); }
+function josa(name, a, b) { const c = (name || '').charCodeAt(name.length - 1) - 0xac00; return name + (c >= 0 && c < 11172 && c % 28 ? a : b); }
+function hearts(st, v) {                 // 보고 싶은 정도 (하트 5칸)
+  const n = Math.round((v || 0) / 20);
+  for (let i = 0; i < 5; i++) {
+    const s = SFSymbol.named(i < n ? 'heart.fill' : 'heart'); s.applyFont(Font.systemFont(9));
+    const im = st.addImage(s.image); im.imageSize = new Size(10, 10); im.tintColor = i < n ? C.acc : C.sub;
+    if (i < 4) st.addSpacer(2);
+  }
+}
+// 지금 {이름}은(는): 하는 일 · 있는 곳 · 기분 · 속마음 (캐릭터가 2~4시간마다 정함)
+function nowCard(w, d, big) {
+  const n = d.now || {};
+  const box = w.addStack(); box.layoutVertically(); box.backgroundColor = C.bub; box.cornerRadius = 14; box.setPadding(big ? 10 : 8, 12, big ? 10 : 8, 12);
+  const top = box.addStack(); top.centerAlignContent();
+  txt(top, '지금 ' + josa(d.name || '', '은', '는'), 10.5, C.acc, 'b'); top.addSpacer();
+  if (n.at) txt(top, ago(n.at), 9.5, C.sub);
+  box.addSpacer(3);
+  if (!n.doing) { txt(box, '아직 몰라요 (몇 시간 안에 알려 줘요)', 12, C.sub); return; }
+  const r = box.addStack(); r.centerAlignContent();
+  txt(r, n.doing, big ? 15 : 13.5, C.text, 'b', 1);
+  if (n.place) { r.addSpacer(5); txt(r, n.place, 10.5, C.sub, '', 1); }
+  r.addSpacer();
+  if (n.think) { box.addSpacer(big ? 5 : 3); txt(box, '“' + n.think + '”', big ? 12.5 : 11.5, C.text, '', 2); }
+  if (n.mood || n.miss != null) {
+    box.addSpacer(big ? 6 : 4);
+    const f = box.addStack(); f.centerAlignContent();
+    if (n.mood) { const chip = f.addStack(); chip.backgroundColor = C.bg; chip.cornerRadius = 7; chip.setPadding(2, 6, 2, 6); txt(chip, n.mood, 9.5, C.sub); f.addSpacer(8); }
+    if (n.miss != null) { txt(f, '보고 싶음', 9.5, C.sub); f.addSpacer(4); hearts(f, n.miss); }
+    f.addSpacer();
+  }
+}
+function footer(w, d) {        // 날씨 · 거리 · 마지막 연락
+  const r = w.addStack(); r.centerAlignContent();
+  weather(r, d);
+  if (d.km) { if (Object.keys(d.weather || {}).length) r.addSpacer(8); txt(r, d.km >= 10 ? '↔ ' + d.km + 'km' : '가까이 있음', 10.5, C.acc, 'b', 1); }
+  r.addSpacer();
+  if (d.talk_at) txt(r, '연락 ' + ago(d.talk_at), 10, C.sub, '', 1);
 }
 function todos(w, d, n) {
   const h = w.addStack(); h.centerAlignContent();
@@ -211,9 +240,9 @@ function weather(w, d) {
   const ws = Object.entries(d.weather || {}); if (!ws.length) return;
   const r = w.addStack(); r.centerAlignContent();
   ws.forEach(([k, x], i) => {
-    if (i) r.addSpacer(12);
+    if (i) r.addSpacer(8);
     const ic = r.addImage(wxIcon(x)); ic.imageSize = new Size(13, 13); ic.tintColor = C.sub; r.addSpacer(4);
-    txt(r, (ws.length > 1 ? (k === 'ai' ? d.name : d.user) + ' ' : '') + (x.place ? x.place + ' ' : '') + x.temp + '° ' + x.now, 10.5, C.sub, '', 1);
+    txt(r, (x.place || (k === 'ai' ? d.name : d.user)) + ' ' + x.temp + '°' + (ws.length > 1 ? '' : ' ' + x.now), 10.5, C.sub, '', 1);
   });
 }
 
@@ -225,34 +254,35 @@ async function build() {
   if (!k) { txt(w, 'Scriptable 앱에서 이 스크립트를 한 번 실행해 열쇠를 넣어 주세요', 12, C.sub); return w; }
   let d;
   try { d = await loadData(k); } catch (e) { txt(w, '불러오지 못했어요\n' + String(e.message || e).slice(0, 60), 12, C.sub); return w; }
-  const last = (d.last || [])[d.last.length - 1] || '';
-  if (fam === 'accessoryInline') { txt(w, (d.name || '') + ': ' + last, 12); return w; }
+  const n = d.now || {}, nowLine = n.doing ? n.doing + (n.place ? ' · ' + n.place : '') : '';
+  if (fam === 'accessoryInline') { txt(w, (d.name || '') + ' 지금: ' + (nowLine || '…'), 12); return w; }
   if (fam === 'accessoryCircular') { w.addSpacer(); const t = txt(w, 'D+' + (d.dday || 0), 13, Color.white(), 'r'); t.centerAlignText(); txt(w, d.name || '', 9, Color.white()).centerAlignText(); w.addSpacer(); return w; }
-  if (fam === 'accessoryRectangular') { txt(w, d.name || '', 12, Color.white(), 'b', 1); txt(w, last, 12, Color.white(), '', 2); return w; }
+  if (fam === 'accessoryRectangular') { txt(w, '지금 ' + josa(d.name || '', '은', '는') + ' ' + (n.doing || '…'), 12, Color.white(), 'b', 1); txt(w, n.think ? '“' + n.think + '”' : (n.place || ''), 11.5, Color.white(), '', 2); return w; }
   const av = await avatar(d, k);
   if (fam === 'small') {
     w.setPadding(14, 14, 14, 14);
     header(w, d, av, false); w.addSpacer(8);
-    txt(w, last, 13, C.text, '', 3); w.addSpacer();
-    txt(w, (d.todo_left ? '할 일 ' + d.todo_left + '개 · ' : '') + ago(d.last_at), 10, C.sub, '', 1);
+    txt(w, '지금 ' + josa(d.name || '', '은', '는'), 10, C.acc, 'b');
+    txt(w, n.doing || '…', 13.5, C.text, 'b', 1);
+    if (n.think) { w.addSpacer(2); txt(w, '“' + n.think + '”', 11, C.sub, '', 2); }
+    w.addSpacer();
+    const b = w.addStack(); b.centerAlignContent();
+    if (n.miss != null) hearts(b, n.miss); b.addSpacer();
+    if (d.todo_left) txt(b, '할 일 ' + d.todo_left, 9.5, C.sub);
     return w;
   }
   if (fam === 'medium') {
-    w.setPadding(14, 15, 14, 15);
-    header(w, d, av, false); w.addSpacer(8);
-    bubbles(w, d, 2, 12.5); w.addSpacer();
-    const b = w.addStack(); b.centerAlignContent();
-    if (d.todo_left) { txt(b, '할 일 ' + d.todo_left + '개 남음', 10.5, C.acc, 'b'); b.addSpacer(10); }
-    weather(b, d);
+    w.setPadding(13, 14, 12, 14);
+    header(w, d, av, false); w.addSpacer(7);
+    nowCard(w, d, false); w.addSpacer();
+    footer(w, d);
     return w;
   }
   w.setPadding(16, 16, 14, 16);                       // large · extraLarge
   header(w, d, av, true); w.addSpacer(10);
-  bubbles(w, d, 3, 13); w.addSpacer(12);
-  const ln = w.addStack(); ln.backgroundColor = C.line; ln.size = new Size(0, 0.5); ln.addSpacer();
-  w.addSpacer(10);
+  nowCard(w, d, true); w.addSpacer(12);
   todos(w, d, fam === 'extraLarge' ? 8 : 4); w.addSpacer();
-  weather(w, d);
+  footer(w, d);
   return w;
 }
 

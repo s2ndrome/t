@@ -27,7 +27,7 @@
         nudge: false, nudge_hours: 6, nudge_quiet: '0-8', nudge_max: 2, nudge_mode: 'gap', nudge_per_day: 3, short_style: 'some', status_auto: true,
         short_every: 10, short_count: 12, short_chars: 150, web_search: false, safety: 'off',
         call_model: 'gemini-3.8-live', call_voice: 'Charon', call_ai: 'some', call_note: '', call_captions: true, call_provider: 'auto', call_location: 'us-central1', eleven_agent: '', eleven_voice: '', call_face: 'same',
-        call_bargein: false, call_wait: '450', weather_ai: '', weather_user: '', call_first_out: '응, 여보세요?', call_first_in: '어, 받았네.',
+        call_bargein: false, call_wait: '450', ai_real_name: '', now_auto: true, weather_ai: '', weather_user: '', call_first_out: '응, 여보세요?', call_first_in: '어, 받았네.',
         rp: { style: '', user_note: '', note: '', first: '', format: '', models: [], think: '', history: 20, kakao: 15, cmds: '',
               len_on: true, len_min: 700, len_max: 1200, max_tokens: 8192, web: false }
     };
@@ -891,6 +891,18 @@
         var favs = store.chat.filter(function (m) { return m.fav; }).reverse();
         sheet('하트', favs.map(function (m) { return hitHTML(m); }).join('') || '<p class="muted">하트한 말풍선이 없어요.<br>말풍선을 꾹 눌러 하트</p>');
     };
+    // 새 버전 확인: GitHub Pages는 파일을 10분 동안 캐시해서 고친 게 늦게 보임 → 빌드 표시가 바뀌었으면 바로 새로 받음
+    function checkBuild() {
+        var mine = (document.querySelector('meta[name=build]') || {}).content; if (!mine) return;
+        fetch('index.html?nc=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (t) {
+            var m = /<meta name="build" content="([^"]+)">/.exec(t || ''); if (!m || m[1] === mine) return;
+            try { if (sessionStorage.getItem('build_tried') === m[1]) return; sessionStorage.setItem('build_tried', m[1]); } catch (e) {}
+            if (call || running || (tab === 'settings' && dirty())) { try { sessionStorage.removeItem('build_tried'); } catch (e) {} return; }   // 통화 · 답장 · 설정 고치는 중엔 다음에
+            location.replace(location.pathname + '?b=' + m[1] + location.hash);
+        }).catch(function () {});
+    }
+    checkBuild();
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') checkBuild(); });
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && Core.token() && Core.keyText() && tab !== 'setup' && !running && !revealing) reload(true); });
 
     // ---------------------------------------------------------------- 채팅 목록 (카톡 채팅 탭)
@@ -1403,6 +1415,8 @@
         });
         if (lore.length) parts.push('로어북 (참고 설정)\n' + lore.join('\n\n'));
         var mem = [(store.memory || {}).summary || ''].concat((store.short || []).map(function (b) { return '- ' + b.summary; })).filter(Boolean).join('\n');
+        var rn = String(C('ai_real_name') || '').trim();
+        if (rn && rn !== a) parts.push(names('이름\n- 너의 실제 이름: ' + rn + '\n- {user}의 카톡에 저장된 네 이름: ' + a + '\n- 기억에 나오는 ' + rn + '은(는) 바로 너야.'));
         if (mem) parts.push('기억\n' + mem);
         var lines = recent.filter(function (r) { return !r.call; }).map(function (r) {
             var t = visible(r.text) || (r.img ? '(사진)' : r.audio ? '(음성 메시지)' : ''); return t ? (r.from === 'me' ? u : a) + ': ' + t : '';
@@ -1717,7 +1731,8 @@
         h.push('<details class="card" open><summary>프로필</summary>' +
             '<div class="row-prof"><img class="av" id="setAv" src="theme/profile.png" alt=""><div class="btns"><button class="btn small" id="pickAv">프사 바꾸기</button>' +
             '<button class="btn small" id="clearAv">기본 그림</button><input type="file" id="avIn" accept="image/*" hidden></div></div>' +
-            '<div class="grid2">' + fld('ai_name', 'AI 이름', '', 'text') + fld('user_name', 'AI가 나를 부를 이름', '', 'text') + '</div><br>' +
+            '<div class="grid2">' + fld('ai_name', 'AI 이름 (카톡 이름)', '', 'text') + fld('user_name', 'AI가 나를 부를 이름', '', 'text') + '</div>' +
+            fld('ai_real_name', '캐릭터 실제 이름', '단기 · 장기 기억 같은 기록엔 이 이름으로 적어요. 카톡 이름은 채팅방 · 알림 · 위젯에만 보여요. 비우면 카톡 이름 그대로', 'text', { ph: '예: 성유진' }) + '<br>' +
             fld('timezone', '시간대', '이 기기의 시간대: ' + esc(deviceTZ()) + ' (같아야 해요)', 'text', { ph: 'Asia/Seoul' }) +
             '<div class="grid2">' + fld('weather_ai', '캐릭터가 있는 곳', '', 'text', { ph: '예: 서울 마포' }) + fld('weather_user', '내가 있는 곳', '', 'text', { ph: '예: 부산' }) + '</div>' +
             '<p class="desc">적어 두면 그곳의 실제 날씨를 카톡 · 선톡 · 통화 · 편지 · 상태메시지에 반영해요. 도시 이름이나 \'위도,경도\'. 비우면 안 써요. 같은 곳이면 하나만 적어도 돼요.</p>' +
@@ -1869,14 +1884,16 @@
         h.push(window.Theme ? Theme.card() : '');
         // 위젯 (Scriptable)
         h.push('<details class="card"><summary>위젯<span class="sum-sub">홈 화면 · 잠금 화면 (Scriptable)</span></summary>' +
-            '<p class="desc">아이폰 홈 화면에 ' + esc(C('ai_name') || 'AI') + '의 최근 메시지 · 상태메시지 · 우리 할 일 · 날씨 · 만난 지 며칠째를 띄워요. 15~30분마다 iOS가 알아서 새로 고쳐요.</p>' +
+            '<p class="desc">아이폰 홈 화면에 ' + esc(C('ai_name') || 'AI') + '의 <b>지금</b>(하는 일 · 있는 곳 · 기분 · 속마음 · 보고 싶은 정도) · 우리 할 일 · 둘의 날씨와 거리 · 만난 지 며칠째를 띄워요. 15~30분마다 iOS가 알아서 새로 고쳐요.</p>' +
             '<ol class="wg-steps"><li>App Store에서 <b>Scriptable</b>을 설치해요.</li>' +
             '<li><b>스크립트 복사</b> → Scriptable 열고 오른쪽 위 <b>+</b> → 붙여 넣기 → 위쪽 제목을 눌러 이름을 <b>톡 위젯</b>으로.</li>' +
             '<li><b>열쇠 복사</b> → Scriptable에서 ▶︎로 한 번 실행 → 열쇠 칸에 붙여 넣고 저장. (열쇠는 아이폰 키체인에만 저장돼요)</li>' +
             '<li>홈 화면을 길게 눌러 <b>+</b> → Scriptable → 크기 고르기(작게 · 중간 · 크게, 잠금 화면도 돼요) → 추가한 위젯을 길게 눌러 <b>위젯 편집</b> → Script: <b>톡 위젯</b>.</li></ol>' +
             '<div class="btns"><button class="btn small primary" id="wgScript">스크립트 복사</button><button class="btn small" id="wgKey">열쇠 복사</button></div>' +
             '<p class="desc">열쇠가 있으면 대화를 볼 수 있으니 복사한 다음엔 다른 데 붙여 넣지 마세요.</p>' +
-            fld('anniv', '처음 만난 날 (D+)', '비우면 첫 대화 날부터 세요', 'text', { ph: '2026-01-01' }) + '</details>');
+            fld('anniv', '처음 만난 날 (D+)', '비우면 첫 대화 날부터 세요', 'text', { ph: '2026-01-01' }) +
+            fld('now_auto', '캐릭터의 지금 · 속마음 정하기', '2~4시간마다 캐릭터 설정 · 시각 · 날씨 · 최근 대화를 보고 AI가 한 번 정해요 (가벼운 모델로 하루 6~10번)', 'chk') +
+            ((store.now || {}).doing ? '<div class="st-state"><b>' + esc(store.now.doing + (store.now.place ? ' · ' + store.now.place : '')) + '</b><small>' + esc(store.now.think || '') + '</small></div>' : '') + '</details>');
         // 10. 이 기기
         h.push('<details class="card"><summary>이 기기</summary>' +
             '<p class="desc">저장소: <b>' + esc(Core.repo()) + '</b> · <a href="https://github.com/' + esc(Core.repo()) + '/actions" target="_blank" rel="noopener">Actions 기록 열기</a></p>' +

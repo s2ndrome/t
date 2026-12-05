@@ -49,6 +49,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run ai.yml --ref main -f k=status
+      # 위젯의 '지금' (하는 일 · 기분 · 속마음): 2~4시간마다
+      - name: now
+        if: steps.check.outputs.now == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ai.yml --ref main -f k=now
       # 위젯 (Scriptable): 사이트에서 바꾼 할 일 · 날씨를 반영. 바뀐 게 있을 때만 올림
       - name: widget
         env:
