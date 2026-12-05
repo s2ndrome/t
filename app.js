@@ -1552,14 +1552,15 @@
     function renderRp() {
         var rows = store.rp || [], box = $('#rpList');
         renderCmdChips();
+        var lastAi = -1; rows.forEach(function (r, i) { if (r.from === 'ai' && !r.cmd) lastAi = i; });
         var html = rows.map(function (r, i) {
             var me = r.from === 'me';
             if (r.cmd) return '<div class="rp-cmd rp-msg" data-rp="' + esc(r.id) + '">!' + esc(r.cmd) + (r.hint ? ' · ' + esc(r.hint) : '') + '</div>';
             return '<div class="rp-msg ' + (me ? 'me' : 'ai') + '" data-rp="' + esc(r.id) + '">' +
                 (me ? '' : '<div class="rp-who"><img class="av" data-ai src="' + esc(avURL) + '" alt="">' + esc(C('ai_name') || 'AI') + '</div>') +
-                '<div class="rp-body">' + rpFormat(r.text || '') + '<span class="tm">' + timeLabel(r.at) + '</span></div></div>';
+                '<div class="rp-body">' + rpFormat(r.text || '') + '<span class="tm">' + timeLabel(r.at) + '</span></div>' + (me ? '' : rpExtra(r, i === lastAi && !rpBusy)) + '</div>';
         }).join('');
-        if (rpBusy) html += '<div class="rp-msg ai"><div class="rp-who"><img class="av" data-ai src="' + esc(avURL) + '" alt="">' + esc(C('ai_name') || 'AI') +
+        if (rpBusy && !rpDrafting) html += '<div class="rp-msg ai"><div class="rp-who"><img class="av" data-ai src="' + esc(avURL) + '" alt="">' + esc(C('ai_name') || 'AI') +
             '</div><div class="rp-body"><span class="rp-typing"><i></i><i></i><i></i></span></div></div>';
         if (!rows.length && !rpBusy) html = '<p class="muted">직접 만나서 하는 대화예요. *행동*과 대사를 써서 장면을 시작해 보세요.<br>설정 → 행동에서 유저노트·문체·첫 장면을 정할 수 있어요.</p>';
         box.innerHTML = html;
@@ -1567,6 +1568,7 @@
         $('#rpRegen').disabled = rpBusy || !last || last.from !== 'ai';
         $('#rpCont').disabled = rpBusy || !last || last.from !== 'ai';
         $('#rpSend').disabled = rpBusy;
+        $('#rpDraft').disabled = rpBusy || !rows.length;
     }
     function rpBottom() { var b = $('#rpList'); requestAnimationFrame(function () { b.scrollTop = b.scrollHeight; }); }
     var rpIn = $('#rpIn');
@@ -1590,6 +1592,7 @@
         if (rpBusy) return;
         rpBusy = true; renderRp(); rpBottom();
         var old = store.updated_at, before = {}, res, fresh = [];
+        var sig = function () { var l = (store.rp || []).slice(-1)[0]; return l ? l.id + ':' + (l.alts || []).length : ''; }, sig0 = sig();
         (store.rp || []).forEach(function (x) { before[x.id] = 1; });
         var rpAt = stamp().slice(0, 19), rpFiltered = false;
         for (var tries = 0; tries < 2; tries++) {      // 실패(한도 등)면 40초 뒤 한 번 더 (필터링이면 안 함)
@@ -1597,6 +1600,7 @@
             if (res === 'success') {
                 try { setStore(await Core.reloadUntilChanged(CHAT, STORE0(), old)); } catch (e) {}
                 fresh = (store.rp || []).filter(function (x) { return x.from === 'ai' && !before[x.id]; });
+                if (action === 'regen' && sig() !== sig0) fresh = (store.rp || []).slice(-1);
                 if (fresh.length) break;
             }
             try { if (!wasFiltered(rpAt)) setStore((await Core.readJSON(CHAT, STORE0())).data); } catch (e) {}
@@ -1609,13 +1613,121 @@
         if (tab === 'rp') { renderRp(); rpBottom(); }
     }
     $('#rpCont').onclick = function () { runRp('continue'); };
-    $('#rpRegen').onclick = async function () {
+    $('#rpRegen').onclick = function () {
         var rows = store.rp || [], last = rows[rows.length - 1];
-        if (!last || last.from !== 'ai' || rpBusy) return;
-        if (!(await confirmBox('마지막 장면을 지우고 다시 쓸까요?', '다시 생성'))) return;
-        await rpRemove([last.id]);
-        if ((store.rp || []).length && store.rp[store.rp.length - 1].from === 'me') runRp('reply'); else runRp('continue');
+        if (last && last.from === 'ai' && !rpBusy) runRp('regen');
     };
+    // ---- 행동: 스와이프 · 상태창 · 대신 쓰기 · 세이브 / 분기
+    function rpExtra(r, last) {
+        var h = '', n = (r.alts || []).length || 1, s = r.sel == null ? n - 1 : r.sel;
+        if (n > 1 || last) h += '<div class="rp-sw"><button type="button" data-sw="-1"' + (s <= 0 ? ' disabled' : '') + ' aria-label="이전 버전">‹</button><span>' + (s + 1) + ' / ' + n + '</span>' +
+            '<button type="button" data-sw="1"' + (s >= n - 1 && !last ? ' disabled' : '') + ' aria-label="' + (s >= n - 1 ? '새 버전 받기' : '다음 버전') + '">' + (s >= n - 1 && last ? '↻' : '›') + '</button></div>';
+        if (r.st && r.st.length) h += '<details class="rp-st"' + (last ? ' open' : '') + '><summary>상태창</summary><div class="rp-st-b">' + r.st.map(stRow).join('') + '</div></details>';
+        return h;
+    }
+    function stRow(kv) {
+        var k = String(kv[0] || ''), v = String(kv[1] || ''), m = /^\s*(\d{1,3})\s*(?:\/\s*100)?\s*(?:\(\s*([+\-−]?)\s*(\d+)\s*\))?\s*$/.exec(v);
+        if (m && +m[1] <= 100) {
+            var d = m[3] ? (m[2] === '-' || m[2] === '−' ? -m[3] : +m[3]) : 0;
+            return '<div class="st-r num"><b>' + esc(k) + '</b><span class="st-bar"><i style="width:' + (+m[1]) + '%"></i></span><em>' + (+m[1]) +
+                (d ? '<small class="' + (d > 0 ? 'up' : 'dn') + '">' + (d > 0 ? '▲' : '▼') + Math.abs(d) + '</small>' : '') + '</em></div>';
+        }
+        return '<div class="st-r"><b>' + esc(k) + '</b><span>' + esc(v) + '</span></div>';
+    }
+    async function rpSwipe(id, step) {
+        var rows = store.rp || [], r = rows.find(function (v) { return v.id === id; }); if (!r || rpBusy) return;
+        var n = (r.alts || []).length || 1, s = (r.sel == null ? n - 1 : r.sel) + step, isLast = rows.filter(function (v) { return v.from === 'ai'; }).pop() === r;
+        if (s >= n) { if (isLast) runRp('regen'); return; }
+        if (s < 0 || !r.alts) return;
+        var apply = function (d) { (d.rp || []).forEach(function (v) { if (v.id === id && v.alts && v.alts[s]) { var a = v.alts[s]; v.sel = s; v.text = a.text; v.st = a.st; v.model = a.model; } }); };
+        apply(store); renderRp();
+        try { setStore(await Core.modifyJSON(CHAT, STORE0(), apply, '행동 넘기기')); if (tab === 'rp') renderRp(); } catch (e) { fail(e); }
+    }
+    $('#rpList').addEventListener('click', function (e) {
+        var b = e.target.closest('[data-sw]'); if (!b || b.disabled) return;
+        rpSwipe(b.closest('.rp-msg').dataset.rp, +b.dataset.sw);
+    });
+    (function () {                                   // 장면을 옆으로 밀어서 넘기기
+        var sx = 0, sy = 0, el = null;
+        $('#rpList').addEventListener('touchstart', function (e) { el = e.target.closest('.rp-msg.ai'); var t = e.touches[0]; sx = t.clientX; sy = t.clientY; }, { passive: true });
+        $('#rpList').addEventListener('touchend', function (e) {
+            if (!el || !$('.rp-sw', el)) return; var t = e.changedTouches[0], dx = t.clientX - sx, dy = t.clientY - sy;
+            if (Math.abs(dx) > 70 && Math.abs(dy) < 40) rpSwipe(el.dataset.rp, dx < 0 ? 1 : -1);
+            el = null;
+        }, { passive: true });
+    })();
+    var rpDrafting = false, RP_PH = rpIn.placeholder;
+    async function rpDraft() {                       // 내 다음 대사를 AI가 대신 써서 입력창에
+        if (rpBusy || !cfgReady()) return;
+        var hint = rpIn.value.trim(), prev = (store.rp_draft || {}).id, old = store.updated_at, res;
+        rpBusy = rpDrafting = true; renderRp(); rpIn.placeholder = '내 대사를 쓰는 중…'; $('#rpDraft').classList.add('busy');
+        try { res = await Core.runAI('rp', { action: 'draft', hint: hint }); } catch (e) { res = 'error'; fail(e); }
+        if (res === 'success') { try { setStore(await Core.reloadUntilChanged(CHAT, STORE0(), old)); } catch (e) {} }
+        rpBusy = rpDrafting = false; rpIn.placeholder = RP_PH; $('#rpDraft').classList.remove('busy');
+        var d = store.rp_draft;
+        if (d && d.id !== prev && d.text) { rpIn.value = d.text; autoGrow(rpIn); toast('초안을 넣었어요. 고쳐서 보내도 돼요', 1800); }
+        else if (res !== 'error') toast('초안을 못 받았어요. 잠시 뒤 다시 해 주세요', 3000);
+        if (tab === 'rp') renderRp();
+    }
+    $('#rpDraft').onclick = rpDraft;
+    function rpSnap(name) {
+        var rows = (store.rp || []).slice(-300);
+        return { id: uid('s'), name: name, at: stamp(), n: rows.length, rows: JSON.parse(JSON.stringify(rows)) };
+    }
+    async function rpSaveTo(snap, extra, label) {
+        try {
+            setStore(await Core.modifyJSON(CHAT, STORE0(), function (d) {
+                if (snap) d.rp_saves = (d.rp_saves || []).concat([snap]).slice(-20);
+                if (extra) extra(d);
+            }, label || '행동 세이브'));
+            return true;
+        } catch (e) { fail(e); return false; }
+    }
+    function rpSaves() {
+        var list = (store.rp_saves || []).slice().reverse();
+        var h = '<p class="desc">지금 장면을 저장해 두고 언제든 그때로 돌아갈 수 있어요. 불러오거나 분기하면 그 전 진행은 자동으로 저장돼요. (최대 20개)</p>' +
+            '<button type="button" class="btn primary sv-new" id="svNew">지금 장면 저장</button>' +
+            (list.length ? '<div class="sv-list">' + list.map(function (s) {
+                var last = (s.rows || []).filter(function (x) { return x.from === 'ai'; }).pop();
+                return '<div class="sv" data-sv="' + esc(s.id) + '"><div class="sv-t"><b>' + esc(s.name) + '</b><small>' + esc(String(s.at || '').slice(0, 16).replace('T', ' ')) + ' · 장면 ' + (s.n || 0) + '개</small>' +
+                    (last ? '<p>' + esc(String(last.text || '').replace(/\*/g, '').slice(0, 70)) + '</p>' : '') + '</div>' +
+                    '<div class="sv-b"><button type="button" class="btn small" data-act="load">불러오기</button><button type="button" class="btn small ghost" data-act="del">삭제</button></div></div>';
+            }).join('') + '</div>' : '<p class="muted sv-empty">아직 저장한 장면이 없어요.</p>');
+        var b = sheet('세이브 · 불러오기', h);
+        $('#svNew', b).onclick = async function () {
+            if (!(store.rp || []).length) return toast('저장할 장면이 없어요');
+            var t = new Date(), nm = await editBox('세이브 이름', '세이브 ' + (t.getMonth() + 1) + '/' + t.getDate() + ' ' + String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0'));
+            if (nm === null) return;
+            if (await rpSaveTo(rpSnap(nm.trim() || '세이브'))) { toast('저장했어요', 1200); rpSaves(); }
+        };
+        b.querySelectorAll('.sv [data-act]').forEach(function (x) {
+            x.onclick = function () {
+                var id = x.closest('.sv').dataset.sv, s = (store.rp_saves || []).find(function (v) { return v.id === id; }); if (!s) return;
+                if (x.dataset.act === 'del') return confirmBox('「' + s.name + '」 세이브를 지울까요?', '삭제', true).then(function (ok) {
+                    if (ok) rpSaveTo(null, function (d) { d.rp_saves = (d.rp_saves || []).filter(function (v) { return v.id !== id; }); }, '세이브 삭제').then(function (y) { if (y) rpSaves(); });
+                });
+                if (rpBusy) return toast('장면을 받는 중이에요');
+                confirmBox('「' + s.name + '」을(를) 불러올까요? 지금 진행은 「불러오기 전 자동 저장」으로 남겨 둘게요.', '불러오기').then(async function (ok) {
+                    if (!ok) return;
+                    var auto = (store.rp || []).length ? rpSnap('불러오기 전 자동 저장') : null;
+                    if (await rpSaveTo(auto, function (d) { var v = (d.rp_saves || []).find(function (q) { return q.id === id; }); if (v) d.rp = JSON.parse(JSON.stringify(v.rows || [])); }, '세이브 불러오기')) {
+                        $('#sheet').hidden = true; renderRp(); rpBottom(); toast('불러왔어요', 1400);
+                    }
+                });
+            };
+        });
+    }
+    function rpBranch(id) {
+        var rows = store.rp || [], i = rows.findIndex(function (v) { return v.id === id; }), cut = rows.length - i - 1;
+        if (i < 0) return;
+        if (!cut) return toast('마지막 장면이에요. 그대로 이어서 하면 돼요');
+        confirmBox('이 장면 뒤의 ' + cut + '개를 접고 여기서 다른 전개로 이어 가요. 지금 진행은 세이브에 「분기 전 자동 저장」으로 남아요.', '여기서 분기').then(async function (ok) {
+            if (!ok) return;
+            if (await rpSaveTo(rpSnap('분기 전 자동 저장'), function (d) { var j = (d.rp || []).findIndex(function (v) { return v.id === id; }); if (j >= 0) d.rp = d.rp.slice(0, j + 1); }, '행동 분기')) {
+                renderRp(); rpBottom(); toast('여기서부터 새로 이어 가요', 1800);
+            }
+        });
+    }
     async function rpRemove(ids) {
         var del = {}; ids.forEach(function (i) { del[i] = 1; });
         var apply = function (d) { d.rp = (d.rp || []).filter(function (x) { return !del[x.id]; }); };
@@ -1627,11 +1739,12 @@
         menu(x, y, [
             ['수정', async function () {
                 var t = await editBox('수정', r.text || ''); if (t === null) return;
-                var apply = function (d) { (d.rp || []).forEach(function (v) { if (v.id === id) v.text = t; }); };
+                var apply = function (d) { (d.rp || []).forEach(function (v) { if (v.id === id) { v.text = t; if (v.alts && v.alts[v.sel]) v.alts[v.sel].text = t; } }); };
                 apply(store); renderRp();
                 try { setStore(await Core.modifyJSON(CHAT, STORE0(), apply, '행동 수정')); } catch (e) { fail(e); }
             }],
             ['복사', function () { copy(r.text || ''); }],
+            ['여기서 분기', function () { rpBranch(id); }],
             ['삭제', function () { confirmBox('이 장면을 지울까요?', '삭제', true).then(function (ok) { if (ok) rpRemove([id]); }); }],
             ['여기부터 아래 전부 삭제', function () {
                 var rows = store.rp || [], i = rows.findIndex(function (v) { return v.id === id; });
@@ -1652,10 +1765,11 @@
         menu(r.left - 120, r.bottom + 4, [
             ['글자 크게', function () { rpFont(1); }, 'plus'],
             ['글자 작게', function () { rpFont(-1); }, 'minus'],
+            ['세이브 · 불러오기', function () { rpSaves(); }],
             ['장면 새로 시작', function () {
-                confirmBox('행동 기록을 전부 지우고 새로 시작할까요? (카톡과 기억은 그대로예요)', '새로 시작', true).then(async function (ok) {
+                confirmBox('행동 기록을 지우고 새로 시작할까요? 지금 진행은 세이브에 자동 저장돼요. (카톡과 기억은 그대로예요)', '새로 시작', true).then(async function (ok) {
                     if (!ok) return;
-                    try { setStore(await Core.modifyJSON(CHAT, STORE0(), function (d) { d.rp = []; }, '행동 새로')); } catch (e) { return fail(e); }
+                    try { setStore(await Core.modifyJSON(CHAT, STORE0(), function (d) { if ((store.rp || []).length) d.rp_saves = (d.rp_saves || []).concat([rpSnap('새로 시작 전 자동 저장')]).slice(-20); d.rp = []; }, '행동 새로')); } catch (e) { return fail(e); }
                     renderRp(); rpFirst();
                 });
             }],
@@ -1713,6 +1827,9 @@
                 : row('단답 · 끊어 보내기', { off: '끄기', some: '가끔', often: '자주' }[cv('short_style', 'some')] || '가끔', '', '<select id="csShort" class="cs-select"><option value="off">끄기</option><option value="some">가끔</option><option value="often">자주</option></select>', 'csShortV') +
                   row('말풍선 최대 개수', cv('max_bubbles', 4), '상한일 뿐 매번 이만큼 오진 않아요.', range('csBub', 1, 8, 1, cv('max_bubbles', 4)), 'csBubV')) +
             (rp ? '<div class="cs-row"><div class="cs-head"><b>유저 사칭</b><input type="checkbox" id="csImp"' + (cv('rp.impersonate', false) ? ' checked' : '') + '></div><p class="desc">켜면 캐릭터가 내 대사 · 행동까지 대신 써서 장면을 이어 가요. 한 번만 쓰고 싶으면 <b>!사칭</b>을 보내요.</p></div>' : '') +
+            (rp ? '<div class="cs-row"><div class="cs-head"><b>상태창</b><input type="checkbox" id="csSt"' + (cv('rp.status', false) ? ' checked' : '') + '></div>' +
+                '<input type="text" class="cs-text" id="csStF" value="' + esc(cv('rp.status_fields', '호감도, 장소, 시간, 옷차림, 속마음')) + '" placeholder="호감도, 장소, 시간, 옷차림, 속마음">' +
+                '<p class="desc">켜면 장면마다 아래에 상태창이 붙어요. 보여 줄 항목을 쉼표로 적어요. 숫자 항목(호감도 등)은 막대로 보여요.</p></div>' : '') +
             '<div class="cs-row"><div class="cs-head"><b>웹 검색</b><input type="checkbox" id="csWeb"' + (cv(rp ? 'rp.web' : 'web_search', false) ? ' checked' : '') + '></div><p class="desc">최신 정보를 검색해서 답에 반영 (Gemini만)</p></div>' +
             '<h4 class="cs-sub">단기 기억 설정</h4>' +
             row('최근 대화 기억', cv(rp ? 'rp.history' : 'history', rp ? 20 : 30) + (rp ? '턴' : '개'), '답할 때 최근 대화 원문을 요약 없이 얼마나 볼지', range('csHist', 4, rp ? 60 : 100, 1, cv(rp ? 'rp.history' : 'history', rp ? 20 : 30)), 'csHistV') +
@@ -1741,6 +1858,7 @@
             on('csBub', function (el) { $('#csBubV', b).textContent = el.value; csSet('max_bubbles', +el.value); });
         }
         if ($('#csImp', b)) $('#csImp', b).onchange = function () { csSet('rp.impersonate', this.checked); };
+        if ($('#csSt', b)) { $('#csSt', b).onchange = function () { csSet('rp.status', this.checked); }; $('#csStF', b).onchange = function () { csSet('rp.status_fields', this.value.trim()); }; }
         $('#csWeb', b).onchange = function () { csSet(rp ? 'rp.web' : 'web_search', this.checked); };
         on('csHist', function (el) { $('#csHistV', b).textContent = el.value + (rp ? '턴' : '개'); csSet(rp ? 'rp.history' : 'history', +el.value); });
         on('csEvery', function (el) { $('#csEveryV', b).textContent = el.value + '턴'; csSet('short_every', +el.value); });

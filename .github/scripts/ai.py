@@ -1314,8 +1314,53 @@ def rp_length(cfg):
     return f"- 분량: {RP_LEN.get(RPC(cfg, 'length', 'mid'), RP_LEN['mid'])} 안팎.\n"
 
 
-def make_rp(store, cfg, action='reply'):
+RP_STATUS = '호감도, 장소, 시간, 옷차림, 속마음'
+
+
+def rp_status_rule(cfg, rows):
+    """상태창: 켜져 있으면 장면 뒤에 <status> 항목: 값 </status>"""
+    r = cfg.get('rp') or {}
+    if not r.get('status'):
+        return ''
+    fields = [x.strip() for x in re.split(r'[,，\n]', str(r.get('status_fields') or RP_STATUS)) if x.strip()][:10] or RP_STATUS.split(', ')
+    prev = next((x.get('st') for x in reversed(rows) if x.get('from') == 'ai' and x.get('st')), None)
+    p = '\n'.join(f'{k}: {v}' for k, v in prev) if prev else '(처음)'
+    return ("\n# 상태창\n- 장면 본문을 </reply>로 닫은 다음, 지금 상태를 <status>와 </status> 사이에 한 줄에 하나씩 '항목: 값'으로 써.\n"
+            f"- 항목 (이 순서 그대로): {', '.join(fields)}\n"
+            "- 값은 한 줄로 짧게 (30자 안팎). 호감도 · 신뢰도처럼 수치인 항목은 0~100 숫자와 이번 변화를 괄호로 (예: 72 (+2)). 속마음은 " + C(cfg, 'ai_name') + "의 1인칭 한 문장.\n"
+            "- 장면에서 실제로 일어난 일에 맞게 직전 상태에서 자연스럽게 바꿔. 바뀐 게 없으면 그대로.\n"
+            f"# 직전 상태\n{p}\n")
+
+
+def rp_status_parse(raw):
+    m = re.search(r'<status>\s*([\s\S]*?)\s*(?:</status>|$)', raw or '', re.I)
+    if not m:
+        return None
+    out = []
+    for line in m.group(1).split('\n'):
+        mm = re.match(r'\s*[-*•]?\s*\**([^:：*]{1,20})\**\s*[:：]\s*(.+)', line)
+        if mm:
+            out.append([mm.group(1).strip(), clip(mm.group(2).strip(), 120)])
+    return out[:10] or None
+
+
+RP_DRAFT = ('\n# 이번 요청 — 위의 장면 쓰는 법 · 분량보다 이걸 우선해\n'
+            '- 이번엔 {ai}의 장면이 아니라 {user}의 다음 차례를 {user} 입장에서 대신 써 줘. {user}이(가) 바로 보낼 수 있는 글이야.\n'
+            '- {user}의 대사와 *행동*만, 2~5문장 정도. {ai}의 말 · 반응 · 속마음은 쓰지 마.\n'
+            '- {user}의 말투 · 성격 · 지금까지의 흐름에 맞게.\n')
+
+
+def make_rp(store, cfg, action='reply', hint=''):
     rows = store.get('rp') or []
+    tgt = None
+    if action == 'regen':                            # 다시 생성: 마지막 장면의 다른 버전 (스와이프)
+        if not rows or rows[-1]['from'] != 'ai':
+            log('다시 받을 장면이 없어요.')
+            return None
+        tgt, rows = rows[-1], rows[:-1]
+        store = dict(store, rp=rows)
+        action = 'reply' if rows and rows[-1]['from'] == 'me' else 'continue'
+    draft = action == 'draft'
     if action == 'reply' and (not rows or rows[-1]['from'] != 'me'):
         log('답할 행동이 없어요.')
         return None
@@ -1340,27 +1385,45 @@ def make_rp(store, cfg, action='reply'):
                "- {ai}뿐 아니라 {user}의 대사·행동·표정도 네가 직접 써서 장면을 끌고 가.\n"
                "- {user}의 말투·성격·지금까지 한 말과 어긋나지 않게. {user}의 대사는 큰따옴표 앞에 이름을 붙여 누가 한 말인지 분명하게 (예: {user}: \"…\").\n"
                "- {user}와(과) {ai}이(가) 몇 번 주고받는 흐름까지 써도 돼. 다만 {user}의 중요한 결정(고백 수락, 관계 변화 등)은 멋대로 정하지 말고 그 직전에 멈춰.\n").replace('{user}', u).replace('{ai}', a)
-              if (cfg.get('rp') or {}).get('impersonate') else '')
+              if (cfg.get('rp') or {}).get('impersonate') and not draft else '')
            + (f"\n# 출력 문체\n{names(cfg, RPC(cfg, 'style'))}\n" if RPC(cfg, 'style') else '')
            + (f"\n# 유저노트 ({u}이(가) 적어 둔 설정·상황 — 꼭 반영)\n{names(cfg, RPC(cfg, 'user_note'))}\n" if RPC(cfg, 'user_note') else '')
            + ('\n- 방금 네가 쓴 장면에서 끊긴 데부터 자연스럽게 이어서 더 써. 앞 내용을 되풀이하지 마.\n' if action == 'continue' else '')
            + cmd_text
+           + ('' if draft else rp_status_rule(cfg, rows))
+           + (names(cfg, RP_DRAFT) + (f'- 이런 방향으로: {hint}\n' if hint else '') if draft else '')
            + "- 생각·계획·초안은 쓰지 말고, 장면 본문만 <reply>와 </reply> 사이에 써.\n"
            + (f"\n# 작가 노트 (이번 장면에 꼭 반영)\n{names(cfg, RPC(cfg, 'note'))}" if RPC(cfg, 'note') else ''))
     base = system_prompt(cfg, '\n'.join(r.get('text') or '' for r in rows[-4:]))
     sp = SysPrompt(base.stable, '\n\n'.join(x for x in (base.rest, fix_josa(ctx)) if x))
     turns = rp_turns(store, cfg) or [('user', '(장면 시작)')]
-    if turns[-1][0] != 'user':
+    if draft:
+        turns.append(('user', f'(이번엔 {u}의 다음 차례를 대신 써 줘)'))
+    elif turns[-1][0] != 'user':
         turns.append(('user', f'(!{cmd})' if cmd else '(계속)' if action == 'continue' else '(…)'))
     rm = [x.strip() for x in ((cfg.get('rp') or {}).get('models') or []) if x and x.strip()]
     level = RPC(cfg, 'think', '') or think(cfg, 'chat')
     g = gen(cfg, 'chat')
     g['max_tokens'] = int(RPC(cfg, 'max_tokens', 8192) or 8192)
     web = bool((cfg.get('rp') or {}).get('web'))
-    text, model = talk(lambda more: gemini(rm or models(cfg, 'light'), sp, None, turns=turns[:-1] + [(turns[-1][0], turns[-1][1] + more)],
-                                           think_level=level, web=web, **g), long_ok=True)
-    text = regex(cfg, text).strip()
-    patch = {'rp': [{'id': new_id('p'), 'from': 'ai', 'text': text, 'at': stamp(), 'model': model}]}
+    raw = {}
+
+    def call(more):
+        out = gemini(rm or models(cfg, 'light'), sp, None, turns=turns[:-1] + [(turns[-1][0], turns[-1][1] + more)],
+                     think_level=level, web=web, **g)
+        raw['t'] = out[0]
+        return out
+    text, model = talk(call, long_ok=True)
+    st = None if draft else rp_status_parse(raw.get('t'))
+    text = regex(cfg, re.sub(r'<status>[\s\S]*?(?:</status>|$)', '', text, flags=re.I)).strip()
+    if draft:
+        return {'rp_draft': {'id': new_id('d'), 'text': text, 'at': stamp()}}
+    row = {'id': new_id('p'), 'from': 'ai', 'text': text, 'at': stamp(), 'model': model}
+    if st:
+        row['st'] = st
+    if tgt:
+        return {'rp_alt': dict(row, id=tgt['id'], at=tgt['at'])}
+    patch = {'rp': [row]}
     mem = make_memory(store, cfg, extra_chat=[dict(patch['rp'][0], text='(만나서) ' + clip(text, 600))])
     if mem:
         patch.update(mem)
@@ -2016,6 +2079,14 @@ def apply(store, patch):
         if r['id'] not in have:
             store['rp'].append(r)
     store['rp'] = store['rp'][-1000:]
+    alt = patch.get('rp_alt')                       # 다시 생성 → 같은 장면의 다른 버전 (스와이프)
+    for r in store['rp'] if alt else []:
+        if r.get('id') == alt['id']:
+            alts = r.get('alts') or [{k: r.get(k) for k in ('text', 'st', 'model')}]
+            alts = (alts + [{k: alt.get(k) for k in ('text', 'st', 'model')}])[-10:]
+            r.update(alts=alts, sel=len(alts) - 1, text=alt['text'], st=alt.get('st'), model=alt.get('model'))
+    if patch.get('rp_draft'):
+        store['rp_draft'] = patch['rp_draft']
     rp = patch.get('reply')
     if rp and rp['date'] in store['letters']:
         reps = store['letters'][rp['date']].setdefault('replies', [])
@@ -2089,6 +2160,7 @@ def main():
             sys.exit('요청을 풀지 못했어요. 사이트의 열쇠와 Secret VAULT_KEY 가 같은지 확인해 주세요.')
         a.mode = q.get('mode') if q.get('mode') in ('chat', 'letter', 'reply', 'memory', 'ping', 'rp', 'call', 'status', 'now', 'song') else 'chat'
         a.action = str(q.get('action') or 'reply')
+        a.hint = str(q.get('hint') or '')[:400]
         a.date = str(q.get('date') or '')
         a.force = str(q.get('force')).lower() == 'true'
         PAY_ON[0] = not q.get('nopay')
@@ -2169,7 +2241,7 @@ def run_mode(a, store, cfg, decided):
     elif a.mode == 'song':
         patch = make_song(store, cfg)
     elif a.mode == 'rp':
-        patch = make_rp(store, cfg, a.action)
+        patch = make_rp(store, cfg, a.action, getattr(a, 'hint', ''))
     elif a.mode == 'call':
         patch = make_call(cfg, a.action)
     else:
