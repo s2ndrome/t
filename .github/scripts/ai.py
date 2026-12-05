@@ -1661,7 +1661,7 @@ def widget_data(store, cfg):
         'status': ((store.get('status') or {}).get('text') or ''),
         'dday': dday, 'since': since,
         'now': {k: v for k, v in (store.get('now') or {}).items() if k in ('doing', 'place', 'mood', 'think', 'miss', 'at')},
-        'last_at': ai[-1]['at'] if ai else '',
+        'last': [], 'last_at': ai[-1]['at'] if ai else '',      # last: 예전 위젯 스크립트가 안 멈추게
         'talk_at': store['chat'][-1]['at'] if store['chat'] else '',
         'km': km,
         'song': {k: v for k, v in (store.get('song') or {}).items() if k in ('title', 'artist', 'art', 'url', 'say', 'day')} if (store.get('song') or {}).get('title') else None,

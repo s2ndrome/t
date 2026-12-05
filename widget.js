@@ -325,7 +325,24 @@ async function build() {
   return w;
 }
 
+// 스스로 업데이트: 사이트에 새 위젯 스크립트가 있으면 이 파일을 바꿔 둠 (다음 실행부터 적용). 하루 한 번만 확인
+async function selfUpdate() {
+  try {
+    const stamp = fm.joinPath(CACHE, 'upd.txt'), today = new Date().toDateString();
+    if (config.runsInWidget && fm.fileExists(stamp) && fm.readString(stamp) === today) return;
+    fm.writeString(stamp, today);
+    const base = SITE.replace(/#.*$/, '').replace(/[^/]*$/, '');
+    const r = new Request(base + 'widget.js?t=' + Date.now()); r.timeoutInterval = 10;
+    let src = await r.loadString();
+    if (src.indexOf('async function build()') < 0) return;
+    src = src.replace("'__REPO__'", JSON.stringify(REPO)).replace("'__SITE__'", JSON.stringify(SITE)).replace("const ACCENT = '#e58fa6';", 'const ACCENT = ' + JSON.stringify(ACCENT) + ';');
+    const me = module.filename, files = me && me.indexOf('iCloud') >= 0 || FileManager.iCloud().fileExists(me) ? FileManager.iCloud() : FileManager.local();
+    if (me && files.readString(me) !== src) files.writeString(me, src);
+  } catch (e) {}
+}
+
 const widget = await build();
+await selfUpdate();
 if (config.runsInWidget) Script.setWidget(widget);
 else await widget.presentLarge();
 Script.complete();
