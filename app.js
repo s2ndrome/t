@@ -1838,17 +1838,20 @@
             if (c.kind === 'face' && !c.cam) await openCam(c);
             tok = await c.tokenP;
         } catch (e) {
+            if (call === c && c.rejoining) { c.rejoining = false; toast('통화를 이어 가지 못했어요', 3000); endCall(); return; }
             if (call === c) { toast(e && e.name === 'NotAllowedError' ? '마이크·카메라 권한을 허용해 주세요' : (e.message || '연결하지 못했어요'), 3500); endCall(true); }
             return;
         }
         if (call !== c) return;
-        c.weather = tok.weather || '';
+        c.weather = tok.weather || c.weather || '';
         if (tok.provider === 'eleven') return connectEleven(c, tok);
         var vx = tok.provider === 'vertex', loc = tok.location || 'us-central1';
         var model = String(tok.model).replace(/^models\//, '');
-        var ws = c.ws = new WebSocket(vx
+        var ws = new WebSocket(vx
             ? 'wss://' + (loc === 'global' ? '' : loc + '-') + 'aiplatform.googleapis.com/ws/google.cloud.aiplatform.v1.LlmBidiService/BidiGenerateContent?access_token=' + encodeURIComponent(tok.token)
             : LIVE_URL + encodeURIComponent(tok.token));
+        if (!c.t0) c.ws = ws;                       // 이어서 연결할 땐 새 연결이 준비될 때까지 지금 연결로 계속 말함
+        else c.pend = ws;
         var lv = liveLevel();
         ws.onopen = function () {
             var gc = { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: tok.voice || 'Charon' } } } };
@@ -1857,7 +1860,8 @@
                 generationConfig: gc,
                 systemInstruction: { parts: [{ text: callPrompt(c.kind) }] },
                 inputAudioTranscription: {}, outputAudioTranscription: {},
-                contextWindowCompression: { slidingWindow: {} }   // 페이스톡 2분 · 보이스톡 15분에 끊기던 것 없앰
+                contextWindowCompression: { slidingWindow: {} },  // 페이스톡 2분 · 보이스톡 15분에 끊기던 것 없앰
+                sessionResumption: c.handle ? { handle: c.handle } : {}   // 연결은 10분쯤마다 끊기지만 대화를 그대로 이어받아 다시 연결
             };
             if (lv < 2) setup.realtimeInputConfig = { automaticActivityDetection: {      // 말 끝난 걸 빨리 알아채고 바로 대답
                 startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH', endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH',
@@ -1868,8 +1872,16 @@
         ws.onmessage = async function (ev) {
             var msg; try { msg = JSON.parse(typeof ev.data === 'string' ? ev.data : await ev.data.text()); } catch (e) { return; }
             if (call !== c) return;
-            if (msg.setupComplete) return onConnected(c);
-            var sc = msg.serverContent; if (!sc) { if (msg.goAway) toast('곧 통화가 끊겨요', 2500); return; }
+            if (msg.setupComplete) {
+                prefetchToken(c);
+                if (!c.t0) return onConnected(c);
+                var old = c.ws; c.ws = ws; c.rejoining = false;      // 이어받기 완료 → 새 연결로 바꾸고 옛 연결 닫기
+                try { if (old && old !== ws) old.close(); } catch (e) {}
+                return;
+            }
+            if (ws !== c.ws) return;
+            if (msg.sessionResumptionUpdate) { var su = msg.sessionResumptionUpdate; if (su.newHandle && su.resumable !== false) c.handle = su.newHandle; return; }
+            var sc = msg.serverContent; if (!sc) { if (msg.goAway) rejoin(c, tok); return; }
             if (sc.interrupted) stopPlay(c);
             ((sc.modelTurn && sc.modelTurn.parts) || []).forEach(function (p) { if (p.inlineData && p.inlineData.data) playPcm(c, p.inlineData.data, p.inlineData.mimeType); });
             if (sc.outputTranscription && sc.outputTranscription.text) addLine(c, 'ai', sc.outputTranscription.text);
@@ -1877,6 +1889,11 @@
         };
         ws.onclose = function (ev) {
             if (call !== c) return;
+            if (ws !== c.ws) {                              // 이어받으려던 새 연결이 실패
+                if (c.rejoining) { c.rejoining = false; if (!c.ws || c.ws.readyState > 1) { toast('통화를 이어 가지 못했어요', 3000); endCall(); } }
+                return;
+            }
+            if (c.t0 && c.handle) { if (!c.rejoining) rejoin(c, tok, true); else { toast('통화를 이어 가지 못했어요', 3000); endCall(); } return; }
             if (!c.t0 && lv < 2 && (ev.code === 1007 || /invalid|unknown|not supported|unsupported/i.test(ev.reason || ''))) {
                 liveLevel(lv + 1);                          // 이 모델이 안 받는 설정 → 빼고 새 임시 키로 다시 (다음부턴 처음부터 뺌)
                 c.tokenP = vx ? Promise.resolve(tok) : getToken(c.kind);
@@ -1887,10 +1904,23 @@
         };
         ws.onerror = function () {};
     }
+    // 통화 시간 제한 없음: 연결이 끊기기 전(goAway) · 끊긴 뒤 대화를 이어받아 새 연결. 임시 키는 1회용이라 미리 하나 받아 둠
+    function prefetchToken(c) {
+        clearTimeout(c.preT);
+        c.preT = setTimeout(function () { if (call === c) c.nextTok = getToken(c.kind).catch(function () { return null; }); }, 6 * 60000);
+    }
+    function rejoin(c, tok, closed) {
+        if (c.rejoining || !c.handle || call !== c) return;
+        c.rejoining = true;
+        if (closed) toast('통화 다시 잇는 중…', 2500);
+        var nt = c.nextTok; c.nextTok = null;
+        c.tokenP = (nt || getToken(c.kind)).then(function (t) { return t || getToken(c.kind); });
+        connectCall();
+    }
     // 통화 모델이 못 받는 설정이 있으면 기억해 뒀다가 뺌 (모델을 바꾸면 처음부터 다시 시도)
     function liveLevel(v) {
         var k = 'live_lv_' + String(C('call_model'));
-        try { if (v !== undefined) Core.ls(k, String(v)); return +(Core.ls(k) || 0); } catch (e) { return v || 0; }
+        try { if (v !== undefined) localStorage.setItem(k, String(v)); return +(localStorage.getItem(k) || 0); } catch (e) { return v || 0; }
     }
     // ElevenLabs 에이전트 (WebSocket): 캐릭터 설정을 통화 시작 때 덮어써서 넣음
     function connectEleven(c, tok) {
@@ -2031,7 +2061,9 @@
         var c = call; if (!c) return; call = null;
         if (c.ringT) clearInterval(c.ringT);
         clearInterval(c.timer); clearInterval(c.camT); clearTimeout(c.missT);
+        clearTimeout(c.preT);
         try { if (c.ws) c.ws.close(); } catch (e) {}
+        try { if (c.pend && c.pend !== c.ws) c.pend.close(); } catch (e) {}
         [c.mic, c.cam].forEach(function (s) { if (s) s.getTracks().forEach(function (t) { t.stop(); }); });
         try { stopPlay(c); } catch (e) {}
         [c.inCtx, c.out].forEach(function (x) { try { if (x && x.close) x.close(); } catch (e) {} });
