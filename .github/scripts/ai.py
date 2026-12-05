@@ -169,6 +169,17 @@ def weather_at(q):
     return _WX[q]
 
 
+def use_gps(cfg, store):
+    """설정에서 'GPS로' 켰으면: 사이트가 올려 둔 내 휴대폰 위치(이틀 안)를 내가 있는 곳으로 (설정 파일은 안 바꿈)"""
+    g = store.get('loc_user') or {}
+    try:
+        fresh = g.get('lat') is not None and now() - datetime.fromisoformat(g['at']) < timedelta(days=2)
+    except (KeyError, ValueError):
+        fresh = False
+    if C(cfg, 'loc_auto') and fresh:
+        cfg['weather_user'] = f"{g['lat']},{g['lon']}"
+
+
 def weather_lines(cfg):
     """캐릭터 · 나 사는 곳 날씨 (설정 안 했으면 빈 글)"""
     a, u = str(C(cfg, 'weather_ai')).strip(), str(C(cfg, 'weather_user')).strip()
@@ -181,7 +192,7 @@ def weather_lines(cfg):
     if a and weather_at(a):
         out.append(f"- {C(cfg, 'ai_name')} 있는 곳 ({a}): {weather_at(a)}")
     if u and weather_at(u):
-        out.append(f"- {C(cfg, 'user_name')} 있는 곳 ({u}): {weather_at(u)}")
+        out.append(f"- {C(cfg, 'user_name')} 있는 곳 ({'휴대폰 GPS 위치' if re.match(r'^-?[0-9.]+,', u) else u}): {weather_at(u)}")
     return fix_josa('\n'.join(out))
 
 
@@ -282,6 +293,7 @@ DEFAULTS = {
     'weather_ai': '',
     'ai_real_name': '',
     'now_auto': True,
+    'loc_auto': False,
     'anniv': '',
     'weather_user': '',
 }
@@ -1771,12 +1783,15 @@ def main():
             return
         st = apply(load_store(), patch)
         write(STORE, st)
-        write_widget(load_store(), cfg)
+        st = load_store()
+        use_gps(cfg, st)
+        write_widget(st, cfg)
         log('저장했어요.')
         return
     if not cfg:
         sys.exit(f'{CONFIG} 를 읽지 못했어요. 사이트 설정에서 먼저 저장해 주세요.')
     store = load_store()
+    use_gps(cfg, store)
     if a.mode == 'widget':                       # tick: 사이트에서 바꾼 할 일 · 날씨를 위젯 파일에
         if write_widget(store, cfg) and a.out:
             with open(a.out, 'a', encoding='utf-8') as f:

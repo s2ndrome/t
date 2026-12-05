@@ -27,7 +27,7 @@
         nudge: false, nudge_hours: 6, nudge_quiet: '0-8', nudge_max: 2, nudge_mode: 'gap', nudge_per_day: 3, short_style: 'some', status_auto: true,
         short_every: 10, short_count: 12, short_chars: 150, web_search: false, safety: 'off',
         call_model: 'gemini-3.8-live', call_voice: 'Charon', call_ai: 'some', call_note: '', call_captions: true, call_provider: 'auto', call_location: 'us-central1', eleven_agent: '', eleven_voice: '', call_face: 'same',
-        call_bargein: false, call_wait: '450', ai_real_name: '', now_auto: true, weather_ai: '', weather_user: '', call_first_out: '응, 여보세요?', call_first_in: '어, 받았네.',
+        call_bargein: false, call_wait: '450', ai_real_name: '', now_auto: true, loc_auto: false, weather_ai: '', weather_user: '', call_first_out: '응, 여보세요?', call_first_in: '어, 받았네.',
         rp: { style: '', user_note: '', note: '', first: '', format: '', models: [], think: '', history: 20, kakao: 15, cmds: '',
               len_on: true, len_min: 700, len_max: 1200, max_tokens: 8192, web: false }
     };
@@ -328,6 +328,7 @@
     async function enter(fresh) {
         try { await loadAll(); } catch (e) { return fail(e); }
         header();
+        setTimeout(function () { updateGps(false); }, 2500);
         if (fresh || !cfgExists) { show('settings'); toast('먼저 이름·캐릭터·모델을 저장해 주세요', 3000); }
         else if (location.hash === '#todo') show('todo');      // 위젯에서 할 일을 눌러 들어옴
         else { show('chat'); firstMessage(); }
@@ -902,6 +903,31 @@
         }).catch(function () {});
     }
     checkBuild();
+    // 내 위치 (휴대폰 GPS): 날씨 · 위젯의 거리에 씀. 약 1km 단위로만, 잠가서 저장
+    var gpsAt = 0;
+    function gpsInfo() {
+        var g = store.loc_user;
+        return g && g.lat != null ? '<b>' + g.lat.toFixed(2) + ', ' + g.lon.toFixed(2) + '</b><small>' + esc(whenLabel(g.at)) + ' 올림</small>' : '<b>아직 없어요</b>';
+    }
+    function updateGps(force) {
+        if (!navigator.geolocation || !Core.token() || !Core.keyText()) return;
+        var on = draft ? draft.loc_auto : C('loc_auto');
+        if (!force && (!on || Date.now() - gpsAt < 10 * 60000)) return;
+        gpsAt = Date.now();
+        if (force) toast('위치 확인 중…', 2000);
+        navigator.geolocation.getCurrentPosition(function (p) {
+            var lat = Math.round(p.coords.latitude * 100) / 100, lon = Math.round(p.coords.longitude * 100) / 100, g = store.loc_user || {};
+            var moved = g.lat == null || Math.abs(g.lat - lat) + Math.abs(g.lon - lon) >= 0.02, old = !g.at || Date.now() - new Date(g.at).getTime() > 3 * 3600e3;
+            if (!force && !moved && !old) return;
+            var v = { lat: lat, lon: lon, at: stamp() };
+            Core.modifyJSON(CHAT, STORE0(), function (d) { d.loc_user = v; }, '위치').then(function (d) {
+                setStore(d); var s = $('#gpsState'); if (s) s.innerHTML = gpsInfo(); if (force) toast('위치를 올렸어요', 2000);
+            }).catch(function (e) { if (force) fail(e); });
+        }, function (e) {
+            if (force) toast(e.code === 1 ? '위치 권한을 허용해 주세요 (설정 → 개인정보 보호 → 위치 서비스 → Safari 웹사이트)' : '위치를 못 가져왔어요', 4000);
+        }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 10 * 60000 });
+    }
+    document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') setTimeout(function () { updateGps(false); }, 1500); });
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') checkBuild(); });
     document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && Core.token() && Core.keyText() && tab !== 'setup' && !running && !revealing) reload(true); });
 
@@ -1736,6 +1762,8 @@
             fld('timezone', '시간대', '이 기기의 시간대: ' + esc(deviceTZ()) + ' (같아야 해요)', 'text', { ph: 'Asia/Seoul' }) +
             '<div class="grid2">' + fld('weather_ai', '캐릭터가 있는 곳', '', 'text', { ph: '예: 서울 마포' }) + fld('weather_user', '내가 있는 곳', '', 'text', { ph: '예: 부산' }) + '</div>' +
             '<p class="desc">적어 두면 그곳의 실제 날씨를 카톡 · 선톡 · 통화 · 편지 · 상태메시지에 반영해요. 도시 이름이나 \'위도,경도\'. 비우면 안 써요. 같은 곳이면 하나만 적어도 돼요.</p>' +
+            fld('loc_auto', '내가 있는 곳은 휴대폰 GPS로', '앱을 열 때마다 이 휴대폰 위치(약 1km 단위)를 잠가서 올려요. 위의 \'내가 있는 곳\' 대신 써요', 'chk') +
+            '<div class="st-state" id="gpsState">' + gpsInfo() + '</div><div class="btns"><button class="btn small" id="gpsNow">지금 위치 올리기</button></div>' +
             '<div class="fld"><div class="lbl">상태메시지</div><p class="desc">캐릭터가 요즘 기분이나 대화를 보고 2~5일에 한 번씩 아무 때나 알아서 바꿔요. 채팅방에서 프사를 누르면 보여요.</p>' +
             '<div class="st-state" id="stState">' + statusInfo() + '</div><div class="btns"><button class="btn small" id="stNow">지금 바꾸기</button></div></div>' +
             fld('status_auto', '상태메시지 자동으로 바꾸기', '', 'chk') + '</details>');
@@ -2050,6 +2078,7 @@
         // 프사
         $('#pickAv').onclick = function () { $('#avIn').click(); };
         $('#stNow').onclick = function () { changeStatus(this); };
+        $('#gpsNow').onclick = function () { updateGps(true); };
         $('#avIn').onchange = async function () {
             var f = this.files[0]; this.value = ''; if (!f) return;
             toast('프사 올리는 중…');
