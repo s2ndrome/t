@@ -754,6 +754,47 @@ REACT_SET = {False: '하트 / 좋아요 / 체크 / 웃겨요 / 놀라워요 / �
              True: '하트 / 좋아요 / 싫어요 / 하하 / 강조 / 물음표 중 하나, 또는 이모지 하나 (예: [반응: 🥹])'}
 IMSG = [False]
 PAY_ON = [True]                 # 아이메시지 테마면 사이트가 nopay 를 보냄 → 송금 안 씀
+# ---------------------------------------------------------------- 이모티콘 (사이트에서 올린 PNG · 이름은 내가 정함 · 모든 캐릭터 공통)
+STK = re.compile(r'\[\s*이모티콘\s*[:：]\s*([^\]]+?)\s*\]')
+STICKERS = 'data/stickers.json'
+_STK = []
+
+
+def sticker_names():
+    if not _STK:
+        try:
+            d = load(STICKERS, None) or {}
+        except Exception:
+            d = {}
+        _STK.append([str(x.get('name') or '').strip() for x in (d.get('list') or []) if isinstance(x, dict) and str(x.get('name') or '').strip()])
+    return _STK[0]
+
+
+def sticker_rule():
+    n = sticker_names()
+    if not n:
+        return ''
+    return ('\n- 이모티콘을 보낼 수 있어: 말풍선 하나를 통째로 [이모티콘: 이름] 으로 써 (다른 글과 한 말풍선에 섞지 말고). '
+            f"쓸 수 있는 이름은 이것뿐: {', '.join(n)}. 이름은 정확히 이 중에서만 골라. "
+            '지금 상황 · 기분에 딱 맞을 때 가끔 (진짜 메신저에서 이모티콘 쓰듯, 매 답장마다는 말고). {user}이(가) 보낸 [이모티콘: 이름] 은 그 이름의 이모티콘을 보낸 거야.')
+
+
+def stk_keep(parts):
+    """없는 이름의 이모티콘은 빼고, 이름 표기를 맞춤"""
+    n = sticker_names()
+    norm = lambda s: re.sub(r'\s+', '', s).lower()
+    out = []
+    for p in parts:
+        m = STK.fullmatch(p.strip())
+        if m:
+            hit = next((x for x in n if norm(x) == norm(m.group(1))), None)
+            if hit:
+                out.append(f'[이모티콘: {hit}]')
+            continue
+        out.append(p)
+    return out
+
+
 CALL_RULE = ('- 아주 가끔(목소리가 너무 듣고 싶거나, 문자로 하기엔 긴 얘기일 때) 말풍선 하나를 통째로 [보이스톡] 또는 [페이스톡] 으로 보내면 '
              '{user}에게 전화를 거는 거야. 하루에 한두 번 이하로, 정말 그럴 만할 때만.')
 
@@ -789,6 +830,7 @@ def bubbles(cfg, text):
     text = PHOTO.sub(lambda m: f'\n(사진: {m.group(1).strip()})\n', clean(text))
     text = CALL.sub(lambda m: f'\n[{m.group(1)}]\n', text)
     text = PAY.sub(lambda m: f'\n{m.group(0)}\n', text)
+    text = STK.sub(lambda m: f'\n{m.group(0)}\n', text)
     parts = []
     for p in re.split(r'\n+', text):
         p = re.sub(rf'^{name}\s*[:：]\s*', '', p.strip()).strip().strip('"“”').strip()
@@ -797,11 +839,11 @@ def bubbles(cfg, text):
     if C(cfg, 'one_sentence'):      # 말풍선 하나에 한 문장
         out = []
         for p in parts:
-            out += [p] if PHOTO.fullmatch(p) or CALL.fullmatch(p) or PAY.fullmatch(p) else [x.strip() for x in SENT_END.split(p) if x.strip()]
+            out += [p] if PHOTO.fullmatch(p) or CALL.fullmatch(p) or PAY.fullmatch(p) or STK.fullmatch(p) else [x.strip() for x in SENT_END.split(p) if x.strip()]
         parts = out
     while len(parts) > limit:       # 넘치면 뒤에서부터 옆 말풍선과 합침 (말이 잘리지 않게, 사진은 따로)
         i = next((i for i in range(len(parts) - 1, 0, -1)
-                  if not any(X.fullmatch(parts[j]) for X in (PHOTO, CALL, PAY) for j in (i, i - 1))), None)
+                  if not any(X.fullmatch(parts[j]) for X in (PHOTO, CALL, PAY, STK) for j in (i, i - 1))), None)
         if i is None:
             parts = parts[:limit]
             break
@@ -1037,7 +1079,7 @@ def make_chat(store, cfg):
               f"- 말풍선마다 줄을 바꿔. 메시지 본문만 (이름표·시각 표시 없이).\n"
               f"{REPLY_RULE}"
               f"{reply_style(cfg, pending, target)}"
-              f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}" + (f"\n{names(cfg, PAY_RULE)}" if PAY_ON[0] else '')
+              f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}" + (f"\n{names(cfg, PAY_RULE)}" if PAY_ON[0] else '') + names(cfg, sticker_rule())
               + '\n' + names(cfg, REACT_RULE.replace('{set}', REACT_SET[IMSG[0]]))
               + (f"\n{names(cfg, CALL_RULE)}" if str(C(cfg, 'call_ai')) != 'off' else ''))
     if imgs:
@@ -1070,7 +1112,7 @@ def make_chat(store, cfg):
     rx = [(REACT_KEY.get(x, x), q) for x, q in REACT.findall(text) if REACT_KEY.get(x) or not re.search(r'[\w가-힣]', x)]
     text = REACT.sub('', text).strip()
     at = stamp()
-    patch = {'chat': [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model} for b in bubbles(cfg, text)] if text or not rx else [],
+    patch = {'chat': [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model} for b in stk_keep(bubbles(cfg, text))] if text or not rx else [],
              'answered_upto': max(r['at'] for r in pending)}
     if rx:
         patch['react'] = {}
@@ -1292,7 +1334,7 @@ def make_nudge(store, cfg, decided=False):
     sp = system_prompt(cfg, scan_text(store, cfg))
     text, model = talk(lambda more: gemini(models(cfg, 'light'), sp, prompt + more, think_level=think(cfg, 'chat'), **gen(cfg, 'chat')))
     at = stamp()
-    rows = [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model, 'nudge': True} for b in bubbles(cfg, regex(cfg, text))]
+    rows = [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model, 'nudge': True} for b in stk_keep(bubbles(cfg, regex(cfg, text)))]
     return {'chat': rows} | todo_patch(rows)
 
 
@@ -1538,7 +1580,7 @@ def notify(patch):
         body, tag = '🔔 알림이 잘 와요', 'ping'
     elif patch.get('chat'):
         # 말풍선마다 알림 하나씩 (카톡처럼)
-        body = ['사진' if PHOTO.fullmatch(r['text']) else ('📞 ' + r['text'].strip('[] ') + '이 왔어요') if CALL.fullmatch(r['text']) else r['text']
+        body = ['사진' if PHOTO.fullmatch(r['text']) else '이모티콘' if STK.fullmatch(r['text']) else ('📞 ' + r['text'].strip('[] ') + '이 왔어요') if CALL.fullmatch(r['text']) else r['text']
                 for r in patch['chat']]
         tag = 'chat'
     elif patch.get('letter'):

@@ -856,6 +856,24 @@ span.rw-av { display: grid; place-items: center; background: #dfe9f1; color: #5d
 /* 설명 ? 버튼 */
 .hint-q { display: inline-grid; place-items: center; width: 17px; height: 17px; margin: 0 0 0 6px; padding: 0; border: 0; border-radius: 50%; background: rgba(120,130,140,.16); color: #7b8794; font-size: 11px; font-weight: 700; line-height: 1; vertical-align: 1px; cursor: pointer; flex: none; }
 .hint-q.on { background: #3478f6; color: #fff; }
-.hint-q.hint-top { display: grid; margin: 0 0 6px auto; width: 20px; height: 20px; font-size: 12px; }
 .desc.hint:not([hidden]), .wg-steps.hint:not([hidden]) { animation: hintIn .15s ease-out; }
 @keyframes hintIn { from { opacity: 0; transform: translateY(-3px); } }
+
+/* 설정: 글자 · 버튼 작게, 버튼은 각진 사각형 */
+#settings .btn { border-radius: 0; padding: 6px 12px; font-size: 13px; font-weight: 600; }
+#settings .btn.small { border-radius: 0; padding: 4px 10px; font-size: 12px; }
+#settings .wg-pre, #settings .ic-pick, #settings .th-dot.th-pick { border-radius: 0; }
+#settings .wg-pre { font-size: 12px; padding: 3px 8px 3px 3px; }
+#settings .set-top b { font-size: 16px; }
+#setBody.ios .ios-row { font-size: 15px; min-height: 42px; }
+#setBody.ios .ios-v { font-size: 13px; }
+#setBody.ios .fld { padding: 10px 12px; margin-bottom: 10px; }
+#setBody.ios .fld > label, #setBody.ios .fld > .lbl { font-size: 14px; }
+#setBody.ios .fld .desc, #setBody .desc, #setBody .note { font-size: 12px; }
+#setBody.ios label.chk { font-size: 14px; padding: 8px 12px; }
+#setBody.ios .fld input[type=text], #setBody.ios .fld input[type=number], #setBody.ios .fld input[type=password],
+#setBody.ios .fld textarea, #setBody.ios .fld select { font-size: 14px; padding: 8px 10px; }
+#setBody .wg-steps { font-size: 12px; }
+#setBody .st-state b { font-size: 13px; } #setBody .st-state small { font-size: 11px; }
+.hint-q.hint-top { display: grid; float: right; margin: 0 0 4px 8px; width: 20px; height: 20px; font-size: 12px; position: relative; z-index: 1; }
+#setBody > .root-note { margin: 14px 4px 24px; }

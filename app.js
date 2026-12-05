@@ -225,6 +225,9 @@
 
     // ---------------------------------------------------------------- 탭
     var tab = 'chat';
+    function saveView() { try { sessionStorage.setItem('view', JSON.stringify({ tab: tab, page: tab === 'settings' ? setPage : null })); } catch (e) {} }
+    function lastView() { try { return JSON.parse(sessionStorage.getItem('view') || 'null'); } catch (e) { return null; } }
+    var restorePage = null;
     function show(name) {
         tab = name;
         ['setup', 'rooms', 'chat', 'rp', 'letters', 'letterView', 'todo', 'settings'].forEach(function (v) { $('#' + v).hidden = true; });
@@ -238,7 +241,8 @@
         if (name === 'rp') { renderRp(); rpBottom(); rpFirst(); }
         if (name === 'letters') renderLetters();
         if (name === 'todo') renderTodo();
-        if (name === 'settings') { setPage = null; renderSettings(); }
+        if (name === 'settings') { setPage = restorePage || null; restorePage = null; renderSettings(); }
+        saveView();
     }
     $$('#tabs button').forEach(function (b) {
         b.onclick = function () {
@@ -330,11 +334,15 @@
         } catch (e) { if (!quiet) fail(e); }
     }
     async function enter(fresh) {
+        var sv;
         try { await loadAll(); } catch (e) { return fail(e); }
         header();
         setTimeout(function () { updateGps(false); }, 2500);
         if (fresh || !cfgExists) { show('settings'); toast('먼저 이름·캐릭터·모델을 저장해 주세요', 3000); }
         else if (location.hash === '#todo') show('todo');      // 위젯에서 할 일을 눌러 들어옴
+        else if ((sv = lastView()) && sv.tab && ['rooms', 'chat', 'rp', 'letters', 'todo', 'settings'].indexOf(sv.tab === 'letterView' ? 'letters' : sv.tab) >= 0) {   // 새로고침하면 보던 화면 그대로
+            restorePage = sv.page || null; show(sv.tab === 'letterView' ? 'letters' : sv.tab); if (sv.tab === 'chat' || sv.tab === 'rooms') firstMessage();
+        }
         else { show('chat'); firstMessage(); }
     }
 
@@ -2345,8 +2353,10 @@
         if (!root) return;
         var Q = function () { var b = document.createElement('button'); b.type = 'button'; b.className = 'hint-q'; b.textContent = '?'; b.setAttribute('aria-label', '설명 보기'); return b; };
         var groups = [];
+        $$(':scope > .note', root).forEach(function (n) { n.classList.add('root-note'); root.appendChild(n); });   // 공통 안내는 설정 첫 화면 맨 아래에만
         $$('.desc, .wg-steps, .note', root).forEach(function (el) {
-            if (el.id || el.closest('.dc-help, .dc-prev, .modal, .hint-skip') || el.querySelector('input, select, textarea, button')) return;
+            if (el.id || el.classList.contains('root-note') || el.closest('.dc-help, .dc-prev, .modal, .hint-skip') || el.querySelector('input, select, textarea, button')) return;
+            if (!el.querySelector('br, li, p, ol, ul') && el.textContent.trim().length <= 70) return;     // 1~2줄 짜리는 그냥 보이게
             var box = el.closest('.fld') || el.closest('details') || el.parentNode;
             var g = groups.find(function (x) { return x.box === box; });
             if (!g) { g = { box: box, els: [] }; groups.push(g); }
@@ -2411,6 +2421,7 @@
         openSetPage(setPage && byName[setPage] ? setPage : null, true);
     }
     function openSetPage(name, keepScroll) {
+        setTimeout(saveView, 0);
         setPage = name;
         var body = $('#setBody');
         $('#iosList').hidden = !!name;
@@ -2421,6 +2432,7 @@
             if (!on && d.open) d.open = false;
         });
         $('#setBack').hidden = !name;
+        $$('#setBody > .root-note').forEach(function (n) { n.hidden = !!name; });
         $('#setTitle').textContent = name || '설정';
         $('#settings').classList.toggle('in-page', !!name);
         if (!keepScroll) body.scrollTop = 0;
