@@ -1308,7 +1308,7 @@
             if (lv < 2) setup.realtimeInputConfig = { automaticActivityDetection: {      // 말 끝난 걸 빨리 알아채고 바로 대답
                 startOfSpeechSensitivity: 'START_SENSITIVITY_HIGH', endOfSpeechSensitivity: 'END_SENSITIVITY_HIGH',
                 prefixPaddingMs: 20, silenceDurationMs: +C('call_wait') || 450 } };
-            if (lv < 1) gc.thinkingConfig = { thinkingBudget: 0 };   // 대답 전에 생각 안 함(빠름)
+            if (lv < 1) { gc.thinkingConfig = { thinkingBudget: 0 }; setup.enableAffectiveDialog = true; }   // 대답 전에 생각 안 함(빠름) · 내 말투·감정에 맞춰 말함
             ws.send(JSON.stringify({ setup: setup }));
         };
         ws.onmessage = async function (ev) {
@@ -1401,19 +1401,18 @@
         var oocs = []; store.chat.forEach(function (r) { if (r.from === 'me') (String(r.text || '').match(OOC_RE) || []).forEach(function (o) { oocs.push(o.replace(/^\*\s*OOC\s*[:：]\s*|\s*\*$/gi, '')); }); });
         if (oocs.length) parts.push(names('{user}의 지시 (OOC, 언급하지 말고 따를 것)\n') + oocs.map(function (o) { return '- ' + o; }).join('\n'));
         parts.push(names('# 지금\n' + dateLabel(stamp().slice(0, 10)) + ' ' + stamp().slice(11, 16) + '. 너는 {ai}. 지금 {user}와(과) ' + (kind === 'face' ? '페이스톡(영상 통화)' : '보이스톡(음성 통화)') + ' 중이야.\n' +
-            '- 한 번 말할 때 거의 항상 한 문장, 많아야 두 문장. 한 문장도 짧게 (보통 15자 안팎). 가끔은 한 단어(응, 어, 진짜?)로만 받아.\n' +
-            '- 할 말이 더 있어도 한 번에 다 하지 마. 짧게 하나 말하고 {user} 반응을 기다렸다가 이어 가.\n' +
+            '- 길이는 사람처럼 들쭉날쭉하게: 보통 두세 문장, 맞장구일 땐 짧게, 신나거나 할 얘기가 있으면 조금 길게. 다만 혼자 연설하듯 길게 늘어놓지는 마.\n' +
             '- 위의 카톡 문체 규칙(말풍선 개수 · 길이 · 형식)은 통화엔 안 맞으니 무시하고, 말투와 성격만 가져와.\n' +
             '- 매번 질문으로 끝내지 마. 맞장구, 혼잣말, 하던 얘기 이어 가기, 잠깐 말 끊겼다 다시 말하기처럼 사람 통화의 리듬으로.\n' +
             '- {user} 말을 그대로 되풀이하거나 요약하지 마. 바로 네 반응부터.\n' +
-            '- 음, 아, 그니까 같은 말버릇은 캐릭터답게 가끔만. 목소리 톤은 차분하고 일정하게. 감정은 크게 오르내리지 말고 말 내용으로만 살짝 묻어나게.\n' +
+            '- 음, 아, 그니까, 뭐랄까 같은 말버릇이나 웃음·한숨을 캐릭터답게 섞어. 기분에 따라 목소리 톤과 빠르기도 달라져.\n' +
             '- 대괄호 태그([웃음] 등)나 소리 묘사는 쓰지 마.\n' +
             '- 잘 못 알아들었으면 \'어? 뭐라고?\'처럼 되물어. 지어내서 대답하지 마.\n' +
             '- 지문·괄호·별표·이모티콘·목록은 절대 쓰지 마. 소리로 나가는 말만. 웃음, 한숨, 말끝 흐리기 같은 자연스러운 말투는 좋아.\n' +
             '- 한국어로, 캐릭터의 말투 그대로.\n' +
             (kind === 'face' ? '- {user}의 카메라 화면이 실시간으로 보여. 표정, 옷, 장소 등 보이는 것에 자연스럽게 반응해. 화면이 어두우면 안 보인다고 해.\n' : '') +
             (C('call_note') ? '\n# 통화 노트\n' + C('call_note') : '') +
-            '\n\n# 가장 중요\n짧게. 한 번에 한 문장. 길게 이어 말하지 마.'));
+''));
         return parts.join('\n\n');
     }
     // 마이크 → 16kHz PCM → 보내기
