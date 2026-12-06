@@ -129,7 +129,7 @@
             [{ label: '취소', value: null }, { label: '저장', cls: 'primary', value: function () { return $('#editTa').value; } }]);
     }
     function sheet(title, html) {
-        $('#sheet').classList.remove('cs-ios', 'fd-sheet'); feedCm = null; $('#sheetTitle').textContent = title; $('#sheetBody').innerHTML = html; $('#sheet').hidden = false; return $('#sheetBody');
+        $('#sheet').classList.remove('cs-ios', 'fd-sheet', 'fd-short'); feedCm = null; $('#sheetTitle').textContent = title; $('#sheetBody').innerHTML = html; $('#sheet').hidden = false; return $('#sheetBody');
     }
     $('#sheetClose').onclick = function () { $('#sheet').hidden = true; };
     $('#sheet').onclick = function (e) { if (e.target === this) this.hidden = true; };
@@ -2516,7 +2516,11 @@
         grid: '<rect x="3.5" y="3.5" width="17" height="17" rx="1.5"/><path d="M9.2 3.5v17M14.8 3.5v17M3.5 9.2h17M3.5 14.8h17"/>',
         spark: '<path d="M12 3.2l1.9 5 5.1.4-3.9 3.3 1.2 5L12 14.2l-4.3 2.7 1.2-5L5 8.6l5.1-.4z"/>',
         cam: '<path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.6l1.4-2h5l1.4 2h1.6A2.5 2.5 0 0 1 20 8.5v8a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 16.5z"/><circle cx="12" cy="12.5" r="3.6"/>',
-        edit: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/>'
+        edit: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/>',
+        link: '<path d="M10 14a4.2 4.2 0 0 0 6 0l3-3a4.2 4.2 0 0 0-6-6l-1 1"/><path d="M14 10a4.2 4.2 0 0 0-6 0l-3 3a4.2 4.2 0 0 0 6 6l1-1"/>',
+        down: '<path d="m6.5 9.5 5.5 5.5 5.5-5.5"/>',
+        addp: '<circle cx="10" cy="8.2" r="3.6"/><path d="M3.8 19.5a6.3 6.3 0 0 1 12.4 0M18.5 7.5v6M15.5 10.5h6"/>',
+        tag: '<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><circle cx="12" cy="10" r="3"/><path d="M6.8 20.4a5.6 5.6 0 0 1 10.4 0"/>'
     };
     function fi(n, cls) { return '<svg viewBox="0 0 24 24" class="fi' + (cls ? ' ' + cls : '') + '" aria-hidden="true">' + FI[n] + '</svg>'; }
     function FP(k) { return ((store.feed_prof || {})[k]) || {}; }
@@ -2530,6 +2534,15 @@
         return '<span class="fd-av me ' + (cls || '') + '">' + esc(fInit(k)) + '</span>';
     }
     function fRing(k, cls, seen) { return '<span class="fd-ring ' + (cls || '') + (seen ? ' seen' : '') + '" data-prof="' + k + '">' + fAv(k) + '</span>'; }
+    function fLinks(k) {           // 한 줄에 하나: '이름 주소' 또는 '주소'
+        var pr = FP(k), raw = String(pr.links || pr.link || '');
+        return raw.split('\n').map(function (l) {
+            l = l.trim(); if (!l) return null;
+            var m = /(\S+\.[a-z]{2,}\S*)\s*$/i.exec(l); if (!m) return null;
+            var url = m[1], title = l.slice(0, m.index).trim(), href = /^https?:\/\//i.test(url) ? url : 'https://' + url;
+            return { title: title, url: href, short: url.replace(/^https?:\/\//i, '').replace(/\/$/, '') };
+        }).filter(Boolean).slice(0, 5);
+    }
     function fRecent(k) { return (store.feed || []).some(function (p) { return p.by === k && Date.now() - new Date(p.at) < 864e5; }); }
     function fWhen(at) {
         var s = (Date.now() - new Date(at)) / 1000;
@@ -2563,21 +2576,31 @@
             html += posts.map(feedPost).join('');
             box.innerHTML = html;
         } else if (pg.p === 'prof') {
-            var k = pg.who, mine = (store.feed || []).filter(function (p) { return p.by === k; }).reverse(), pr = FP(k);
+            var k = pg.who, other = k === 'ai' ? 'me' : 'ai', pr = FP(k), ptab = pg.tab || 'grid';
+            var mine = (store.feed || []).filter(function (p) { return p.by === k; }).reverse();
+            var tagged = (store.feed || []).filter(function (p) { return p.by === other; }).reverse();      // 같이 나온 게시물: 상대가 올린 것
             top.innerHTML = '<button type="button" class="fd-hb" data-back="1" aria-label="뒤로">' + fi('back') + '</button><b class="fd-title">' + esc(fHandle(k)) + '</b>' +
-                (k === 'me' ? '<button type="button" class="fd-hb" id="feedNew" aria-label="새 게시물">' + fi('plus') + '</button>' : '<button type="button" class="fd-hb" id="feedAsk" aria-label="게시물 올려 달라고 하기">' + fi('spark') + '</button>');
-            var link = String(pr.link || '').trim(), href = /^https?:\/\//i.test(link) ? link : link ? 'https://' + link : '';
+                '<button type="button" class="fd-hb" data-pmenu="' + k + '" aria-label="더 보기">' + fi('more') + '</button>';
+            var links = fLinks(k);
             var html2 = '<div class="fp">' +
-                '<div class="fp-head">' + fRing(k, 'huge', !fRecent(k)) + '<div class="fp-r"><b class="fp-name">' + esc(fName(k)) + '</b>' +
-                '<div class="fp-stats"><span><b>' + mine.length + '</b>게시물</span><span><b>' + esc(pr.followers || '1') + '</b>팔로워</span><span><b>' + esc(pr.following || '1') + '</b>팔로잉</span></div></div></div>' +
+                '<div class="fp-head">' + fRing(k, 'huge', false) +
+                '<div class="fp-stats"><span><b>' + mine.length + '</b>게시물</span><span><b>' + esc(pr.followers || '1') + '</b>팔로워</span><span><b>' + esc(pr.following || '1') + '</b>팔로잉</span></div></div>' +
+                '<b class="fp-name">' + esc(fName(k)) + '</b>' +
+                (pr.category ? '<p class="fp-cat">' + esc(pr.category) + '</p>' : '') +
                 (pr.bio ? '<p class="fp-bio">' + esc(pr.bio) + '</p>' : '') +
-                (href ? '<a class="fp-link" href="' + esc(href) + '" target="_blank" rel="noopener">🔗 ' + esc(link.replace(/^https?:\/\//i, '')) + '</a>' : '') +
-                '<div class="fp-btns"><button type="button" data-edit="' + k + '">프로필 편집</button>' +
-                (k === 'ai' ? '<button type="button" data-dm="1">메시지</button>' : '<button type="button" data-share="me">프로필 공유</button>') + '</div></div>' +
-                '<div class="fp-tabs"><span class="on">' + fi('grid') + '</span></div>';
+                (k === 'ai' ? '<p class="fp-fby"><span class="fd-lkav">' + fAv('me', 'xs') + '</span><span><b>' + esc(fHandle('me')) + '</b>님이 팔로우합니다</span></p>' : '') +
+                (links.length ? '<button type="button" class="fp-link" data-links="' + k + '">' + fi('link') + '<span><b>' + esc(links[0].short) + '</b>' + (links.length > 1 ? ' 외 링크 ' + (links.length - 1) + '개' : '') + '</span></button>' : '') +
+                '<div class="fp-btns">' +
+                (k === 'ai' ? '<button type="button" class="on" data-follow="1">팔로잉 ' + fi('down') + '</button><button type="button" data-dm="1">메시지</button>'
+                    : '<button type="button" data-edit="me">프로필 편집</button><button type="button" data-share="me">프로필 공유</button>') +
+                '<button type="button" class="sq" data-edit="' + k + '" aria-label="프로필 편집">' + fi('addp') + '</button></div></div>' +
+                '<div class="fp-tabs"><button type="button" data-ptab="grid" class="' + (ptab === 'grid' ? 'on' : '') + '" aria-label="게시물">' + fi('grid') + '</button>' +
+                '<button type="button" data-ptab="tag" class="' + (ptab === 'tag' ? 'on' : '') + '" aria-label="함께 나온 게시물">' + fi('tag') + '</button></div>';
             if (k === 'ai' && feedBusy) html2 += feedBusyLine();
-            html2 += mine.length ? '<div class="fp-grid">' + mine.map(feedTile).join('') + '</div>'
-                : '<div class="fd-empty"><span class="fd-empty-ic">' + fi('cam') + '</span><b>게시물 없음</b>' + (k === 'me' ? '<small>오른쪽 위 ＋로 올려 보세요</small>' : '') + '</div>';
+            var list = ptab === 'tag' ? tagged : mine;
+            html2 += list.length ? '<div class="fp-grid">' + list.map(feedTile).join('') + '</div>'
+                : '<div class="fd-empty"><span class="fd-empty-ic">' + fi(ptab === 'tag' ? 'tag' : 'cam') + '</span><b>' + (ptab === 'tag' ? '함께 나온 사진 없음' : '게시물 없음') + '</b>' +
+                  (ptab === 'tag' ? '<small>' + esc(josa(fName(other) + '이(가)')) + ' 올린 게시물이 여기 보여요</small>' : k === 'me' ? '<small>오른쪽 아래 ＋ 또는 홈의 ＋로 올려 보세요</small>' : '') + '</div>';
             box.innerHTML = html2;
         } else {
             top.innerHTML = '<button type="button" class="fd-hb" data-back="1" aria-label="뒤로">' + fi('back') + '</button><b class="fd-title">게시물</b><span class="fd-hb"></span>';
@@ -2726,7 +2749,8 @@
         sheet('프로필 편집', '<div class="fe"><div class="fe-av"><span id="feAvBox">' + fAv(k, 'huge') + '</span><button type="button" id="feAv">사진 수정</button>' +
             (photo ? '<button type="button" id="feAvClr" class="sub">기본 사진으로</button>' : '') + '<input type="file" id="feAvIn" accept="image/*" hidden></div>' +
             f('feName', '이름', pr.name, fName(k)) + f('feHandle', '사용자 이름', pr.handle, fHandle(k)) + f('feBio', '소개', pr.bio, '소개를 써 보세요', true) +
-            f('feLink', '링크', pr.link, '링크 추가') +
+            f('feCat', '카테고리', pr.category, '예: 사진가 · 대학생 · 바리스타') +
+            '<label class="fe-row"><span>링크 (한 줄에 하나: 이름 주소)</span><textarea id="feLinks" rows="2" maxlength="400" placeholder="블로그 blog.example.com\nexample.com">' + esc(pr.links || pr.link || '') + '</textarea></label>' +
             '<div class="fe-two">' + f('feFollowers', '팔로워', pr.followers, '1') + f('feFollowing', '팔로잉', pr.following, '1') + '</div>' +
             (k === 'ai' ? '<button type="button" class="fe-ai" id="feAi">' + fi('spark') + esc(josa(fName('ai') + '이(가) 직접 꾸미기')) + '<small>이름 · 사용자 이름 · 소개를 캐릭터가 써요</small></button>' : '') +
             '<button type="button" class="fd-share" id="feSave">완료</button></div>');
@@ -2743,7 +2767,7 @@
             if (file) { try { var up = await Core.uploadImage(file, 'feed'); photo = up.path; feedImgs[up.path] = up.url; } catch (e) { b.disabled = false; return fail(e); } }
             var v = {
                 name: $('#feName').value.trim().slice(0, 30), handle: $('#feHandle').value.trim().replace(/\s+/g, '').slice(0, 30), bio: $('#feBio').value.trim().slice(0, 150),
-                link: $('#feLink').value.trim().slice(0, 100), followers: $('#feFollowers').value.trim().slice(0, 12), following: $('#feFollowing').value.trim().slice(0, 12), photo: photo
+                category: $('#feCat').value.trim().slice(0, 30), links: $('#feLinks').value.trim().slice(0, 400), link: '', followers: $('#feFollowers').value.trim().slice(0, 12), following: $('#feFollowing').value.trim().slice(0, 12), photo: photo
             };
             $('#sheet').hidden = true;
             feedSave(function (d) { d.feed_prof = d.feed_prof || {}; d.feed_prof[k] = Object.assign({}, d.feed_prof[k] || {}, v); }, '프로필');
@@ -2768,7 +2792,16 @@
         }, '마음');
     }
     var feedTap = 0;
-    $('#feedTop').addEventListener('click', function (e) { if (e.target.closest('[data-back]')) feedBack(); });
+    $('#feedTop').addEventListener('click', function (e) {
+        if (e.target.closest('[data-back]')) return feedBack();
+        var m = e.target.closest('[data-pmenu]'); if (!m) return;
+        var k = m.dataset.pmenu, r = m.getBoundingClientRect();
+        menu(r.right - 190, r.bottom + 4, [
+            k === 'ai' ? ['게시물 올려 달라고 하기', feedAsk] : ['새 게시물', feedNew],
+            ['프로필 편집', function () { feedEdit(k); }],
+            ['프로필 정보 복사', function () { copy(fName(k) + ' (@' + fHandle(k) + ')' + (FP(k).bio ? '\n' + FP(k).bio : '')); }]
+        ]);
+    });
     $('#feedList').addEventListener('click', function (e) {
         var t = e.target, x;
         if ((x = t.closest('[data-new]'))) { e.stopPropagation(); feedNew(); return; }
@@ -2789,6 +2822,18 @@
         if ((x = t.closest('[data-prof]'))) { var k = x.dataset.prof; if (!feedPage || feedPage.p !== 'prof' || feedPage.who !== k) feedGo({ p: 'prof', who: k }); return; }
         if ((x = t.closest('[data-post]'))) { feedGo({ p: 'post', id: x.dataset.post }); return; }
         if ((x = t.closest('[data-edit]'))) { feedEdit(x.dataset.edit); return; }
+        if ((x = t.closest('[data-ptab]'))) { if (feedPage) { feedPage.tab = x.dataset.ptab; renderFeed(); } return; }
+        if ((x = t.closest('[data-links]'))) {
+            sheet('링크', '<div class="fl">' + fLinks(x.dataset.links).map(function (l) {
+                return '<a class="fl-row" href="' + esc(l.url) + '" target="_blank" rel="noopener"><span class="fl-ic">' + fi('link') + '</span><span><b>' + esc(l.title || l.short) + '</b>' + (l.title ? '<small>' + esc(l.short) + '</small>' : '') + '</span></a>';
+            }).join('') + '</div>');
+            $('#sheet').classList.add('fd-sheet', 'fd-short'); return;
+        }
+        if ((x = t.closest('[data-follow]'))) {
+            var rr = x.getBoundingClientRect();
+            menu(rr.left, rr.bottom + 4, [['친한 친구 ⭐', function () { toast(josa(fName('ai') + '은(는) 이미 제일 친한 친구예요 💚'), 1800); }], ['팔로우 취소', function () { toast('둘만의 계정이라 팔로우는 끊을 수 없어요 🥺', 2000); }]]);
+            return;
+        }
         if ((x = t.closest('[data-dm]'))) { show('chat'); renderChat(); scrollBottom(); return; }
         if ((x = t.closest('[data-share]'))) { var tx = fName('me') + ' (@' + fHandle('me') + ')' + (FP('me').bio ? '\n' + FP('me').bio : ''); if (navigator.share) navigator.share({ text: tx }).catch(function () {}); else copy(tx); return; }
         if ((x = t.closest('[data-more]'))) {

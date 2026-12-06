@@ -1781,17 +1781,17 @@ def make_status(store, cfg):
 # 게시물 · 마음(하트) · 댓글 · 답글. 캐릭터는 하루 0~2개쯤 올리고, 내 게시물 · 댓글에는 반응함
 FEED_MAX = 200
 IMG_MODELS = ['gemini-nano-banana-2.1', 'gemini-3.1-flash-image', 'gemini-3-pro-image', 'gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image']
-POST_RULE = ('{ai}이(가) {user}와(과) 둘이서만 보는 SNS 계정에 게시물을 하나 올려. 지금 시각 · 날씨 · 하는 일 · 최근 대화에 어울리는 일상 '
+POST_RULE = ('{ai}이(가) {user}와(과) 둘이서만 보는 비공개 인스타그램 계정에 게시물을 하나 올려. 지금 시각 · 날씨 · 하는 일 · 최근 대화에 어울리는 일상 '
              '(먹은 것, 간 곳, 본 것, 셀카, {user} 생각, 같이 한 일 등). 꾸며 낸 티가 나지 않게, 진짜 사람이 올리는 것처럼.\n'
              '- caption: 게시물 글. 1~3문장, SNS 말투. 해시태그는 0~3개 (안 써도 됨).\n'
              '- photo: 같이 올린 사진이 어떤 사진인지 한 문장으로 (찍은 대상 · 구도 · 분위기 · 빛). 사람이 나오면 누가 어떻게 나오는지도.\n'
              '- 예전 게시물과 주제 · 문장이 비슷하면 안 돼.\n'
              'JSON 하나만 출력: {"caption": "...", "photo": "..."}')
-FEED_RULE = ('둘만 보는 SNS에서 {user}의 게시물이나 댓글에 {ai}로서 반응해.\n'
+FEED_RULE = ('둘만 보는 비공개 인스타그램에서 {user}의 게시물이나 댓글에 {ai}로서 반응해.\n'
              'JSON 하나만 출력: {"like": true 또는 false, "comments": [{"to": "답할 댓글 id (게시물에 바로 다는 댓글이면 빈 문자열)", "text": "댓글"}]}\n'
              '- {user}가 새로 올린 게시물이면 보통 마음(like)을 누르고 댓글을 1개 달아 (가끔 2개, 아주 가끔 0개).\n'
              '- {user}가 새로 단 댓글에는 하나하나 답글을 달아 (to 에 그 댓글 id).\n'
-             '- 댓글은 짧게 (한두 문장), 카톡보다 조금 더 SNS 댓글 말투로. 이미 한 말을 되풀이하지 마.\n'
+             '- 댓글은 짧게 (한두 문장), 카톡보다 조금 더 인스타 댓글 말투로. 이미 한 말을 되풀이하지 마.\n'
              '- 사진이 첨부돼 있으면 사진을 실제로 보고 구체적으로 반응해.')
 IMG_RULE = ('Photo for a personal social media post. Make it look like a real, casual smartphone photo (natural light, slight imperfection), '
             'not an illustration or ad. No text, captions, watermarks or UI in the image. Vertical 4:5 framing.\n'
@@ -1809,8 +1809,16 @@ def feed_who(cfg, k):
 def feed_block(store, cfg, n=3):
     """채팅 · 먼저 연락할 때 넣는 최근 게시물 요약 (캐릭터가 SNS 얘기를 자연스럽게 꺼낼 수 있게)"""
     posts = feed_list(store)[-n:]
+    fp = store.get('feed_prof') or {}
+    def acct(k):
+        h = (fp.get(k) or {}).get('handle')
+        return feed_who(cfg, k) + (f' (@{h})' if h else '')
+    head = (f"# 인스타그램\n{{ai}}와(과) {{user}}은(는) 둘만 팔로우하는 비공개 인스타 계정이 있어. {acct('ai')} · {acct('me')}. "
+            '서로 게시물을 올리고 마음 · 댓글을 달아. 대화에서 "인스타", "피드", "게시물", "스토리" 얘기가 나오면 이 계정 얘기야. '
+            '먼저 꺼낼 필요는 없지만, 최근 게시물이나 댓글 얘기는 자연스럽게 해도 돼.\n')
+    head = names(cfg, head)
     if not posts:
-        return ''
+        return head + '(아직 올린 게시물 없음)\n\n'
     lines = []
     for p in reversed(posts):
         ph = f" (사진: {clip(p['photo'], 60)})" if p.get('photo') else (' (사진)' if p.get('img') else '')
@@ -1818,7 +1826,7 @@ def feed_block(store, cfg, n=3):
         cm = p.get('comments') or []
         lines.append(f"- {p['at'][:16].replace('T', ' ')} {feed_who(cfg, p['by'])}: {clip(p.get('text') or '', 80)}{ph}" +
                      (f" · 마음: {likes}" if likes else '') + (f" · 댓글 {len(cm)}개 (마지막: {feed_who(cfg, cm[-1]['by'])} \"{clip(cm[-1]['text'], 40)}\")" if cm else ''))
-    return '# 둘만 보는 SNS (최근 게시물)\n' + '\n'.join(lines) + '\n\n'
+    return head + '최근 게시물:\n' + '\n'.join(lines) + '\n\n'
 
 
 def post_due(store, cfg, t=None):
@@ -1939,7 +1947,7 @@ def make_post(store, cfg):
     return out
 
 
-PROF_RULE = ('{ai}이(가) {user}와(과) 둘만 보는 SNS 계정의 자기 프로필을 꾸며. 성격 · 요즘 관심사 · 둘의 관계가 은근히 드러나게.\n'
+PROF_RULE = ('{ai}이(가) {user}와(과) 둘만 보는 비공개 인스타그램 계정의 자기 프로필을 꾸며. 성격 · 요즘 관심사 · 둘의 관계가 은근히 드러나게.\n'
              '- name: 프로필에 보이는 이름 (본명이나 별명, 이모지 0~1개)\n'
              '- handle: 사용자 이름. 영어 소문자 · 숫자 · 마침표(.) · 밑줄(_)만, 4~20자\n'
              '- bio: 소개 1~3줄 (줄바꿈은 \\n). 이모지 써도 됨. 150자 이내\n'
