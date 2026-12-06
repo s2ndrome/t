@@ -440,12 +440,19 @@ async function build() {
   w.refreshAfterDate = new Date(Date.now() + 5 * 60000);
   const fam = config.widgetFamily || 'large';
   FAM = fam === 'extraLarge' ? 'large' : fam;
-  const k = await key();
+  let k = await key();
   if (!k) { txt(w, 'Scriptable 앱에서 이 스크립트를 한 번 실행해 열쇠를 넣어 주세요', 12, C.sub); return w; }
   let d;
+  let m = '';
   try { d = await loadData(k); } catch (e) {
-    const m = String(e.message || e);
-    if (m.indexOf('열쇠') >= 0 && !config.runsInWidget) { try { Keychain.remove(KC); } catch (x) {} }   // 틀린 열쇠는 지우고 다음 ▶︎ 때 다시 물어봄
+    m = String(e.message || e);
+    if (m.indexOf('열쇠') >= 0 && !config.runsInWidget) {   // 앱에서 ▶︎: 틀린 열쇠는 지우고 바로 다시 물어본 뒤 한 번 더
+      try { Keychain.remove(KC); } catch (x) {}
+      const k2 = await askKey();
+      if (k2) { try { d = await loadData(k2); k = k2; } catch (e2) { m = String(e2.message || e2); if (m.indexOf('열쇠') >= 0) { try { Keychain.remove(KC); } catch (x) {} } } }
+    }
+  }
+  if (!d) {
     txt(w, '불러오지 못했어요\n' + m.slice(0, 60) + (m.indexOf('열쇠') >= 0 ? '\nScriptable에서 ▶︎ 눌러 열쇠를 다시 넣어 주세요' : ''), 12, C.sub); return w;
   }
   useColors(d.colors); w.backgroundColor = C.bg; paint(w);
