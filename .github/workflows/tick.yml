@@ -61,6 +61,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run ai.yml --ref main -f k=song
+      # 피드: 캐릭터가 게시물 올릴 때 (하루 0~2개쯤, 밤엔 안 올림)
+      - name: post
+        if: steps.check.outputs.post == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ai.yml --ref main -f k=post
       # 위젯 (Scriptable): 사이트에서 바꾼 할 일 · 날씨를 반영. 바뀐 게 있을 때만 올림
       - name: widget
         env:

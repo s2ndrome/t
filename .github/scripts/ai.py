@@ -310,6 +310,9 @@ DEFAULTS = {
     'short_chars': 150,
     'web_search': False,
     'nudge': False,
+    'feed_auto': True,
+    'feed_img': False,
+    'feed_img_models': '',
     'nudge_hours': 6,
     'nudge_quiet': '0-8',
     'nudge_max': 2,
@@ -1204,7 +1207,7 @@ def make_chat(store, cfg):
     turns = chat_turns(store, cfg, int(C(cfg, 'history')), pending)
     # 대화 자체는 주고받기로 넘기고, 상황·기억·쓰는 법은 시스템 쪽 뒷부분(매번 바뀌는 곳)에
     prompt = (fix_josa(f"# 지금\n{date_label(day)} {t.strftime('%H:%M')}. 너는 {C(cfg, 'ai_name')}이고, 지금 {u}와(과) 카톡 중이야. 마지막에 온 {u}의 메시지에 이어서 답장해.\n\n") +
-              weather_block(cfg) + couple_block(store, cfg) + todo_block(store, cfg) +
+              weather_block(cfg) + couple_block(store, cfg) + todo_block(store, cfg) + feed_block(store, cfg) +
               f"# 기억 (지금까지 알게 된 것)\n{memory(store)}\n\n"
               f"# 최근 편지\n{clip((store['letters'].get(max(store['letters'] or [''])) or {}).get('body'), 400) or '(없음)'}\n\n"
               f"{recent_rp(store, cfg)}"
@@ -1531,7 +1534,7 @@ def make_nudge(store, cfg, decided=False):
     rule = P(cfg, 'nudge', NUDGE_FREE_RULE if free else NUDGE_RULE)
     if str(C(cfg, 'call_ai')) != 'off':
         rule += '\n' + CALL_RULE
-    prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}. {situation}\n\n") + weather_block(cfg) + couple_block(store, cfg) + todo_block(store, cfg) +
+    prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}. {situation}\n\n") + weather_block(cfg) + couple_block(store, cfg) + todo_block(store, cfg) + feed_block(store, cfg) +
               f"# 기억\n{memory(store)}\n\n# 마지막 대화\n{history(store, cfg)}\n\n"
               f"# 쓰는 법\n{names(cfg, rule)}\n"
               f"- 말풍선마다 줄을 바꿔. 메시지 본문만. 이번엔 말풍선 {random.choice([1, 1, 2, 2, 3])}개 정도.\n"
@@ -1774,6 +1777,248 @@ def make_status(store, cfg):
     return {'status': {'text': line, 'at': stamp(t), 'next': status_next(t), 'model': model}}
 
 
+# ---------------------------------------------------------------- SNS (피드): 나와 캐릭터만 보는 비밀 계정
+# 게시물 · 마음(하트) · 댓글 · 답글. 캐릭터는 하루 0~2개쯤 올리고, 내 게시물 · 댓글에는 반응함
+FEED_MAX = 200
+IMG_MODELS = ['gemini-nano-banana-2.1', 'gemini-3.1-flash-image', 'gemini-3-pro-image', 'gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image']
+POST_RULE = ('{ai}이(가) {user}와(과) 둘이서만 보는 SNS 계정에 게시물을 하나 올려. 지금 시각 · 날씨 · 하는 일 · 최근 대화에 어울리는 일상 '
+             '(먹은 것, 간 곳, 본 것, 셀카, {user} 생각, 같이 한 일 등). 꾸며 낸 티가 나지 않게, 진짜 사람이 올리는 것처럼.\n'
+             '- caption: 게시물 글. 1~3문장, SNS 말투. 해시태그는 0~3개 (안 써도 됨).\n'
+             '- photo: 같이 올린 사진이 어떤 사진인지 한 문장으로 (찍은 대상 · 구도 · 분위기 · 빛). 사람이 나오면 누가 어떻게 나오는지도.\n'
+             '- 예전 게시물과 주제 · 문장이 비슷하면 안 돼.\n'
+             'JSON 하나만 출력: {"caption": "...", "photo": "..."}')
+FEED_RULE = ('둘만 보는 SNS에서 {user}의 게시물이나 댓글에 {ai}로서 반응해.\n'
+             'JSON 하나만 출력: {"like": true 또는 false, "comments": [{"to": "답할 댓글 id (게시물에 바로 다는 댓글이면 빈 문자열)", "text": "댓글"}]}\n'
+             '- {user}가 새로 올린 게시물이면 보통 마음(like)을 누르고 댓글을 1개 달아 (가끔 2개, 아주 가끔 0개).\n'
+             '- {user}가 새로 단 댓글에는 하나하나 답글을 달아 (to 에 그 댓글 id).\n'
+             '- 댓글은 짧게 (한두 문장), 카톡보다 조금 더 SNS 댓글 말투로. 이미 한 말을 되풀이하지 마.\n'
+             '- 사진이 첨부돼 있으면 사진을 실제로 보고 구체적으로 반응해.')
+IMG_RULE = ('Photo for a personal social media post. Make it look like a real, casual smartphone photo (natural light, slight imperfection), '
+            'not an illustration or ad. No text, captions, watermarks or UI in the image. Vertical 4:5 framing.\n'
+            'Scene: {desc}')
+
+
+def feed_list(store):
+    return store.get('feed') or []
+
+
+def feed_who(cfg, k):
+    return C(cfg, 'ai_name') if k == 'ai' else C(cfg, 'user_name')
+
+
+def feed_block(store, cfg, n=3):
+    """채팅 · 먼저 연락할 때 넣는 최근 게시물 요약 (캐릭터가 SNS 얘기를 자연스럽게 꺼낼 수 있게)"""
+    posts = feed_list(store)[-n:]
+    if not posts:
+        return ''
+    lines = []
+    for p in reversed(posts):
+        ph = f" (사진: {clip(p['photo'], 60)})" if p.get('photo') else (' (사진)' if p.get('img') else '')
+        likes = ', '.join(feed_who(cfg, x) for x in p.get('likes') or [])
+        cm = p.get('comments') or []
+        lines.append(f"- {p['at'][:16].replace('T', ' ')} {feed_who(cfg, p['by'])}: {clip(p.get('text') or '', 80)}{ph}" +
+                     (f" · 마음: {likes}" if likes else '') + (f" · 댓글 {len(cm)}개 (마지막: {feed_who(cfg, cm[-1]['by'])} \"{clip(cm[-1]['text'], 40)}\")" if cm else ''))
+    return '# 둘만 보는 SNS (최근 게시물)\n' + '\n'.join(lines) + '\n\n'
+
+
+def post_due(store, cfg, t=None):
+    """캐릭터가 게시물 올릴 때 (하루 0~2개쯤: 10~30시간 간격, 밤엔 안 올림)"""
+    if not C(cfg, 'feed_auto'):
+        return False
+    t = t or now()
+    if not 9 <= t.hour < 23:
+        return False
+    nx = store.get('feed_next')
+    if not nx:
+        return True
+    try:
+        return t >= datetime.fromisoformat(nx)
+    except ValueError:
+        return True
+
+
+def post_next(t=None):
+    return stamp((t or now()) + timedelta(seconds=random.randint(10 * 3600, 30 * 3600)))
+
+
+def img_models(cfg):
+    raw = str(C(cfg, 'feed_img_models') or '').replace('，', ',')
+    out = [x.strip() for x in re.split(r'[\n,]', raw) if x.strip()]
+    return list(dict.fromkeys(out or IMG_MODELS))
+
+
+def gemini_image(cfg, desc, ref=None):
+    """나노바나나 등 Gemini 이미지 모델로 사진 한 장 → (bytes, 모델) | (None, '')
+    ref: 캐릭터 프로필 사진 (사진에 캐릭터가 나올 때 같은 사람으로 보이게)"""
+    if os.environ.get('AI_MOCK'):
+        return (base64.b64decode(os.environ['AI_MOCK_IMG']), 'mock') if os.environ.get('AI_MOCK_IMG') else (None, '')
+    parts = [{'text': IMG_RULE.replace('{desc}', desc)}]
+    if ref:
+        parts = [{'inlineData': {'mimeType': 'image/jpeg', 'data': ref}},
+                 {'text': f"The person in this reference image is {C(cfg, 'ai_name')}. If {C(cfg, 'ai_name')} appears in the photo, keep the same face and look. "
+                          "If the scene does not show them, ignore the reference."}] + parts
+    body = {'contents': [{'role': 'user', 'parts': parts}],
+            'generationConfig': {'responseModalities': ['TEXT', 'IMAGE'], 'imageConfig': {'aspectRatio': '4:5'}},
+            'safetySettings': SAFETY}
+    errors = []
+    for model in img_models(cfg):
+        for name, kind, cred in api_keys():
+            url, head = endpoint(kind, cred, model)
+            req = urllib.request.Request(url, data=json.dumps(body).encode(), method='POST', headers={'Content-Type': 'application/json', **head})
+            try:
+                with urllib.request.urlopen(req, timeout=180) as r:
+                    data = json.loads(r.read())
+                for p in ((data.get('candidates') or [{}])[0].get('content') or {}).get('parts') or []:
+                    d = p.get('inlineData') or p.get('inline_data')
+                    if d and d.get('data'):
+                        return base64.b64decode(d['data']), model
+                errors.append(f'{model} {name}: 그림 없음')
+                break                                 # 거절이면 다른 키로 해도 같음 → 다음 모델
+            except urllib.error.HTTPError as e:
+                errors.append(f'{model} {name}: HTTP {e.code}')
+                if e.code in (400, 403, 404):
+                    break
+            except Exception as e:
+                errors.append(f'{model} {name}: {type(e).__name__}')
+    print('[이미지 못 만듦] ' + ' / '.join(errors[-6:]))      # 오류 종류만 (내용 아님)
+    return None, ''
+
+
+def profile_ref(cfg):
+    p = cfg.get('ai_photo') or ''
+    if not p:
+        return None
+    try:
+        with open(path(p), encoding='utf-8') as f:
+            return base64.b64encode(unseal(f.read())).decode()
+    except Exception:
+        return None
+
+
+def make_post(store, cfg):
+    t = now()
+    day = t.strftime('%Y-%m-%d')
+    retry = {'feed_next': stamp(t + timedelta(hours=3))}
+    olds = [p for p in feed_list(store) if p.get('by') == 'ai']
+    old_block = '\n'.join(f"- {p['at'][:10]} {clip(p.get('text') or '', 60)} (사진: {clip(p.get('photo') or '', 40)})" for p in reversed(olds[-15:])) or '(없음 — 이번이 처음)'
+    nw = store.get('now') or {}
+    now_line = ' · '.join(x for x in (nw.get('doing'), nw.get('place'), nw.get('mood')) if x)
+    when = f"{date_label(day)} {part_of_day(t.hour)} {t.strftime('%H:%M')}" + (' (주말)' if t.weekday() >= 5 else ' (평일)')
+    prompt = (fix_josa(f"# 지금 시각 (가장 중요)\n{when}\n\n") + weather_block(cfg, '사진 · 글이 이 실제 날씨와 맞게.') +
+              (f"# 지금 {C(cfg, 'ai_name')}의 모습\n{now_line}\n\n" if now_line else '') +
+              f"# 기억\n{memory(store)}\n\n# 최근 대화\n{history(store, cfg, 20, 3) or '(최근 대화 없음)'}\n\n"
+              f"# 예전에 올린 게시물 (최근 것이 위) — 이것들과 비슷하면 안 됨\n{old_block}\n\n"
+              f"# 할 일\n{names(cfg, P(cfg, 'post', POST_RULE))}\n" + note(cfg))
+    sp = system_prompt(cfg, scan_text(store, cfg))
+    d, model = {}, ''
+    for _ in range(2):
+        try:
+            text, model = gemini(models(cfg, 'light'), sp, prompt, think_level=think(cfg, 'chat'), **gen(cfg, 'chat'))
+            m = re.search(r'\{[\s\S]*\}', regex(cfg, text) or '')
+            d = json.loads(m.group(0)) if m else {}
+        except (SystemExit, Exception) as e:
+            print(f'[게시물 못 올림] {type(e).__name__}: {str(getattr(e, "code", "") or e)[:300]}')
+            return retry
+        cap = str(d.get('caption') or '').strip()
+        if cap and not any(too_similar(cap, p.get('text') or '') for p in olds[-30:]):
+            break
+        d = {}
+    cap, desc = clip(str(d.get('caption') or '').strip(), 500), clip(str(d.get('photo') or '').strip(), 300)
+    if not cap and not desc:
+        print('[게시물 못 올림] 빈 답이거나 예전 것과 너무 비슷함')
+        return retry
+    post = {'id': new_id('p'), 'by': 'ai', 'at': stamp(t), 'text': cap, 'photo': desc, 'likes': [], 'comments': [], 'model': model}
+    out = {'post_new': post, 'feed_next': post_next(t)}
+    if C(cfg, 'feed_img') and desc:
+        img, im = gemini_image(cfg, desc, profile_ref(cfg))
+        if img:
+            p = 'data/images/feed/' + os.urandom(10).hex() + '.enc'
+            post.update(img=p, img_model=im)
+            out['files'] = {p: seal(img)}             # 저장할 때 같이 씀 (실행 사이 최신본으로 바꿔도 안 사라지게)
+    log('[게시물 올림]')
+    return out
+
+
+def feed_pending(store):
+    """캐릭터가 아직 반응 안 한 것: 내 새 게시물 · 내 새 댓글"""
+    out = []
+    for p in feed_list(store):
+        seen = p.get('ai_at') or ''
+        new_c = [c for c in p.get('comments') or [] if c.get('by') == 'me' and c.get('at', '') > seen]
+        if (p.get('by') == 'me' and not seen) or new_c:
+            out.append((p, new_c))
+    return out[-3:]
+
+
+def make_feed(store, cfg):
+    todo = feed_pending(store)
+    if not todo:
+        log('[피드] 반응할 게 없어요')
+        return {}
+    sp = system_prompt(cfg, scan_text(store, cfg))
+    t = now()
+    res = []
+    for p, new_c in todo:
+        imgs = []
+        if p.get('img'):
+            try:
+                with open(path(p['img']), encoding='utf-8') as f:
+                    imgs = [('image/jpeg', base64.b64encode(unseal(f.read())).decode())]
+            except OSError:
+                log('[사진 못 읽음]')
+        ph = '(첨부한 사진)' if imgs else (f"(사진: {p['photo']})" if p.get('photo') else '(사진 없음)')
+        likes = ', '.join(feed_who(cfg, x) for x in p.get('likes') or []) or '(아직 없음)'
+        cms = '\n'.join(f"[{c['id']}] {feed_who(cfg, c['by'])}" + (f" (↳ {c['to']}에 답글)" if c.get('to') else '') + f": {c['text']}"
+                        for c in p.get('comments') or []) or '(아직 없음)'
+        news = (['- ' + feed_who(cfg, 'me') + '이(가) 이 게시물을 새로 올렸어'] if p.get('by') == 'me' and not p.get('ai_at') else []) + \
+               [f"- 새 댓글 [{c['id']}] {c['text']}" for c in new_c]
+        prompt = (fix_josa(f"# 지금\n{date_label(t.strftime('%Y-%m-%d'))} {t.strftime('%H:%M')}\n\n") +
+                  f"# 기억\n{memory(store)}\n\n# 최근 대화\n{history(store, cfg, 12, 2) or '(최근 대화 없음)'}\n\n"
+                  f"# 게시물 (올린 사람: {feed_who(cfg, p['by'])}, {p['at'][:16].replace('T', ' ')})\n글: {p.get('text') or '(글 없음)'}\n사진: {ph}\n마음: {likes}\n\n"
+                  f"# 댓글 (오래된 것부터, [id] 이름: 내용)\n{cms}\n\n# 새로 온 것 (여기에 반응)\n" + fix_josa('\n'.join(news)) + '\n\n'
+                  f"# 할 일\n{names(cfg, P(cfg, 'feed', FEED_RULE))}\n" + note(cfg))
+        try:
+            text, model = gemini(models(cfg, 'light'), sp, prompt, think_level=think(cfg, 'chat'), images=imgs, **gen(cfg, 'chat'))
+            m = re.search(r'\{[\s\S]*\}', regex(cfg, text) or '')
+            d = json.loads(m.group(0)) if m else {}
+        except (SystemExit, Exception) as e:
+            print(f'[피드 반응 못 함] {type(e).__name__}: {str(getattr(e, "code", "") or e)[:300]}')
+            continue
+        ids = {c['id'] for c in p.get('comments') or []}
+        cm = []
+        for c in (d.get('comments') if isinstance(d.get('comments'), list) else [])[:4]:
+            txt = clip(re.sub(r'\s+', ' ', str((c or {}).get('text') or '')).strip(), 300) if isinstance(c, dict) else ''
+            if txt:
+                to = str(c.get('to') or '').strip().strip('[]')
+                cm.append({'id': new_id('c'), 'by': 'ai', 'text': txt, 'at': stamp(), **({'to': to} if to in ids else {})})
+        upto = max([p['at']] + [c['at'] for c in new_c])
+        res.append({'pid': p['id'], 'like': bool(d.get('like')) and p.get('by') != 'ai', 'comments': cm, 'upto': upto})
+    return {'feed_ai': res} if res else {}
+
+
+def apply_feed(store, patch):
+    feed = store.setdefault('feed', [])
+    if patch.get('post_new') and not any(p['id'] == patch['post_new']['id'] for p in feed):
+        feed.append(patch['post_new'])
+    for f in patch.get('feed_ai') or []:
+        p = next((x for x in feed if x['id'] == f['pid']), None)
+        if not p:
+            continue
+        if f.get('like') and 'ai' not in (p.get('likes') or []):
+            p.setdefault('likes', []).append('ai')
+        ids = {c['id'] for c in p.get('comments') or []}
+        p.setdefault('comments', []).extend(c for c in f.get('comments') or [] if c['id'] not in ids)
+        p['ai_at'] = max(p.get('ai_at') or '', f.get('upto') or '')
+    if patch.get('feed_next'):
+        store['feed_next'] = patch['feed_next']
+    for p, txt in (patch.get('files') or {}).items():
+        if p.startswith('data/images/feed/') and p.endswith('.enc') and '..' not in p:
+            os.makedirs(os.path.dirname(path(p)), exist_ok=True)
+            with open(path(p), 'w', encoding='utf-8') as f:
+                f.write(txt)
+    store['feed'] = feed[-FEED_MAX:]
+
+
 # ---------------------------------------------------------------- 알림 (웹 푸시: 저장이 끝난 뒤 등록된 기기로)
 PUSH = 'data/push.json'
 
@@ -1797,6 +2042,12 @@ def notify(patch):
         body, tag = '✉ 편지에 답글이 왔어요', 'letter'
     elif patch.get('rp'):
         body, tag = clip(re.sub(r'\*[^*]*\*', '', patch['rp'][0]['text']).strip() or '…', 80), 'rp'
+    elif patch.get('post_new'):
+        body, tag = fix_josa(f"📷 {C(cfg, 'ai_name')}이(가) 새 게시물을 올렸어요"), 'feed'
+    elif any(f.get('comments') for f in patch.get('feed_ai') or []):
+        body, tag = fix_josa(f"💬 {C(cfg, 'ai_name')}: " + clip(next(f['comments'][-1]['text'] for f in patch['feed_ai'] if f.get('comments')), 80)), 'feed'
+    elif any(f.get('like') for f in patch.get('feed_ai') or []):
+        body, tag = fix_josa(f"♥ {C(cfg, 'ai_name')}이(가) 게시물에 마음을 눌렀어요"), 'feed'
     else:
         return
     from cryptography.hazmat.primitives import serialization
@@ -1816,7 +2067,7 @@ def notify(patch):
         for sub in subs:
             msg = one if sub.get('preview', True) else '새 메시지가 왔어요'
             t = f'{base}-{i}' if len(bodies) > 1 or tag == 'chat' else tag
-            payload = json.dumps({'title': C(cfg, 'ai_name'), 'body': clip(msg, 180), 'tag': t, 'url': './', 'badge': i + 1}, ensure_ascii=False)
+            payload = json.dumps({'title': C(cfg, 'ai_name'), 'body': clip(msg, 180), 'tag': t, 'url': './#feed' if tag == 'feed' else './', 'badge': i + 1}, ensure_ascii=False)
             try:
                 webpush({'endpoint': sub['endpoint'], 'keys': sub['keys']}, payload, vapid_private_key=vapid,
                         vapid_claims={'sub': f'https://{owner}.github.io' if owner else 'https://github.com'}, ttl=86400, timeout=20)
@@ -2170,6 +2421,7 @@ def apply(store, patch):
         y = next((y for y in mine if y['text'].strip() == d.strip()), None) or next((y for y in mine if too_similar(y['text'], d)), None)
         if y:
             y.update(done=True, done_at=stamp(), done_by='ai')
+    apply_feed(store, patch)
     archive(store['chat'])                       # 지난달까지 대화는 월별 기록으로 (지워지기 전에)
     cut = (now() - timedelta(days=KEEP_DAYS)).strftime('%Y-%m-%d')
     store['chat'] = sorted((r for r in store['chat'] if r['at'][:10] >= cut), key=lambda r: r['at'])
@@ -2182,7 +2434,7 @@ def apply(store, patch):
 def main():
     global TZ
     ap = argparse.ArgumentParser()
-    ap.add_argument('mode', choices=['run', 'chat', 'letter', 'reply', 'memory', 'nudge', 'ping', 'rp', 'call', 'tick', 'apply', 'notify', 'status', 'widget', 'now', 'song'])
+    ap.add_argument('mode', choices=['run', 'chat', 'letter', 'reply', 'memory', 'nudge', 'ping', 'rp', 'call', 'tick', 'apply', 'notify', 'status', 'widget', 'now', 'song', 'feed', 'post'])
     ap.add_argument('--action', default='reply')
     ap.add_argument('patch', nargs='?')
     ap.add_argument('--date', default='')
@@ -2193,14 +2445,14 @@ def main():
     if a.mode == 'run' and not (os.environ.get('Q') or '').strip():
         a.mode = 'nudge'            # tick 이 보내기로 정했거나(K=nudge), 요청 없는 실행 → 먼저 연락
         decided = os.environ.get('K') == 'nudge'
-        if os.environ.get('K') in ('status', 'now', 'song'):
+        if os.environ.get('K') in ('status', 'now', 'song', 'post'):
             a.mode = os.environ['K']    # tick: 상태메시지 / 위젯의 '지금' 바꿀 때가 됨
     if a.mode == 'run':             # 사이트가 보낸 요청 (암호화돼 있어서 기록엔 무슨 요청인지 안 보임)
         try:
             q = json.loads(unseal(os.environ.get('Q') or ''))
         except Exception:
             sys.exit('요청을 풀지 못했어요. 사이트의 열쇠와 Secret VAULT_KEY 가 같은지 확인해 주세요.')
-        a.mode = q.get('mode') if q.get('mode') in ('chat', 'letter', 'reply', 'memory', 'ping', 'rp', 'call', 'status', 'now', 'song') else 'chat'
+        a.mode = q.get('mode') if q.get('mode') in ('chat', 'letter', 'reply', 'memory', 'ping', 'rp', 'call', 'status', 'now', 'song', 'feed', 'post') else 'chat'
         a.action = str(q.get('action') or 'reply')
         a.hint = str(q.get('hint') or '')[:400]
         a.date = str(q.get('date') or '')
@@ -2270,9 +2522,10 @@ def run_mode(a, store, cfg, decided):
         st = not go and status_due(store, cfg)       # 먼저 연락이랑 겹치면 상태메시지는 다음 확인 때
         nw = not go and not st and now_due(store, cfg)
         sg = not go and not st and not nw and song_due(store, cfg)
+        ps = not go and not st and not nw and not sg and post_due(store, cfg)
         if a.out:
             with open(a.out, 'a', encoding='utf-8') as f:
-                f.write(f"go={'1' if go else '0'}\nstatus={'1' if st else '0'}\nnow={'1' if nw else '0'}\nsong={'1' if sg else '0'}\n")
+                f.write(f"go={'1' if go else '0'}\nstatus={'1' if st else '0'}\nnow={'1' if nw else '0'}\nsong={'1' if sg else '0'}\npost={'1' if ps else '0'}\n")
         return 'tick'
     elif a.mode == 'ping':
         patch = {'ping': True}
@@ -2282,6 +2535,10 @@ def run_mode(a, store, cfg, decided):
         patch = make_now(store, cfg)
     elif a.mode == 'song':
         patch = make_song(store, cfg)
+    elif a.mode == 'feed':
+        patch = make_feed(store, cfg)
+    elif a.mode == 'post':
+        patch = make_post(store, cfg)
     elif a.mode == 'rp':
         patch = make_rp(store, cfg, a.action, getattr(a, 'hint', ''))
     elif a.mode == 'call':
