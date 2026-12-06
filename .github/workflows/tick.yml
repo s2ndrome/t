@@ -67,6 +67,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run ai.yml --ref main -f k=post
+      # 피드: 내 게시물 · 댓글에 캐릭터가 아직 반응 안 했으면
+      - name: feed
+        if: steps.check.outputs.feed == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ai.yml --ref main -f k=feed
       # 위젯 (Scriptable): 사이트에서 바꾼 할 일 · 날씨를 반영. 바뀐 게 있을 때만 올림
       - name: widget
         env:

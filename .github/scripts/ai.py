@@ -797,6 +797,10 @@ REACT = re.compile(r'\[\s*반응\s*[:：]\s*([^\]\s|>]+)\s*(?:[|>]\s*([^\]]*?))?
 REACT_KEY = {'하트': 'heart', '좋아요': 'like', '체크': 'check', '웃겨요': 'laugh', '웃김': 'laugh', '놀라워요': 'wow', '놀람': 'wow', '슬퍼요': 'sad', '슬픔': 'sad',
              '싫어요': 'dislike', '하하': 'haha', '강조': 'emph', '물음표': 'ask'}
 REACT_NAME = {v: k for k, v in reversed(list(REACT_KEY.items()))}
+FEED_CMD = re.compile(r'\[\s*인스타\s*(댓글|마음)\s*(?:[:：]\s*([^\]]*))?\]')
+FEED_CMD_RULE = ('- 채팅하다가 {user}의 인스타 게시물에 진짜로 댓글을 달려면 한 줄을 통째로 [인스타댓글: 댓글 내용] 으로, 마음을 누르려면 [인스타마음] 으로 써 '
+                 '({user}의 가장 최근 게시물에 달려). 이 줄은 채팅에 안 보이고 인스타에 바로 달려.\n'
+                 '- 이렇게 쓰지 않았으면 "댓글 달았어", "마음 눌렀어"라고 말하지 마. 인스타 목록에 없는 댓글 · 마음은 아직 안 한 거야.')
 REACT_RULE = ('- 진짜 메신저처럼 {user}의 말풍선에 반응을 달 수 있어: 한 줄을 통째로 [반응: {set}] 처럼 써 (마지막 메시지에 달림). '
               '다른 말풍선에 달고 싶으면 [반응: 하트 | 그 말풍선의 앞 몇 글자] 처럼 써. '
               '귀엽거나 웃기거나 고맙거나 슬픈 말엔 편하게 자주 달아도 돼 (한 번에 한두 개). 반응만 하고 답장을 안 써도 돼 (대화가 자연스럽게 끝나는 말일 때).\n'
@@ -1219,6 +1223,7 @@ def make_chat(store, cfg):
               f"{reply_style(cfg, pending, target)}"
               f"{names(cfg, P(cfg, 'photo', PHOTO_RULE))}" + (f"\n{names(cfg, PAY_RULE)}" if PAY_ON[0] else '') + names(cfg, sticker_rule()) + names(cfg, SONG_SHARE_RULE) + '\n' + names(cfg, GIFT_RULE)
               + '\n' + names(cfg, REACT_RULE.replace('{set}', REACT_SET[IMSG[0]]))
+              + (f"\n{names(cfg, FEED_CMD_RULE)}" if feed_cmd_target(store) else '')
               + (f"\n{names(cfg, CALL_RULE)}" if str(C(cfg, 'call_ai')) != 'off' else ''))
     if imgs:
         prompt += fix_josa(f'\n- {u}이(가) 사진을 보냈어 (첨부). 사진을 직접 보고 그 내용에 맞게 반응해.')
@@ -1251,6 +1256,8 @@ def make_chat(store, cfg):
     text = regex(cfg, text)
     rx = [(REACT_KEY.get(x, x), q) for x, q in REACT.findall(text) if REACT_KEY.get(x) or not re.search(r'[\w가-힣]', x)]
     text = REACT.sub('', text).strip()
+    fcmd = FEED_CMD.findall(text)
+    text = re.sub(r'\n{2,}', '\n', FEED_CMD.sub('', text)).strip()
     at = stamp()
     patch = {'chat': [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model} for b in stk_keep(bubbles(cfg, text))] if text or not rx else [],
              'answered_upto': max(r['at'] for r in pending)}
@@ -1265,6 +1272,9 @@ def make_chat(store, cfg):
                 patch['react'][rid] = v[:8]
     patch.update(todo_patch(patch['chat']))
     patch.update(song_patch(pending, patch['chat']))
+    fa = feed_cmd_patch(store, fcmd)
+    if fa:
+        patch['feed_ai'] = fa
     mem = make_memory(store, cfg, extra_chat=patch['chat'])
     if mem:
         patch.update(mem)
@@ -1825,8 +1835,32 @@ def feed_block(store, cfg, n=3):
         likes = ', '.join(feed_who(cfg, x) for x in p.get('likes') or [])
         cm = p.get('comments') or []
         lines.append(f"- {p['at'][:16].replace('T', ' ')} {feed_who(cfg, p['by'])}: {clip(p.get('text') or '', 80)}{ph}" +
-                     (f" · 마음: {likes}" if likes else '') + (f" · 댓글 {len(cm)}개 (마지막: {feed_who(cfg, cm[-1]['by'])} \"{clip(cm[-1]['text'], 40)}\")" if cm else ''))
-    return head + '최근 게시물:\n' + '\n'.join(lines) + '\n\n'
+                     (f" · 마음: {likes}" if likes else '') + (f" · 댓글 {len(cm)}개 (마지막: {feed_who(cfg, cm[-1]['by'])} \"{clip(cm[-1]['text'], 40)}\")" if cm else '') +
+                     ''.join(f" · {feed_who(cfg, 'ai')}의 댓글: \"{clip(c['text'], 40)}\"" for c in cm[:-1] if c.get('by') == 'ai')[-200:])
+    return head + '최근 게시물 (여기 적힌 것만 실제로 있어):\n' + '\n'.join(lines) + '\n\n'
+
+
+def feed_cmd_target(store):
+    """채팅에서 [인스타댓글] · [인스타마음]이 달릴 게시물: 내 가장 최근 게시물"""
+    return next((p for p in reversed(feed_list(store)) if p.get('by') == 'me'), None)
+
+
+def feed_cmd_patch(store, cmds):
+    p = feed_cmd_target(store)
+    if not p or not cmds:
+        return []
+    like, cm = False, []
+    for kind, txt in cmds[:3]:
+        txt = clip(re.sub(r'\s+', ' ', txt or '').strip(), 300)
+        if kind == '마음':
+            like = True
+        elif txt:
+            cm.append({'id': new_id('c'), 'by': 'ai', 'text': txt, 'at': stamp()})
+    if not like and not cm:
+        return []
+    log('[채팅에서 인스타 반응]')
+    # 새 게시물에 아직 반응 전이면 이걸로 반응한 걸로 침 (피드 쪽에서 또 달지 않게)
+    return [{'pid': p['id'], 'like': like, 'comments': cm, 'upto': p.get('ai_at') or p['at']}]
 
 
 def post_due(store, cfg, t=None):
@@ -1987,6 +2021,16 @@ def feed_pending(store):
     return out[-3:]
 
 
+def feed_due(store, wait=90):
+    """tick: 반응 안 한 게 있고 앱이 먼저 처리할 틈(1분 반)이 지났으면"""
+    cut = stamp(now() - timedelta(seconds=wait))
+    for p, new_c in feed_pending(store):
+        last = max([p['at']] + [c['at'] for c in new_c])
+        if last <= cut:
+            return True
+    return False
+
+
 def make_feed(store, cfg):
     todo = feed_pending(store)
     if not todo:
@@ -2014,12 +2058,18 @@ def make_feed(store, cfg):
                   f"# 게시물 (올린 사람: {feed_who(cfg, p['by'])}, {p['at'][:16].replace('T', ' ')})\n글: {p.get('text') or '(글 없음)'}\n사진: {ph}\n마음: {likes}\n\n"
                   f"# 댓글 (오래된 것부터, [id] 이름: 내용)\n{cms}\n\n# 새로 온 것 (여기에 반응)\n" + fix_josa('\n'.join(news)) + '\n\n'
                   f"# 할 일\n{names(cfg, P(cfg, 'feed', FEED_RULE))}\n" + note(cfg))
-        try:
-            text, model = gemini(models(cfg, 'light'), sp, prompt, think_level=think(cfg, 'chat'), images=imgs, **gen(cfg, 'chat'))
-            m = re.search(r'\{[\s\S]*\}', regex(cfg, text) or '')
-            d = json.loads(m.group(0)) if m else {}
-        except (SystemExit, Exception) as e:
-            print(f'[피드 반응 못 함] {type(e).__name__}: {str(getattr(e, "code", "") or e)[:300]}')
+        d = None
+        for _ in range(2):                            # JSON 이 깨져 오면 한 번 더
+            try:
+                text, model = gemini(models(cfg, 'light'), sp, prompt, think_level=think(cfg, 'chat'), images=imgs, **gen(cfg, 'chat'))
+                m = re.search(r'\{[\s\S]*\}', regex(cfg, text) or '')
+                d = json.loads(m.group(0)) if m else None
+            except (SystemExit, Exception) as e:
+                print(f'[피드 반응 못 함] {type(e).__name__}')
+                SPENT.clear()
+            if isinstance(d, dict):
+                break
+        if not isinstance(d, dict):
             continue
         ids = {c['id'] for c in p.get('comments') or []}
         cm = []
@@ -2484,7 +2534,7 @@ def main():
     if a.mode == 'run' and not (os.environ.get('Q') or '').strip():
         a.mode = 'nudge'            # tick 이 보내기로 정했거나(K=nudge), 요청 없는 실행 → 먼저 연락
         decided = os.environ.get('K') == 'nudge'
-        if os.environ.get('K') in ('status', 'now', 'song', 'post'):
+        if os.environ.get('K') in ('status', 'now', 'song', 'post', 'feed'):
             a.mode = os.environ['K']    # tick: 상태메시지 / 위젯의 '지금' 바꿀 때가 됨
     if a.mode == 'run':             # 사이트가 보낸 요청 (암호화돼 있어서 기록엔 무슨 요청인지 안 보임)
         try:
@@ -2562,9 +2612,10 @@ def run_mode(a, store, cfg, decided):
         nw = not go and not st and now_due(store, cfg)
         sg = not go and not st and not nw and song_due(store, cfg)
         ps = not go and not st and not nw and not sg and post_due(store, cfg)
+        fr = feed_due(store)                         # 내 게시물 · 댓글에 아직 반응 안 했으면 (앱을 바로 닫아도) 알아서 반응
         if a.out:
             with open(a.out, 'a', encoding='utf-8') as f:
-                f.write(f"go={'1' if go else '0'}\nstatus={'1' if st else '0'}\nnow={'1' if nw else '0'}\nsong={'1' if sg else '0'}\npost={'1' if ps else '0'}\n")
+                f.write(f"go={'1' if go else '0'}\nstatus={'1' if st else '0'}\nnow={'1' if nw else '0'}\nsong={'1' if sg else '0'}\npost={'1' if ps else '0'}\nfeed={'1' if fr else '0'}\n")
         return 'tick'
     elif a.mode == 'ping':
         patch = {'ping': True}
