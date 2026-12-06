@@ -349,6 +349,12 @@ def P(cfg, k, d=''):
     return str((cfg.get('prompt') or {}).get(k) or d).strip()
 
 
+def P_plus(cfg, k, base):
+    """설정에 쓴 내용은 기본 규칙(답하는 형식 포함)을 덮지 않고 뒤에 덧붙임"""
+    extra = str((cfg.get('prompt') or {}).get(k) or '').strip()
+    return base + (f'\n- 추가로 지킬 것 (위의 JSON 형식은 그대로): {extra}' if extra else '')
+
+
 def models(cfg, kind):
     m = (cfg.get('models') or {})
     out = [x.strip() for x in (m.get(kind) or []) + ((m.get('light') if kind == 'main' else m.get('main')) or []) if x and x.strip()]
@@ -1950,7 +1956,7 @@ def make_post(store, cfg):
               (f"# 지금 {C(cfg, 'ai_name')}의 모습\n{now_line}\n\n" if now_line else '') +
               f"# 기억\n{memory(store)}\n\n# 최근 대화\n{history(store, cfg, 20, 3) or '(최근 대화 없음)'}\n\n"
               f"# 예전에 올린 게시물 (최근 것이 위) — 이것들과 비슷하면 안 됨\n{old_block}\n\n"
-              f"# 할 일\n{names(cfg, P(cfg, 'post', POST_RULE))}\n" + note(cfg))
+              f"# 할 일\n{names(cfg, P_plus(cfg, 'post', POST_RULE))}\n" + note(cfg))
     sp = system_prompt(cfg, scan_text(store, cfg))
     d, model = {}, ''
     for _ in range(2):
@@ -2024,6 +2030,8 @@ def feed_pending(store):
 def feed_due(store, wait=90):
     """tick: 반응 안 한 게 있고 앱이 먼저 처리할 틈(1분 반)이 지났으면"""
     cut = stamp(now() - timedelta(seconds=wait))
+    if (store.get('feed_try') or '') > stamp(now() - timedelta(minutes=20)):
+        return False                                 # 방금 해 봤는데 못 했으면 20분 쉬었다가
     for p, new_c in feed_pending(store):
         last = max([p['at']] + [c['at'] for c in new_c])
         if last <= cut:
@@ -2057,9 +2065,10 @@ def make_feed(store, cfg):
                   f"# 기억\n{memory(store)}\n\n# 최근 대화\n{history(store, cfg, 12, 2) or '(최근 대화 없음)'}\n\n"
                   f"# 게시물 (올린 사람: {feed_who(cfg, p['by'])}, {p['at'][:16].replace('T', ' ')})\n글: {p.get('text') or '(글 없음)'}\n사진: {ph}\n마음: {likes}\n\n"
                   f"# 댓글 (오래된 것부터, [id] 이름: 내용)\n{cms}\n\n# 새로 온 것 (여기에 반응)\n" + fix_josa('\n'.join(news)) + '\n\n'
-                  f"# 할 일\n{names(cfg, P(cfg, 'feed', FEED_RULE))}\n" + note(cfg))
+                  f"# 할 일\n{names(cfg, P_plus(cfg, 'feed', FEED_RULE))}\n" + note(cfg))
         d = None
         for _ in range(2):                            # JSON 이 깨져 오면 한 번 더
+            text = ''
             try:
                 text, model = gemini(models(cfg, 'light'), sp, prompt, think_level=think(cfg, 'chat'), images=imgs, **gen(cfg, 'chat'))
                 m = re.search(r'\{[\s\S]*\}', regex(cfg, text) or '')
@@ -2069,7 +2078,12 @@ def make_feed(store, cfg):
                 SPENT.clear()
             if isinstance(d, dict):
                 break
+            raw = re.sub(r'```\w*|```', '', regex(cfg, text or '') if text else '').strip()
+            if raw and not raw.startswith('{'):      # JSON 대신 댓글 글만 왔으면 그걸 댓글로
+                d = {'like': True, 'comments': [{'to': new_c[-1]['id'] if new_c else '', 'text': raw}]}
+                break
         if not isinstance(d, dict):
+            print('[피드 반응 못 함] 형식')
             continue
         ids = {c['id'] for c in p.get('comments') or []}
         cm = []
@@ -2080,7 +2094,7 @@ def make_feed(store, cfg):
                 cm.append({'id': new_id('c'), 'by': 'ai', 'text': txt, 'at': stamp(), **({'to': to} if to in ids else {})})
         upto = max([p['at']] + [c['at'] for c in new_c])
         res.append({'pid': p['id'], 'like': bool(d.get('like')) and p.get('by') != 'ai', 'comments': cm, 'upto': upto})
-    return {'feed_ai': res} if res else {}
+    return {'feed_ai': res} if res else {'feed_try': stamp()}
 
 
 def apply_feed(store, patch):
@@ -2098,6 +2112,8 @@ def apply_feed(store, patch):
         p['ai_at'] = max(p.get('ai_at') or '', f.get('upto') or '')
     if patch.get('feed_next'):
         store['feed_next'] = patch['feed_next']
+    if patch.get('feed_try'):
+        store['feed_try'] = patch['feed_try']
     for k, v in (patch.get('feed_prof') or {}).items():
         store.setdefault('feed_prof', {}).setdefault(k, {}).update(v)
     for p, txt in (patch.get('files') or {}).items():
