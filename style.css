@@ -1477,3 +1477,4 @@ span.rw-av { display: grid; place-items: center; background: #dfe9f1; color: #5d
 .fa-av.two .fd-av { width: 29px; height: 29px; }
 .fa-row p { font-size: 13px; }
 .fa-th { width: 40px; height: 40px; }
+.fc-at { font-style: normal; color: #00376b; font-weight: 500; }
