@@ -3048,6 +3048,7 @@
         var c = { id: uid('c'), by: 'me', text: v.slice(0, 500), at: stamp() };
         if (feedReply) c.to = feedReply;
         feedReply = null; feedDraft = '';
+        var ta1 = $('#fcIn'); if (ta1) { ta1.value = ''; ta1.style.height = ''; }      // 다시 그릴 때 옛 글이 되살아나지 않게
         var fp0 = fPost(pid);
         if (fp0 && fp0.fr) {
             actEdit(fp0, function (a) { a.comments = a.comments || []; if (!a.comments.some(function (x) { return x.id === c.id; })) a.comments.push(c); });
