@@ -1345,3 +1345,22 @@ span.rw-av { display: grid; place-items: center; background: #dfe9f1; color: #5d
 .fd-ring.sm.seen > .fd-av { box-shadow: none; }
 .fd-ring > .fd-av { margin: 2px; }
 .fd-ring.sm > .fd-av { margin: 1.5px; } .fd-ring.sm.seen > .fd-av { margin: 0; }
+/* 피드 친구 */
+.ff { padding: 2px 2px 20px; color: #0c1014; }
+.ff h4 { margin: 18px 0 8px; font-size: 14px; }
+.ff-sw { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid #efefef; }
+.ff-sw > span { flex: 1; } .ff-sw b { display: block; font-size: 14px; } .ff-sw small, .ff-t small { display: block; color: #737373; font-size: 12px; margin-top: 1px; }
+.ff-sw input { width: 20px; height: 20px; accent-color: #0095f6; }
+.ff-code { display: flex; align-items: center; gap: 6px; margin-top: 12px; background: #f5f5f5; border-radius: 10px; padding: 8px 8px 8px 12px; }
+.ff-code code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: #555; }
+.ff-code button { border: 0; border-radius: 8px; background: #0095f6; color: #fff; font-size: 13px; font-weight: 600; padding: 7px 10px; }
+.ff-code button + button { background: #efefef; color: #0c1014; }
+.ff-link { border: 0; background: none; color: #737373; font-size: 12px; padding: 8px 0 0; text-decoration: underline; }
+.ff-add { display: flex; flex-direction: column; gap: 8px; }
+.ff-add textarea { border: 1px solid #dbdbdb; border-radius: 10px; padding: 9px 11px; resize: none; outline: 0; font-size: 16px; }
+.ff-add .fd-share { margin: 0; }
+.ff-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
+.ff-t { flex: 1; min-width: 0; } .ff-t b { font-size: 13px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ff-row button { border: 0; border-radius: 8px; background: #efefef; font-size: 13px; font-weight: 600; padding: 7px 12px; color: #0c1014; }
+.ff-none { color: #737373; font-size: 13px; margin: 0; }
+.ff-note { color: #737373; font-size: 12px; line-height: 1.5; margin-top: 18px; }

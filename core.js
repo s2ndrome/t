@@ -278,7 +278,54 @@
         return cur.data;
     }
 
+    // ---------------------------------------------------------------- 피드 친구 (다른 사람 사이트와 게시물 주고받기)
+    //   공유 파일은 열쇠(vault)와 다른 "공유 열쇠"로 잠금 → 친구 코드를 받은 사람만 열 수 있음
+    var shareKeys = {};
+    async function aesOf(k) {
+        if (shareKeys[k]) return shareKeys[k];
+        var raw = unb64(k);
+        if (raw.length !== 32) throw Object.assign(new Error('친구 코드가 이상해요.'), { code: 'badshare' });
+        return (shareKeys[k] = await g.crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']));
+    }
+    async function sealWith(k, bytes) {
+        var iv = g.crypto.getRandomValues(new Uint8Array(12));
+        var ct = new Uint8Array(await g.crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, await aesOf(k), bytes));
+        var out = new Uint8Array(12 + ct.length); out.set(iv, 0); out.set(ct, 12);
+        return TXT + b64(out);
+    }
+    async function unsealWith(k, text) {
+        var raw = unb64(String(text).trim().slice(TXT.length));
+        return new Uint8Array(await g.crypto.subtle.decrypt({ name: 'AES-GCM', iv: raw.subarray(0, 12) }, await aesOf(k), raw.subarray(12)));
+    }
+    async function putFile(p, text) {          // 있으면 덮어쓰기 (겹치면 한 번 더)
+        for (var i = 0; i < 3; i++) {
+            var cur = null; try { cur = await readText(p); } catch (e) {}
+            try { return await putText(p, text, cur && cur.sha); }
+            catch (e) { if (e.status !== 409 && e.status !== 422) throw e; }
+        }
+    }
+    async function listDir(p) {
+        var res = await api('/contents/' + enc(p) + '?ref=' + BRANCH + '&t=' + Date.now(), { raw: true });
+        if (!res.ok) return [];
+        var j = await res.json(); return Array.isArray(j) ? j.map(function (x) { return x.name; }) : [];
+    }
+    // 다른 저장소(공개)의 파일 글자: 내 토큰으로 API → 안 되면 raw 주소
+    async function readOther(repo, branch, p) {
+        branch = branch || 'main';
+        try {
+            if (token()) {
+                var r = await fetch(API + repo + '/contents/' + enc(p) + '?ref=' + encodeURIComponent(branch) + '&t=' + Date.now(), {
+                    cache: 'no-store', headers: { Authorization: 'Bearer ' + token(), Accept: 'application/vnd.github.raw', 'X-GitHub-Api-Version': '2022-11-28' } });
+                if (r.ok) return await r.text();
+                if (r.status === 404) return null;
+            }
+        } catch (e) {}
+        try { var r2 = await fetch('https://raw.githubusercontent.com/' + repo + '/' + branch + '/' + enc(p) + '?t=' + Date.now(), { cache: 'no-store' }); if (r2.ok) return await r2.text(); } catch (e) {}
+        return null;
+    }
+
     g.Core = {
+        sealWith: sealWith, unsealWith: unsealWith, putFile: putFile, listDir: listDir, readOther: readOther, readText: readText, branch: function () { return BRANCH; },
         repo: function () { return OWNER + '/' + REPO; },
         ls: ls, restoreAuth: restoreAuth, idbPut: function (k, v) { return idb('readwrite', function (st) { return v ? st.put(v, k) : st.delete(k); }); },
         idbGet: function (k) { return idb('readonly', function (st) { return st.get(k); }); }, token: token, keyText: keyText, newKey: newKey, login: login, loginInfo: loginInfo, setLogin: setLogin,
