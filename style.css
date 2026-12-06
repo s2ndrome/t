@@ -1345,22 +1345,135 @@ span.rw-av { display: grid; place-items: center; background: #dfe9f1; color: #5d
 .fd-ring.sm.seen > .fd-av { box-shadow: none; }
 .fd-ring > .fd-av { margin: 2px; }
 .fd-ring.sm > .fd-av { margin: 1.5px; } .fd-ring.sm.seen > .fd-av { margin: 0; }
-/* 피드 친구 */
-.ff { padding: 2px 2px 20px; color: #0c1014; }
-.ff h4 { margin: 18px 0 8px; font-size: 14px; }
-.ff-sw { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid #efefef; }
-.ff-sw > span { flex: 1; } .ff-sw b { display: block; font-size: 14px; } .ff-sw small, .ff-t small { display: block; color: #737373; font-size: 12px; margin-top: 1px; }
-.ff-sw input { width: 20px; height: 20px; accent-color: #0095f6; }
-.ff-code { display: flex; align-items: center; gap: 6px; margin-top: 12px; background: #f5f5f5; border-radius: 10px; padding: 8px 8px 8px 12px; }
-.ff-code code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: #555; }
-.ff-code button { border: 0; border-radius: 8px; background: #0095f6; color: #fff; font-size: 13px; font-weight: 600; padding: 7px 10px; }
-.ff-code button + button { background: #efefef; color: #0c1014; }
-.ff-link { border: 0; background: none; color: #737373; font-size: 12px; padding: 8px 0 0; text-decoration: underline; }
-.ff-add { display: flex; flex-direction: column; gap: 8px; }
-.ff-add textarea { border: 1px solid #dbdbdb; border-radius: 10px; padding: 9px 11px; resize: none; outline: 0; font-size: 16px; }
-.ff-add .fd-share { margin: 0; }
-.ff-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; }
-.ff-t { flex: 1; min-width: 0; } .ff-t b { font-size: 13px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ff-row button { border: 0; border-radius: 8px; background: #efefef; font-size: 13px; font-weight: 600; padding: 7px 12px; color: #0c1014; }
-.ff-none { color: #737373; font-size: 13px; margin: 0; }
-.ff-note { color: #737373; font-size: 12px; line-height: 1.5; margin-top: 18px; }
+/* 피드 친구 (아이폰 설정처럼: 묶음 카드 · 스위치) */
+.fd-sheet .sheet-body:has(.ff) { padding: 0; background: #f2f2f7; }
+.fd-sheet .sheet-card:has(.ff) { background: #f2f2f7; }
+.ff { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 6px 16px calc(28px + env(safe-area-inset-bottom)); color: #0c1014; background: #f2f2f7; min-height: 100%; box-sizing: border-box; }
+.ff-hero { text-align: center; padding: 14px 8px 6px; }
+.ff-hic { width: 60px; height: 60px; border-radius: 50%; margin: 0 auto 10px; display: grid; place-items: center; color: #fff; background: var(--fd-ring, linear-gradient(135deg, #ff9a3c, #ff2d6f, #a23cf5)); background: linear-gradient(135deg, #ffb13b, #ff3f6c 55%, #a64bf4); }
+.ff-hic .fi { width: 30px; height: 30px; }
+.ff-hero b { display: block; font-size: 17px; font-weight: 700; }
+.ff-hero p { margin: 4px 0 0; font-size: 13px; color: #737373; line-height: 1.45; }
+.ff-h { margin: 22px 4px 7px; font-size: 13px; font-weight: 600; color: #6d6d72; }
+.ff-h em { font-style: normal; color: #a0a0a5; font-weight: 500; margin-left: 2px; }
+.ff-sub { margin: 7px 4px 0; font-size: 12px; color: #8e8e93; line-height: 1.45; }
+.ff-grp { background: #fff; border-radius: 14px; overflow: hidden; }
+.ff-li { display: flex; align-items: center; gap: 12px; padding: 12px 14px; min-height: 52px; box-sizing: border-box; }
+.ff-li + .ff-li { border-top: .5px solid #e3e3e8; }
+.ff-li > span { flex: 1; min-width: 0; }
+.ff-li b { display: block; font-size: 15px; font-weight: 500; }
+.ff-li small, .ff-t small { display: block; color: #8e8e93; font-size: 12px; margin-top: 2px; line-height: 1.35; }
+.ff-tg { -webkit-appearance: none; appearance: none; flex: none; width: 51px; height: 31px; border-radius: 16px; background: #e9e9ea; position: relative; margin: 0; cursor: pointer; transition: background .2s; }
+.ff-tg::after { content: ''; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 2px 5px rgba(0,0,0,.18), 0 0 0 .5px rgba(0,0,0,.04); transition: transform .2s; }
+.ff-tg:checked { background: #34c759; }
+.ff-tg:checked::after { transform: translateX(20px); }
+.ff-seg { display: flex; gap: 8px; }
+.ff-seg label { flex: 1; background: #fff; border-radius: 14px; padding: 12px; border: 1.5px solid transparent; cursor: pointer; }
+.ff-seg label:has(input:checked) { border-color: #0095f6; box-shadow: 0 0 0 3px rgba(0,149,246,.12); }
+.ff-seg input { display: none; }
+.ff-seg b { display: block; font-size: 14px; }
+.ff-seg small { display: block; font-size: 11.5px; color: #8e8e93; margin-top: 3px; line-height: 1.35; }
+.ff-code { margin-top: 10px; background: #fff; border-radius: 14px; padding: 14px; }
+.ff-code small { display: block; font-size: 12px; color: #8e8e93; }
+.ff-code code { display: block; margin: 6px 0 12px; padding: 10px 12px; background: #f2f2f7; border-radius: 10px; font: 12.5px ui-monospace, Menlo, monospace; color: #3a3a3c; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ff-btn2 { display: flex; gap: 8px; }
+.ff-btn2 button { flex: 1; height: 38px; border: 0; border-radius: 10px; background: #efefef; color: #0c1014; font-size: 14px; font-weight: 600; }
+.ff-btn2 button.pri { background: #0095f6; color: #fff; }
+.ff-link { display: block; margin: 10px auto 0; border: 0; background: none; color: #8e8e93; font-size: 12.5px; padding: 4px; }
+.ff-add { display: flex; align-items: center; background: #fff; border-radius: 14px; padding: 4px 4px 4px 14px; }
+.ff-add input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font-size: 16px; height: 40px; padding: 0; color: #0c1014; }
+.ff-paste { flex: none; border: 0; border-radius: 10px; background: #f2f2f7; color: #0095f6; font-size: 13px; font-weight: 600; padding: 9px 12px; }
+.ff-go { display: block; width: 100%; height: 44px; margin-top: 8px; border: 0; border-radius: 12px; background: #0095f6; color: #fff; font-size: 15px; font-weight: 600; }
+.ff-go:disabled { opacity: .5; }
+.ff-row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; }
+.ff-row + .ff-row { border-top: .5px solid #e3e3e8; }
+.ff-row .fd-av { width: 44px !important; height: 44px !important; font-size: 17px !important; }
+.ff-t { flex: 1; min-width: 0; } .ff-t b { font-size: 14px; font-weight: 600; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ff-rm { flex: none; border: 0; border-radius: 8px; background: #efefef; font-size: 13px; font-weight: 600; padding: 7px 14px; color: #0c1014; }
+.ff-none { color: #8e8e93; font-size: 13px; margin: 0; padding: 16px 14px; text-align: center; }
+.ff-note { color: #8e8e93; font-size: 12px; line-height: 1.5; margin: 14px 4px 0; }
+/* 피드 알림 · 새로고침 */
+.fd-actb { position: relative; }
+.fd-dot { position: absolute; top: 7px; right: 7px; width: 8px; height: 8px; border-radius: 50%; background: #ff3040; border: 1.5px solid #fff; }
+.fd-rf.spin .fi { animation: fdSpin .8s linear infinite; }
+@keyframes fdSpin { to { transform: rotate(360deg); } }
+.fd-ptr { flex: none; height: 0; overflow: hidden; display: grid; place-items: center; transition: height .25s; background: #fff; }
+.fd-ptr i { width: 22px; height: 22px; border-radius: 50%; border: 2.5px solid #c7c7cc; border-top-color: #0c1014; transform: rotate(var(--r, 0deg)); opacity: .9; }
+.fd-ptr.ready i { border-color: #0c1014; border-top-color: #c7c7cc; }
+.fd-ptr.spin i { animation: fdSpin .7s linear infinite; }
+#feedList { overscroll-behavior-y: contain; }
+.fa { padding-bottom: 20px; }
+.fa-h { margin: 0; padding: 16px 16px 8px; font-size: 16px; font-weight: 700; }
+.fa-row { display: flex; align-items: center; gap: 12px; padding: 8px 16px; cursor: pointer; }
+.fa-row.new { background: #eff6ff; }
+.fa-av { flex: none; width: 44px; height: 44px; position: relative; }
+.fa-av .fd-av { width: 44px; height: 44px; font-size: 17px; }
+.fa-av.two > span { position: absolute; }
+.fa-av.two > span:first-child { left: 0; top: 0; } .fa-av.two > span:last-child { right: 0; bottom: 0; }
+.fa-av.two .fd-av { width: 32px; height: 32px; font-size: 13px; border: 2px solid #fff; }
+.fa-row p { flex: 1; min-width: 0; margin: 0; font-size: 14px; line-height: 1.38; color: #0c1014; word-break: break-word; }
+.fa-row p b { font-weight: 600; }
+.fa-row p > span { color: #737373; white-space: nowrap; }
+.fa-th { flex: none; width: 44px; height: 44px; border-radius: 6px; overflow: hidden; background: #efefef; display: grid; place-items: center; }
+.fa-th img { width: 100%; height: 100%; object-fit: cover; }
+.fa-tx { font-size: 9px; line-height: 1.25; color: #555; padding: 3px; text-align: center; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+/* 피드: 더 작고 촘촘하게 (실제 인스타 크기에 맞춤) */
+.fd-view .fi, .fd-sheet .fi { width: 22px; height: 22px; stroke-width: 1.75; }
+.fd-top { min-height: 44px; padding: calc(env(safe-area-inset-top) + 2px) 4px 2px 14px; gap: 0; }
+.fd-hb { width: 36px; height: 36px; }
+.fd-logo { font-size: 20px; }
+.fd-title { font-size: 14px; }
+.fd-cp { font-size: 13px; }
+.fd-stories { gap: 10px; padding: 4px 12px 10px; }
+.fd-story { width: 64px; gap: 4px; }
+.fd-story > span:last-child { font-size: 11px; max-width: 64px; }
+.fd-ring.big > .fd-av { width: 56px; height: 56px; font-size: 20px; }
+.fd-add { top: 44px; right: 1px; width: 19px; height: 19px; font-size: 13px; border-width: 2px; }
+.fd-ring.sm > .fd-av { width: 28px; height: 28px; font-size: 11px; }
+.fd-post > header { gap: 8px; padding: 6px 2px 6px 12px; }
+.fd-act { gap: 2px; padding: 4px 6px 2px; }
+.fd-act button { font-size: 12.5px; gap: 4px; }
+.fd-time { font-size: 10.5px; }
+.fd-textpost p { font-size: 17px; }
+.fd-card p { font-size: 14px; }
+.fd-empty-ic { width: 60px; height: 60px; }
+.fd-empty-ic .fi { width: 30px; height: 30px; }
+.fd-empty b { font-size: 16px; margin: 10px 0 6px; }
+.fd-empty small { font-size: 12.5px; }
+.fd-ring.huge > .fd-av { width: 76px; height: 76px; font-size: 28px; }
+.fp-stats b { font-size: 15px; } .fp-stats span { font-size: 12px; }
+.fp-btns button { height: 32px; font-size: 13px; }
+.fd-sheet #sheetTitle { font-size: 15px; }
+.fc-h { font-size: 12px; } .fc-t { font-size: 13px; }
+.fe-row span { font-size: 11.5px; }
+/* 피드 친구 시트 */
+.ff-hero { padding: 8px 8px 2px; }
+.ff-hic { width: 48px; height: 48px; margin-bottom: 8px; }
+.ff-hic .fi { width: 24px; height: 24px; }
+.ff-hero b { font-size: 15px; }
+.ff-hero p { font-size: 12px; }
+.ff-h { margin: 18px 4px 6px; font-size: 12px; }
+.ff-li { min-height: 46px; padding: 9px 12px; }
+.ff-li b { font-size: 14px; }
+.ff-li small, .ff-t small { font-size: 11.5px; }
+.ff-tg { width: 46px; height: 28px; border-radius: 14px; }
+.ff-tg::after { width: 24px; height: 24px; }
+.ff-tg:checked::after { transform: translateX(18px); }
+.ff-seg label { padding: 10px; } .ff-seg b { font-size: 13px; } .ff-seg small { font-size: 11px; }
+.ff-code { padding: 12px; } .ff-code small { font-size: 11.5px; }
+.ff-code code { font-size: 11.5px; padding: 8px 10px; margin: 5px 0 10px; }
+.ff-btn2 button { height: 34px; font-size: 13px; }
+.ff-add { padding: 3px 3px 3px 12px; } .ff-add input { height: 36px; }
+.ff-paste { font-size: 12.5px; padding: 8px 10px; }
+.ff-go { height: 40px; font-size: 14px; }
+.ff-row { padding: 8px 12px; gap: 10px; }
+.ff-row .fd-av { width: 38px !important; height: 38px !important; font-size: 15px !important; }
+.ff-t b { font-size: 13.5px; } .ff-rm { font-size: 12.5px; padding: 6px 12px; }
+.ff-note { font-size: 11.5px; }
+/* 알림 */
+.fa-h { font-size: 15px; padding: 14px 14px 6px; }
+.fa-row { padding: 7px 14px; gap: 10px; }
+.fa-av, .fa-av .fd-av { width: 40px; height: 40px; }
+.fa-av.two .fd-av { width: 29px; height: 29px; }
+.fa-row p { font-size: 13px; }
+.fa-th { width: 40px; height: 40px; }
