@@ -2218,7 +2218,7 @@ def make_feed_own(store, cfg):
             txt = clip(re.sub(r'\s+', ' ', str((c or {}).get('text') or '')).strip(), 300) if isinstance(c, dict) else ''
             if txt:
                 to = str(c.get('to') or '').strip().strip('[]')
-                cm.append({'id': new_id('c'), 'by': 'ai', 'text': txt, 'at': stamp(), **({'to': to} if to in ids else {})})
+                cm.append({'id': new_id('c'), 'by': 'ai', 'text': txt, 'at': stamp(), **({'to': to} if to in ids else {'to': new_c[-1]['id']} if new_c and not (p.get('by') == 'me' and not p.get('ai_at')) else {})})
         upto = max([p['at']] + [c['at'] for c in new_c])
         res.append({'pid': p['id'], 'like': bool(d.get('like')) and p.get('by') != 'ai', 'comments': cm, 'upto': upto})
     return {'feed_ai': res} if res else {'feed_try': stamp()}
