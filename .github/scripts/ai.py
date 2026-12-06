@@ -312,7 +312,7 @@ DEFAULTS = {
     'nudge': False,
     'feed_auto': True,
     'feed_img': False,
-    'feed_img_models': '',
+    'feed_img_models': '', 'feed_look': '', 'feed_refs': [],
     'nudge_hours': 6,
     'nudge_quiet': '0-8',
     'nudge_max': 2,
@@ -1616,7 +1616,7 @@ def make_now(store, cfg):
     prev = store.get('now') or {}
     prev_line = f"{prev.get('doing', '')} · {prev.get('place', '')} · {prev.get('mood', '')} ({(prev.get('at') or '')[5:16].replace('T', ' ')})" if prev.get('doing') else '(없음)'
     prompt = (fix_josa(f"# 지금 시각 (가장 중요)\n{when}\n\n") + weather_block(cfg, '이 날씨에 맞게.') + todo_block(store, cfg).split('\n- 할 일 목록은')[0] + '\n\n' +
-              f"# 기억\n{memory(store)}\n\n# 최근 대화\n{history(store, cfg, 20, 3) or '(최근 대화 없음)'}\n\n"
+              f"# 기억\n{memory(store)}\n\n# 최근 대화\n{history(store, cfg, 20, 3) or '(최근 대화 없음)'}\n\n" +
               f"# 바로 전의 모습\n{prev_line}\n\n# 할 일\n{names(cfg, NOW_RULE)}\n" + note(cfg))
     sp = system_prompt(cfg, scan_text(store, cfg))
     retry = {'now': dict(prev, next=stamp(t + timedelta(hours=1)))}
@@ -1902,11 +1902,17 @@ def gemini_image(cfg, desc, ref=None):
     ref: 캐릭터 프로필 사진 (사진에 캐릭터가 나올 때 같은 사람으로 보이게)"""
     if os.environ.get('AI_MOCK'):
         return (base64.b64decode(os.environ['AI_MOCK_IMG']), 'mock') if os.environ.get('AI_MOCK_IMG') else (None, '')
+    name = C(cfg, 'ai_name')
+    look = str(C(cfg, 'feed_look') or '').strip()
     parts = [{'text': IMG_RULE.replace('{desc}', desc)}]
-    if ref:
-        parts = [{'inlineData': {'mimeType': 'image/jpeg', 'data': ref}},
-                 {'text': f"The person in this reference image is {C(cfg, 'ai_name')}. If {C(cfg, 'ai_name')} appears in the photo, keep the same face and look. If the reference is a drawing, anime or illustration, do NOT copy its art style: show them as a real human in a real photo with the same hair, features and vibe. "
-                          "If the scene does not show them, ignore the reference."}] + parts
+    if look:
+        parts = [{'text': f"Fixed appearance of {name} (always keep exactly this when {name} appears in the photo): {look[:800]}"}] + parts
+    refs = ref if isinstance(ref, list) else ([ref] if ref else [])
+    if refs:
+        parts = [{'inlineData': {'mimeType': 'image/jpeg', 'data': x}} for x in refs] + \
+                [{'text': f"The person in {'these reference images' if len(refs) > 1 else 'this reference image'} is {name}. If {name} appears in the photo, keep the same face and look. "
+                          "If a reference is a drawing, anime or illustration, do NOT copy its art style: show them as a real human in a real photo with the same hair, features and vibe. "
+                          "If the scene does not show them, ignore the references."}] + parts
     body = {'contents': [{'role': 'user', 'parts': parts}],
             'generationConfig': {'responseModalities': ['TEXT', 'IMAGE'], 'imageConfig': {'aspectRatio': '4:5'}},
             'safetySettings': SAFETY}
@@ -1935,14 +1941,17 @@ def gemini_image(cfg, desc, ref=None):
 
 
 def profile_ref(cfg):
-    p = cfg.get('ai_photo') or ''
-    if not p:
-        return None
-    try:
-        with open(path(p), encoding='utf-8') as f:
-            return base64.b64encode(unseal(f.read())).decode()
-    except Exception:
-        return None
+    """사진 참고용: 설정의 외형 참고 사진 (최대 3장), 없으면 프사"""
+    ps = [p for p in (cfg.get('feed_refs') or []) if isinstance(p, str) and p.startswith('data/images/') and '..' not in p][:3] or \
+         ([cfg['ai_photo']] if cfg.get('ai_photo') else [])
+    out = []
+    for p in ps:
+        try:
+            with open(path(p), encoding='utf-8') as f:
+                out.append(base64.b64encode(unseal(f.read())).decode())
+        except Exception:
+            pass
+    return out
 
 
 def make_post(store, cfg):
@@ -1956,7 +1965,8 @@ def make_post(store, cfg):
     when = f"{date_label(day)} {part_of_day(t.hour)} {t.strftime('%H:%M')}" + (' (주말)' if t.weekday() >= 5 else ' (평일)')
     prompt = (fix_josa(f"# 지금 시각 (가장 중요)\n{when}\n\n") + weather_block(cfg, '사진 · 글이 이 실제 날씨와 맞게.') +
               (f"# 지금 {C(cfg, 'ai_name')}의 모습\n{now_line}\n\n" if now_line else '') +
-              f"# 기억\n{memory(store)}\n\n# 최근 대화\n{history(store, cfg, 20, 3) or '(최근 대화 없음)'}\n\n"
+              f"# 기억\n{memory(store)}\n\n# 최근 대화\n{history(store, cfg, 20, 3) or '(최근 대화 없음)'}\n\n" +
+              (f"# {C(cfg, 'ai_name')}의 고정 외형 (사진에 {C(cfg, 'ai_name')}이(가) 나오면 이 모습 그대로)\n{clip(str(C(cfg, 'feed_look')), 800)}\n\n" if str(C(cfg, 'feed_look') or '').strip() else '') +
               f"# 예전에 올린 게시물 (최근 것이 위) — 이것들과 비슷하면 안 됨\n{old_block}\n\n"
               f"# 할 일\n{names(cfg, P_plus(cfg, 'post', POST_RULE))}\n" + note(cfg))
     sp = system_prompt(cfg, scan_text(store, cfg))
