@@ -25,7 +25,7 @@
         max_bubbles: 4, one_sentence: false, max_chat_replies_per_day: 60, max_letter_replies: 5,
         memory_every: 40, memory_chars: 600, history: 30, history_days: 3, lore_scan: 8, lore_budget: 4000,
         provider: 'vertex', vertex_location: 'global', youtube: true, youtube_minutes: 10,
-        feed_auto: true, feed_img: false, feed_img_models: '', feed_look: '', feed_refs: [],
+        feed_auto: true, feed_img: false, feed_img_models: '', feed_look: '', feed_refs: [], chat_img: false,
         nudge: false, nudge_hours: 6, nudge_quiet: '0-8', nudge_max: 2, nudge_mode: 'gap', nudge_per_day: 3, short_style: 'some', status_auto: true,
         short_every: 10, short_count: 12, short_chars: 150, web_search: false, safety: 'off',
         call_model: 'gemini-3.8-live', call_voice: 'Charon', call_ai: 'some', call_note: '', call_captions: true, call_provider: 'auto', call_location: 'us-central1', eleven_agent: '', eleven_voice: '', call_face: 'same',
@@ -586,6 +586,7 @@
             vis = '';
         } else if (window.Stk && Stk.is(vis)) { body += Stk.html(vis); vis = '';
         } else if (SONG_RE.test(vis)) { body += songHTML(m); vis = '';
+        } else if (!me && m.img && PHOTO_RE.test(vis)) { vis = '';      // 나노바나나로 만든 사진: 위에서 진짜 사진으로 보임
         } else if (!me && PHOTO_RE.test(vis)) body += '<div class="pic photo-card"><span class="cam">' + pg('camera') + '</span><span>' + esc(PHOTO_RE.exec(vis)[1]) + '</span></div>';
         else if (vis) { var fxn = fxOf(m, vis); body += '<div class="bub txt' + (fxn === 'ink' && !inkShown[m.id] ? ' ink' : '') + '"' + (fxn ? ' data-fx="' + fxn + '" data-fxid="' + esc(m.id) + '"' : '') + '>' + linkify(vis) + (fxn === 'ink' ? '<i class="ink-dust"></i>' : '') + '</div>'; }
         if (m.audio) body += '<div class="bub voice" data-audio="' + esc(m.audio) + '"' + (m._url ? ' data-url="' + m._url + '"' : '') + '><span class="pl">▶</span><span class="wave"></span><span>' + dur(m.dur) + '</span></div>';
@@ -3608,6 +3609,7 @@
             fld('feed_img', '{ai}의 게시물 사진을 AI로 진짜 그리기 (나노바나나)', '', 'chk') +
             '<p class="desc">끄면 어떤 사진인지 글로 보여 주는 사진 카드로 올려요. 켜면 Gemini 이미지 모델로 실제 사진을 만들어요. 프사가 있으면 {ai}이(가) 나오는 사진은 프사와 같은 사람으로 그려요. ' +
             '이미지 모델은 무료 한도가 없거나 아주 적을 수 있어요 (AI Studio 결제 · 버텍스 필요). 실패하면 사진 카드로 올라가요.</p>' +
+            fld('chat_img', '카톡에서 보내는 사진도 AI로 진짜 만들기', '{ai}이(가) 채팅에서 사진을 보낼 때 사진 카드 대신 실제 사진을 만들어 보내요. 답장이 10~30초쯤 늦어질 수 있고, 실패하면 사진 카드로 와요. 아래 이미지 모델 · 외형 · 참고 사진을 같이 써요.', 'chk') +
             fld('feed_img_models', '이미지 모델', '한 줄에 하나, 위에서부터 시도. 비우면 기본 순서: 나노바나나 2.1 → 2 → Pro → 2 Lite → 처음 나노바나나', 'area', { ph: 'gemini-nano-banana-2.1\ngemini-3.1-flash-image\ngemini-3-pro-image\ngemini-3.1-flash-lite-image\ngemini-2.5-flash-image' }) +
             fld('prompt.post', '게시물 쓰는 법', '비우면 기본 (일상 · SNS 말투 · 해시태그 0~3개)', 'area', { ph: '예: 사진은 주로 카페 · 하늘 · 고양이. 해시태그는 안 씀.' }) +
             fld('prompt.feed', '댓글 쓰는 법', '비우면 기본', 'area', { ph: '예: 댓글엔 이모지를 자주 씀.' }) +

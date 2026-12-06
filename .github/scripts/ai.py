@@ -312,7 +312,7 @@ DEFAULTS = {
     'nudge': False,
     'feed_auto': True,
     'feed_img': False,
-    'feed_img_models': '', 'feed_look': '', 'feed_refs': [],
+    'feed_img_models': '', 'feed_look': '', 'feed_refs': [], 'chat_img': False,
     'nudge_hours': 6,
     'nudge_quiet': '0-8',
     'nudge_max': 2,
@@ -1280,6 +1280,9 @@ def make_chat(store, cfg):
                 patch['react'][rid] = v[:8]
     patch.update(todo_patch(patch['chat']))
     patch.update(song_patch(pending, patch['chat']))
+    fl = chat_photos(cfg, patch['chat'])
+    if fl:
+        patch['files'] = fl
     fa = feed_cmd_patch(store, fcmd)
     if fa:
         patch['feed_ai'] = fa
@@ -1562,7 +1565,8 @@ def make_nudge(store, cfg, decided=False):
     text, model = talk(lambda more: gemini(models(cfg, 'light'), sp, prompt + more, think_level=think(cfg, 'chat'), **gen(cfg, 'chat')))
     at = stamp()
     rows = [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model, 'nudge': True} for b in stk_keep(bubbles(cfg, regex(cfg, text)))]
-    return {'chat': rows} | todo_patch(rows)
+    fl = chat_photos(cfg, rows)
+    return {'chat': rows} | todo_patch(rows) | ({'files': fl} if fl else {})
 
 
 # ---------------------------------------------------------------- 프로필 상태메시지 (캐릭터가 2~5일마다 알아서 바꿈)
@@ -1976,6 +1980,31 @@ def pick_shot(olds):
     recent = [p.get('shot') for p in olds[-2:]]
     pool = [x for x in SHOTS if x[0] not in recent] or SHOTS
     return random.choices(pool, weights=[x[2] for x in pool])[0]
+
+
+PERSON_RE = re.compile(r'셀카|셀피|selfie|거울|내\s*얼굴|내\s*모습|찍어\s*준|찍어줬|나\s*(?:사진|모습)|전신|옷\s*입은|코디|오늘\s*의\s*나', re.I)
+
+
+def chat_photos(cfg, rows):
+    """카톡에서 캐릭터가 보낸 (사진: 설명) 말풍선을 나노바나나로 진짜 사진으로 (설정에서 켰을 때, 한 번에 1장).
+    → 저장할 파일 {경로: 잠근 내용}. 실패하면 예전처럼 사진 카드로 남음"""
+    if not C(cfg, 'chat_img'):
+        return {}
+    out = {}
+    for row in rows:
+        m = PHOTO.fullmatch((row.get('text') or '').strip())
+        if not m or row.get('img'):
+            continue
+        desc = m.group(1).strip()
+        person = bool(PERSON_RE.search(desc)) or C(cfg, 'ai_name') in desc
+        img, im = gemini_image(cfg, desc, profile_ref(cfg) if person else None, person=person)
+        if img:
+            p = 'data/images/feed/' + os.urandom(10).hex() + '.enc'
+            row.update(img=p, img_model=im)
+            out[p] = seal(img)
+            log('[카톡 사진 만듦]')
+        break
+    return out
 
 
 def make_post(store, cfg):
@@ -2500,7 +2529,16 @@ def archive(chat):
             write(f, {'month': mth, 'chat': sorted(have.values(), key=lambda x: x.get('at', ''))})
 
 
+def write_files(patch):
+    for p, txt in (patch.get('files') or {}).items():
+        if p.startswith('data/images/feed/') and p.endswith('.enc') and '..' not in p:
+            os.makedirs(os.path.dirname(path(p)), exist_ok=True)
+            with open(path(p), 'w', encoding='utf-8') as f:
+                f.write(txt)
+
+
 def apply(store, patch):
+    write_files(patch)
     store.pop('view', None)
     ids = {r.get('id') for r in store['chat']}
     for r in patch.get('chat') or []:
