@@ -1939,6 +1939,35 @@ def make_post(store, cfg):
     return out
 
 
+PROF_RULE = ('{ai}이(가) {user}와(과) 둘만 보는 SNS 계정의 자기 프로필을 꾸며. 성격 · 요즘 관심사 · 둘의 관계가 은근히 드러나게.\n'
+             '- name: 프로필에 보이는 이름 (본명이나 별명, 이모지 0~1개)\n'
+             '- handle: 사용자 이름. 영어 소문자 · 숫자 · 마침표(.) · 밑줄(_)만, 4~20자\n'
+             '- bio: 소개 1~3줄 (줄바꿈은 \\n). 이모지 써도 됨. 150자 이내\n'
+             'JSON 하나만 출력: {"name": "...", "handle": "...", "bio": "..."}')
+
+
+def make_feedprof(store, cfg):
+    cur = (store.get('feed_prof') or {}).get('ai') or {}
+    prompt = (f"# 기억\n{memory(store)}\n\n# 최근 대화\n{history(store, cfg, 20, 7) or '(최근 대화 없음)'}\n\n" + feed_block(store, cfg, 5) +
+              f"# 지금 프로필\n이름: {cur.get('name') or '(없음)'} / 사용자 이름: {cur.get('handle') or '(없음)'} / 소개: {cur.get('bio') or '(없음)'}\n\n"
+              f"# 할 일\n{names(cfg, PROF_RULE)}\n" + note(cfg))
+    try:
+        text, model = gemini(models(cfg, 'light'), system_prompt(cfg, scan_text(store, cfg)), prompt, think_level=think(cfg, 'chat'), **gen(cfg, 'chat'))
+        m = re.search(r'\{[\s\S]*\}', regex(cfg, text) or '')
+        d = json.loads(m.group(0)) if m else {}
+    except (SystemExit, Exception) as e:
+        print(f'[프로필 못 꾸밈] {type(e).__name__}: {str(getattr(e, "code", "") or e)[:300]}')
+        return {}
+    out = {'name': clip(str(d.get('name') or '').strip(), 30), 'handle': re.sub(r'[^a-z0-9._]', '', str(d.get('handle') or '').lower())[:30],
+           'bio': str(d.get('bio') or '').replace('\\n', '\n').strip()[:150]}
+    out = {k: v for k, v in out.items() if v}
+    if not out:
+        print('[프로필 못 꾸밈] 빈 답')
+        return {}
+    log('[프로필 꾸밈]')
+    return {'feed_prof': {'ai': out}}
+
+
 def feed_pending(store):
     """캐릭터가 아직 반응 안 한 것: 내 새 게시물 · 내 새 댓글"""
     out = []
@@ -2011,6 +2040,8 @@ def apply_feed(store, patch):
         p['ai_at'] = max(p.get('ai_at') or '', f.get('upto') or '')
     if patch.get('feed_next'):
         store['feed_next'] = patch['feed_next']
+    for k, v in (patch.get('feed_prof') or {}).items():
+        store.setdefault('feed_prof', {}).setdefault(k, {}).update(v)
     for p, txt in (patch.get('files') or {}).items():
         if p.startswith('data/images/feed/') and p.endswith('.enc') and '..' not in p:
             os.makedirs(os.path.dirname(path(p)), exist_ok=True)
@@ -2434,7 +2465,7 @@ def apply(store, patch):
 def main():
     global TZ
     ap = argparse.ArgumentParser()
-    ap.add_argument('mode', choices=['run', 'chat', 'letter', 'reply', 'memory', 'nudge', 'ping', 'rp', 'call', 'tick', 'apply', 'notify', 'status', 'widget', 'now', 'song', 'feed', 'post'])
+    ap.add_argument('mode', choices=['run', 'chat', 'letter', 'reply', 'memory', 'nudge', 'ping', 'rp', 'call', 'tick', 'apply', 'notify', 'status', 'widget', 'now', 'song', 'feed', 'post', 'feedprof'])
     ap.add_argument('--action', default='reply')
     ap.add_argument('patch', nargs='?')
     ap.add_argument('--date', default='')
@@ -2452,7 +2483,7 @@ def main():
             q = json.loads(unseal(os.environ.get('Q') or ''))
         except Exception:
             sys.exit('요청을 풀지 못했어요. 사이트의 열쇠와 Secret VAULT_KEY 가 같은지 확인해 주세요.')
-        a.mode = q.get('mode') if q.get('mode') in ('chat', 'letter', 'reply', 'memory', 'ping', 'rp', 'call', 'status', 'now', 'song', 'feed', 'post') else 'chat'
+        a.mode = q.get('mode') if q.get('mode') in ('chat', 'letter', 'reply', 'memory', 'ping', 'rp', 'call', 'status', 'now', 'song', 'feed', 'post', 'feedprof') else 'chat'
         a.action = str(q.get('action') or 'reply')
         a.hint = str(q.get('hint') or '')[:400]
         a.date = str(q.get('date') or '')
@@ -2539,6 +2570,8 @@ def run_mode(a, store, cfg, decided):
         patch = make_feed(store, cfg)
     elif a.mode == 'post':
         patch = make_post(store, cfg)
+    elif a.mode == 'feedprof':
+        patch = make_feedprof(store, cfg)
     elif a.mode == 'rp':
         patch = make_rp(store, cfg, a.action, getattr(a, 'hint', ''))
     elif a.mode == 'call':
