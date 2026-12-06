@@ -344,6 +344,7 @@
         header();
         setTimeout(function () { updateGps(false); }, 2500);
         if (fresh || !cfgExists) { show('settings'); toast('먼저 이름·캐릭터·모델을 저장해 주세요', 3000); }
+        else if (/^#ffreq=/.test(location.hash)) ffReqHash();   // 친구가 보낸 팔로우 요청 링크
         else if (location.hash === '#todo') show('todo');      // 위젯에서 할 일을 눌러 들어옴
         else if (location.hash === '#feed') show('feed');      // 피드 알림을 눌러 들어옴
         else if ((sv = lastView()) && sv.tab && ['rooms', 'chat', 'rp', 'letters', 'todo', 'feed', 'settings'].indexOf(sv.tab === 'letterView' ? 'letters' : sv.tab) >= 0) {   // 새로고침하면 보던 화면 그대로
@@ -2561,10 +2562,12 @@
                 var d = JSON.parse(td.decode(await Core.unsealWith(fr.k, t)));
                 if (!d || !d.id || !/^[a-z0-9]+$/i.test(d.id) || d.id === myId) { fr.err = 'none'; return; }
                 fr.id = d.id; fr.err = d.off ? 'off' : '';
-                if (!d.off) nd[d.id] = { accounts: d.accounts || {}, posts: (d.posts || []).slice(-60), acts: (d.acts || []).slice(-400), at: d.at || '' };
+                if (!d.off) nd[d.id] = { accounts: d.accounts || {}, posts: (d.posts || []).slice(-60), acts: (d.acts || []).slice(-400), at: d.at || '',
+                    following: Array.isArray(d.following) ? d.following.filter(function (x) { return x && x.id; }) : [], stat: d.stat && typeof d.stat === 'object' ? d.stat : {} };
             } catch (e) { fr.err = 'key'; }
         }));
         friendData = nd; friendLoading = false;
+        shareArm();                              // 팔로워 수 · 팔로잉 목록이 바뀌었을 수 있음
         if (tab === 'feed') renderFeed();
         if (!$('#sheet').hidden && $('#ffList')) feedFriends(true);
     }
@@ -2605,7 +2608,8 @@
             var acts = (store.feed_acts || []).slice(-300).map(function (a) {
                 return { f: a.f, pid: a.pid, likes: (a.likes || []).filter(has), comments: (a.comments || []).filter(function (c) { return has(c.by); }).map(cm) };
             }).filter(function (a) { return a.likes.length || a.comments.length; });
-            var body = JSON.stringify({ v: 1, id: s.id, app: 't', accounts: accounts, posts: posts, acts: acts });
+            var following = friendList().filter(function (f) { return f.id; }).map(function (f) { return { id: f.id, at: f.at || '' }; });
+            var body = JSON.stringify({ v: 1, id: s.id, app: 't', accounts: accounts, posts: posts, acts: acts, following: following, stat: { me: fFollow('me'), ai: fFollow('ai') } });
             if (body !== shareLast) {
                 var out = JSON.parse(body); out.at = stamp();
                 await Core.putFile(SHARE, await Core.sealWith(s.key, new TextEncoder().encode(JSON.stringify(out))));
@@ -2630,14 +2634,90 @@
     async function cfgSet(fn) {
         cfg = await Core.modifyJSON(CONFIG, {}, function (d) { fn(d); }, '설정');
     }
+    //   팔로우 요청: 친구를 팔로우하면 그 친구 사이트로 가는 링크(#ffreq=내 코드)를 보냄 → 친구 앱 알림에 '팔로우 요청'이 뜸
+    //   수락 = 친구도 나를 팔로우 → 친구 공유 파일의 following 에 내 id 가 생김 → 내 앱 알림에 '맞팔로우' 가 뜸
+    function followsMe(fid) { var my = shareCfg().id, d = friendData[fid]; return !!(my && d && (d.following || []).some(function (x) { return x.id === my; })); }
+    function siteOf(r) {
+        var p = String(r).split('/'), o = p[0].toLowerCase();
+        return 'https://' + o + '.github.io/' + (p[1].toLowerCase() === o + '.github.io' ? '' : p[1] + '/');
+    }
+    async function shareOn() {      // 요청 · 수락하려면 내 공유가 켜져 있어야 친구가 나를 볼 수 있음
+        var s = shareCfg(); if (s.on && s.key && s.id) return;
+        await cfgSet(function (d) {
+            var x = d.feed_share && typeof d.feed_share === 'object' ? d.feed_share : {};
+            if (!x.id) x.id = newShareId(); if (!x.key) x.key = Core.newKey(); x.on = true; d.feed_share = x;
+        });
+        shareLast = ''; shareArm(true);
+    }
+    function reqOffer(c, why) {     // 팔로우한 친구에게 요청 링크 보내기
+        var name = c.handle ? '@' + c.handle : c.r;
+        var html = '<div class="ff"><div class="ff-hero"><span class="ff-hic">' + fi('addp') + '</span><b>' + esc(why || '팔로우했어요') + '</b><p>' + esc(name) + '님에게 요청을 보내면 그쪽 알림에 뜨고, 수락하면 서로 팔로우돼요</p></div>' +
+            '<div class="ff-btn2"><button type="button" class="pri" id="rqSend">팔로우 요청 보내기</button><button type="button" id="rqCopy">링크 복사</button></div>' +
+            '<p class="ff-note">링크는 카톡 등으로 보내 주세요. 친구가 링크를 열면 자기 앱 알림에 요청이 와요. 서버가 없어서 자동으로 보내지는 못해요.</p></div>';
+        sheet('팔로우 요청', html); $('#sheet').classList.add('fd-sheet');
+        var link = async function () { await shareOn(); return siteOf(c.r) + '#ffreq=' + friendCode(); };
+        $('#rqSend').onclick = async function () {
+            try {
+                var u = await link(), t = '나랑 피드 맞팔하자! 링크 열면 팔로우 요청이 보여 🙂\n' + u;
+                if (navigator.share) navigator.share({ text: t }).catch(function () {}); else copy(t);
+            } catch (e) { fail(e); }
+        };
+        $('#rqCopy').onclick = async function () { try { copy(await link()); } catch (e) { fail(e); } };
+    }
+    async function codePeek(c) {    // 친구 공유 파일에서 이름만 (요청 보여 줄 때)
+        try {
+            var t = await Core.readOther(c.r, c.b, SHARE); if (!t) return {};
+            var d = JSON.parse(new TextDecoder().decode(await Core.unsealWith(c.k, t))), a = d.accounts || {}, acc = a.me || a[Object.keys(a)[0]] || {};
+            return { id: d.id || '', handle: acc.handle || '', name: acc.name || '', fol: !!(shareCfg().id && (d.following || []).some(function (x) { return x && x.id === shareCfg().id; })) };
+        } catch (e) { return {}; }
+    }
+    function ffReqs() { var l = C('feed_reqs'); return Array.isArray(l) ? l : []; }
+    async function ffReqHash() {    // #ffreq=코드 로 들어옴 → 알림에 팔로우 요청 넣기
+        var m = /^#ffreq=(.+)$/.exec(location.hash || ''); if (!m) return;
+        try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+        var c = codeRead(decodeURIComponent(m[1]));
+        show('feed'); feedStack = []; feedPage = { p: 'act' };
+        if (!c) { renderFeed(); toast('요청 링크가 이상해요', 2000); return; }
+        if (c.r.toLowerCase() === Core.repo().toLowerCase()) { renderFeed(); toast('내가 보낸 요청 링크예요 🙂 친구에게 보내 주세요', 2200); return; }
+        var p = await codePeek(c);
+        if (friendList().some(function (x) { return x.r.toLowerCase() === c.r.toLowerCase(); })) { renderFeed(); toast('이미 팔로우하고 있어요', 1800); return; }
+        try {
+            await cfgSet(function (d) {
+                var l = (Array.isArray(d.feed_reqs) ? d.feed_reqs : []).filter(function (x) { return x.r.toLowerCase() !== c.r.toLowerCase(); });
+                l.push({ r: c.r, b: c.b, k: c.k, at: stamp(), handle: p.handle || '', name: p.name || '' }); d.feed_reqs = l.slice(-30);
+            });
+        } catch (e) { return fail(e); }
+        renderFeed(); toast('팔로우 요청이 왔어요', 1800);
+    }
+    async function ffFollow(c) {    // 코드로 팔로우 (추가 · 요청 수락 같이 씀)
+        await cfgSet(function (d) {
+            var l = Array.isArray(d.feed_friends) ? d.feed_friends : [], old = l.filter(function (x) { return x.r.toLowerCase() === c.r.toLowerCase(); })[0];
+            l = l.filter(function (x) { return x !== old; }); l.push({ r: c.r, b: c.b, k: c.k, at: (old && old.at) || stamp() }); d.feed_friends = l;
+            if (Array.isArray(d.feed_reqs)) d.feed_reqs = d.feed_reqs.filter(function (x) { return x.r.toLowerCase() !== c.r.toLowerCase(); });
+        });
+    }
+    async function ffAccept(r) {
+        var q = ffReqs().filter(function (x) { return x.r === r; })[0]; if (!q) return;
+        try { await shareOn(); await ffFollow(q); } catch (e) { return fail(e); }
+        toast('수락했어요. 이제 서로 팔로우해요', 1800);
+        await friendsLoad(true);
+        var fr = friendList().filter(function (x) { return x.r === r; })[0];
+        if (fr && fr.id && !followsMe(fr.id)) reqOffer(q, '맞팔로우했어요');     // 상대가 아직 나를 안 따르면 (코드만 보낸 경우) 요청도 보냄
+        else renderFeed();
+    }
+    async function ffDecline(r) {
+        try { await cfgSet(function (d) { d.feed_reqs = (Array.isArray(d.feed_reqs) ? d.feed_reqs : []).filter(function (x) { return x.r !== r; }); }); } catch (e) { return fail(e); }
+        renderFeed();
+    }
+    window.addEventListener('hashchange', function () { if (/^#ffreq=/.test(location.hash) && cfgReady()) ffReqHash(); });
     function newShareId() { return Array.from(crypto.getRandomValues(new Uint8Array(6)), function (b) { return b.toString(16).padStart(2, '0'); }).join(''); }
     function feedFriends(keep) {
         var s = shareCfg(), list = friendList();
         var rows = list.map(function (fr, i) {
             var d = fr.id && friendData[fr.id], acc = d && (d.accounts.me || d.accounts[Object.keys(d.accounts)[0]]);
-            var st = d ? '게시물 ' + (d.posts || []).length + '개' : fr.err === 'key' ? '코드가 바뀌었거나 틀려요. 새 코드를 받아 주세요' : fr.err === 'off' ? '친구가 공유를 꺼 뒀어요' : fr.err === 'none' ? '아직 공유를 안 켰어요 (친구가 켜야 보여요)' : '불러오는 중…';
+            var st = d ? '게시물 ' + (d.posts || []).length + '개 · ' + (followsMe(fr.id) ? '맞팔로우' : '아직 나를 팔로우 안 함') : fr.err === 'key' ? '코드가 바뀌었거나 틀려요. 새 코드를 받아 주세요' : fr.err === 'off' ? '친구가 공유를 꺼 뒀어요' : fr.err === 'none' ? '아직 공유를 안 켰어요 (친구가 켜야 보여요)' : '불러오는 중…';
             var av = d && acc ? fAv('f.' + fr.id + '.' + (d.accounts.me ? 'me' : Object.keys(d.accounts)[0]), 'sm') : '<span class="fd-av me sm">?</span>';
-            return '<div class="ff-row">' + av + '<span class="ff-t"><b>' + esc(acc ? acc.handle : fr.r) + '</b><small>' + esc(st) + '</small></span><button type="button" class="ff-rm" data-ffdel="' + i + '">삭제</button></div>';
+            return '<div class="ff-row">' + av + '<span class="ff-t"><b>' + esc(acc ? acc.handle : fr.r) + '</b><small>' + esc(st) + '</small></span>' + (d && !followsMe(fr.id) ? '<button type="button" class="ff-rm ff-rq" data-ffrq="' + i + '">요청</button>' : '') + '<button type="button" class="ff-rm" data-ffdel="' + i + '">삭제</button></div>';
         }).join('');
         var code = s.on && s.key ? friendCode() : '';
         var sw = function (id, on) { return '<input type="checkbox" class="ff-tg" id="' + id + '"' + (on ? ' checked' : '') + '>'; };
@@ -2651,7 +2731,7 @@
             '<p class="ff-h">친구 추가</p><div class="ff-add"><input id="ffIn" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="받은 코드 (FEED1.…)"><button type="button" class="ff-paste" id="ffPaste">붙여넣기</button></div>' +
             '<button type="button" class="ff-go" id="ffGo">팔로우</button>' +
             '<p class="ff-h">팔로잉 <em>' + list.length + '</em></p><div class="ff-grp" id="ffList">' + (rows || '<p class="ff-none">아직 팔로우한 친구가 없어요</p>') + '</div>' +
-            '<p class="ff-note">서로 코드를 넣어야 맞팔이에요. 같은 기능이 있는 사이트끼리는 t · cotalk · 다른 사람 사이트 상관없이 돼요. 친구 게시물은 피드를 열 때, 열어 두면 1분마다 새로 받아요.</p></div>';
+            '<p class="ff-note">친구 코드를 넣어 팔로우하면 친구에게 보낼 요청 링크가 나와요. 친구가 열어서 수락하면 맞팔이고, 내 알림에 떠요. 같은 기능이 있는 사이트끼리는 t · cotalk · 다른 사람 사이트 상관없이 돼요. 친구 게시물은 피드를 열 때, 열어 두면 1분마다 새로 받아요.</p></div>';
         if (keep && !$('#sheet').hidden) $('#sheetBody').innerHTML = html; else { sheet('피드 친구', html); $('#sheet').classList.add('fd-sheet'); }
         encLoad($('#sheetBody'));
         $('#ffOn').onchange = async function () {
@@ -2698,15 +2778,14 @@
             if (!c) { toast('코드가 이상해요. FEED1. 로 시작하는 걸 통째로 붙여 넣어 주세요', 2500); return; }
             if (c.r.toLowerCase() === Core.repo().toLowerCase()) { toast('내 코드예요 🙂', 1500); return; }
             this.disabled = true;
-            try {
-                await cfgSet(function (d) {
-                    var l = Array.isArray(d.feed_friends) ? d.feed_friends : [];
-                    l = l.filter(function (x) { return x.r.toLowerCase() !== c.r.toLowerCase(); }); l.push(c); d.feed_friends = l;
-                });
-                toast('팔로우했어요', 1500);
-            } catch (e) { fail(e); }
-            feedFriends(true); friendsLoad(true);
+            var p = await codePeek(c); c.handle = p.handle;
+            try { await shareOn(); await ffFollow(c); } catch (e) { fail(e); feedFriends(true); return; }
+            friendsLoad(true);
+            if (p.fol) { toast('맞팔로우했어요', 1500); feedFriends(true); } else reqOffer(c);
         };
+        $$('[data-ffrq]').forEach(function (b) {
+            b.onclick = function () { var fr = list[+b.dataset.ffrq], d = fr && friendData[fr.id], a = d && (d.accounts.me || d.accounts[Object.keys(d.accounts)[0]]); if (fr) reqOffer({ r: fr.r, handle: a && a.handle }, '맞팔 요청'); };
+        });
         $$('[data-ffdel]').forEach(function (b) {
             b.onclick = function () { var fr = list[+b.dataset.ffdel]; if (fr) unfollow(fr.r); };
         });
@@ -3103,6 +3182,8 @@
         if ((x = t.closest('[data-save]'))) { var sp = fPost(x.dataset.save); if (sp && sp.fr) { actEdit(sp, function (a) { a.saved = !a.saved; }); return; } if (sp) feedSave(function (d) { (d.feed || []).forEach(function (y) { if (y.id === sp.id) y.saved = !y.saved; }); }, '저장'); return; }
         if ((x = t.closest('[data-sendp]'))) { var pp = fPost(x.dataset.sendp); if (pp) { if (navigator.share) navigator.share({ text: pp.text || pp.photo || '' }).catch(function () {}); else copy(pp.text || pp.photo || ''); } return; }
         if ((x = t.closest('[data-moretxt]'))) { feedMore[x.dataset.moretxt] = 1; renderFeed(); return; }
+        if ((x = t.closest('[data-ffok]'))) { x.disabled = true; ffAccept(x.dataset.ffok); return; }
+        if ((x = t.closest('[data-ffno]'))) { ffDecline(x.dataset.ffno); return; }
         if ((x = t.closest('[data-prof]'))) { var k = x.dataset.prof; if (!feedPage || feedPage.p !== 'prof' || feedPage.who !== k) feedGo({ p: 'prof', who: k }); return; }
         if ((x = t.closest('[data-post]'))) { feedGo({ p: 'post', id: x.dataset.post }); return; }
         if ((x = t.closest('[data-edit]'))) { feedEdit(x.dataset.edit); return; }
@@ -3161,6 +3242,12 @@
                 cm.forEach(function (c) { if (c.by !== 'me' && c.to && myCm[c.to]) ev.push({ t: 'reply', who: [c.by], at: c.at, p: p, c: c }); });
             }
         });
+        Object.keys(friendData).forEach(function (g) {
+            var my = shareCfg().id, x = my && (friendData[g].following || []).filter(function (y) { return y.id === my; })[0], a = friendData[g].accounts || {};
+            var acc = a.me ? 'me' : Object.keys(a)[0];
+            if (x && acc) ev.push({ t: 'follow', who: ['f.' + g + '.' + acc], at: x.at || friendData[g].at });
+        });
+        ffReqs().forEach(function (q) { ev.push({ t: 'req', who: [], at: q.at, q: q }); });
         return ev.filter(function (e) { return e.at; }).sort(function (a, b) { return a.at < b.at ? 1 : a.at > b.at ? -1 : 0; }).slice(0, 100);
     }
     function fShort(at) {
@@ -3176,6 +3263,14 @@
             groups[t >= today.getTime() ? 0 : now - t < 7 * 864e5 ? 1 : now - t < 30 * 864e5 ? 2 : 3][1].push(e);
         });
         var row = function (e) {
+            if (e.t === 'req') {
+                var q = e.q, nm = q.handle || q.name || q.r;
+                return '<div class="fa-row fa-req' + (e.at > seen ? ' new' : '') + '"><span class="fa-av"><span class="fd-av me">' + esc(String(nm).slice(0, 1).toUpperCase()) + '</span></span><p><b>' + esc(nm) + '</b>님이 회원님을 팔로우하고 맞팔을 요청했어요. <span>' + fShort(e.at) + '</span></p>' +
+                    '<span class="fa-btns"><button type="button" class="fa-ok" data-ffok="' + esc(q.r) + '">수락</button><button type="button" class="fa-no" data-ffno="' + esc(q.r) + '">삭제</button></span></div>';
+            }
+            if (e.t === 'follow') {
+                return '<div class="fa-row' + (e.at > seen ? ' new' : '') + '" data-prof="' + esc(e.who[0]) + '"><span class="fa-av">' + fAv(e.who[0]) + '</span><p><b>' + esc(fHandle(e.who[0])) + '</b>님이 회원님을 팔로우하기 시작했어요. <span>' + fShort(e.at) + '</span></p><span class="fa-btns"><span class="fa-mut">맞팔로우</span></span></div>';
+            }
             var k = e.who[0], p = e.p;
             var name = '<b data-prof="' + esc(k) + '">' + esc(fHandle(k)) + '</b>' + (e.who.length > 1 ? '님 외 ' + (e.who.length - 1) + '명' : '님');
             var txt = e.t === 'like' ? '이 회원님의 게시물을 좋아합니다.' : e.t === 'cm' ? '이 댓글을 남겼습니다: ' + esc(clipS(e.c.text, 70))
@@ -3221,9 +3316,11 @@
     })();
     // 팔로워 · 팔로잉: 직접 정하지 않고 실제 관계로 셈 (나 ↔ 캐릭터 + 팔로우한 친구). 친구 계정은 모름 → 안 보임
     function fFollow(k) {
-        if (fParse(k)) return null;
-        var n = friendList().length;
-        return k === 'me' ? [1 + n, 1 + n] : [1, 1];
+        var f = fParse(k);
+        if (f) { var d = friendData[f.id], x = d && d.stat && d.stat[f.a]; return Array.isArray(x) ? [+x[0] || 0, +x[1] || 0] : null; }
+        if (k !== 'me') return [1, 1];
+        var fol = Object.keys(friendData).filter(followsMe).length;
+        return [1 + fol, 1 + friendList().length];       // 캐릭터 + 나를 팔로우한 친구 / 캐릭터 + 내가 팔로우한 친구
     }
     var feedTabTap = 0;
     $('#tabs [data-tab=feed]').addEventListener('click', function () {     // 피드 탭을 한 번 더 누르면 홈 맨 위로
