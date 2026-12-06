@@ -67,7 +67,7 @@ jobs:
           VAULT_KEY: ${{ secrets.VAULT_KEY }}
         run: |
           python .github/scripts/ai.py widget || exit 0
-          git diff --quiet -- data/widget.json 2>/dev/null && [ -z "$(git ls-files --others -- data/widget.json)" ] && exit 0
+          git diff --quiet -- data/widget.json data/widget.kid 2>/dev/null && [ -z "$(git ls-files --others -- data/widget.json data/widget.kid)" ] && exit 0
           git config user.name 'update'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           cp data/widget.json "$RUNNER_TEMP/w.json"
@@ -75,6 +75,7 @@ jobs:
             git fetch -q --depth=1 origin main && git reset -q FETCH_HEAD     # 최신본 위에 위젯 파일만 얹음
             cp "$RUNNER_TEMP/w.json" data/widget.json
             git add data/widget.json
+            [ -f data/widget.kid ] && git add data/widget.kid || true
             git commit -q -m update || exit 0
             git push -q origin HEAD:main && exit 0
             sleep $((i * 3))

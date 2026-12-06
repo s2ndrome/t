@@ -1978,8 +1978,33 @@ def widget_data(store, cfg):
     }
 
 
+WIDGET_KID = 'data/widget.kid'
+
+
+def key_id():
+    """열쇠 확인값: 열쇠로 0 블록을 잠근 앞 4바이트 (16진수 8자). 위젯 · 사이트와 같은 열쇠인지 비교만 하는 용도"""
+    from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
+    k = ''.join((os.environ.get('VAULT_KEY') or '').split())
+    raw = base64.b64decode(k + '=' * (-len(k) % 4))
+    e = Cipher(algorithms.AES(raw), modes.ECB()).encryptor()
+    return (e.update(bytes(16)) + e.finalize())[:4].hex()
+
+
+def write_key_id():
+    try:
+        kid, p = key_id(), path(WIDGET_KID)
+        old = open(p, encoding='utf-8').read().strip() if os.path.exists(p) else ''
+        if old != kid:
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p, 'w', encoding='utf-8') as f:
+                f.write(kid + '\n')
+    except Exception as e:
+        print(f'[열쇠 확인값 못 씀] {type(e).__name__}')
+
+
 def write_widget(store, cfg):
     """바뀐 게 있을 때만 새로 씀 (안 그러면 20분마다 쓸데없는 기록이 쌓임)"""
+    write_key_id()
     try:
         d = widget_data(store, cfg)
     except Exception as e:

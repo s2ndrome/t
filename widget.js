@@ -116,6 +116,10 @@ async function fetchText(p) {
   const r = new Request(RAW + p + '?t=' + Date.now()); r.timeoutInterval = 15;
   return r.loadString();
 }
+let REPO_KID = '';
+function kidOf(k) {                    // 열쇠 확인값 (사이트 설정 → 위젯에 나오는 값과 같아야 함)
+  try { const key = unb64(k); if (key.length !== 32) return '?'; const o = new Uint32Array(4); encBlock(expand(key), 0, 0, 0, 0, o); return (o[0] >>> 0).toString(16).padStart(8, '0'); } catch (e) { return '?'; }
+}
 async function fetchData(k) {          // raw → 안 되면 GitHub API 로 한 번 더 (중간에 잘려 오면 다시)
   let last = null;
   const urls = [RAW + 'data/widget.json?t=' + Date.now(), 'https://api.github.com/repos/' + REPO + '/contents/data/widget.json?ref=main&t=' + Date.now()];
@@ -127,7 +131,7 @@ async function fetchData(k) {          // raw → 안 되면 GitHub API 로 한 
       if (t.indexOf('ENC1.') !== 0) throw new Error('파일을 못 받았어요' + (r.response && r.response.statusCode ? ' (' + r.response.statusCode + ')' : ''));
       if ((t.length - 5) % 4) throw new Error('파일이 중간에 잘려 왔어요');
       const u8 = unseal(t, k);
-      if (u8[0] !== 123) throw new Error('열쇠가 이 저장소 것이 아니에요');
+      if (u8[0] !== 123) { try { REPO_KID = String(await fetchText('data/widget.kid') || '').trim().slice(0, 8); } catch (x) {} throw new Error('열쇠가 이 저장소 것이 아니에요'); }
       return JSON.parse(utf8(u8));
     } catch (e) {
       if (String(e.message || e).indexOf('열쇠') >= 0) throw e;
@@ -443,17 +447,18 @@ async function build() {
   let k = await key();
   if (!k) { txt(w, 'Scriptable 앱에서 이 스크립트를 한 번 실행해 열쇠를 넣어 주세요', 12, C.sub); return w; }
   let d;
-  let m = '';
+  let m = '', tried = k;
   try { d = await loadData(k); } catch (e) {
     m = String(e.message || e);
     if (m.indexOf('열쇠') >= 0 && !config.runsInWidget) {   // 앱에서 ▶︎: 틀린 열쇠는 지우고 바로 다시 물어본 뒤 한 번 더
       try { Keychain.remove(KC); } catch (x) {}
-      const k2 = await askKey();
+      const k2 = await askKey(); if (k2) tried = k2;
       if (k2) { try { d = await loadData(k2); k = k2; } catch (e2) { m = String(e2.message || e2); if (m.indexOf('열쇠') >= 0) { try { Keychain.remove(KC); } catch (x) {} } } }
     }
   }
   if (!d) {
-    txt(w, '불러오지 못했어요\n' + m.slice(0, 60) + (m.indexOf('열쇠') >= 0 ? '\nScriptable에서 ▶︎ 눌러 열쇠를 다시 넣어 주세요' : ''), 12, C.sub); return w;
+    const kk = m.indexOf('이 저장소') >= 0 ? '\n저장소 ' + REPO + '\n폰 열쇠 확인값 ' + kidOf(tried) + ' · 저장소 ' + (REPO_KID || '?') : '';
+    txt(w, '불러오지 못했어요\n' + m.slice(0, 60) + (m.indexOf('열쇠') >= 0 ? '\nScriptable에서 ▶︎ 눌러 열쇠를 다시 넣어 주세요' : '') + kk, 12, C.sub); return w;
   }
   useColors(d.colors); w.backgroundColor = C.bg; paint(w);
   try { parseCSS(d.css); } catch (e) {}
