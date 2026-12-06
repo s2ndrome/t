@@ -414,12 +414,15 @@ class SysPrompt(str):
         return o
 
 
-def first_name(cfg):
-    """위젯에 부를 이름: 실제 이름이 성+이름(3글자 한글)이면 이름만 (성유진 → 유진)"""
-    n = str(C(cfg, 'ai_real_name')).strip()
-    if not n:
-        return C(cfg, 'ai_name')
+def given(n):
+    """성+이름(3글자 한글)이면 이름만 (설지수 → 지수)"""
+    n = str(n or '').strip()
     return n[1:] if len(n) == 3 and all('가' <= ch <= '힣' for ch in n) else n
+
+
+def first_name(cfg):
+    """위젯에 부를 이름: 실제 이름(없으면 카톡 이름)이 성+이름이면 이름만 (성유진 → 유진)"""
+    return given(str(C(cfg, 'ai_real_name')).strip() or C(cfg, 'ai_name'))
 
 
 def real_name(cfg):
@@ -1956,7 +1959,7 @@ def widget_data(store, cfg):
     lt = max(store['letters']) if store['letters'] else ''
     first = next((x.strip() for x in ((store['letters'].get(lt) or {}).get('body') or '').split('\n') if x.strip()), '')
     return {
-        'name': str(C(cfg, 'wg_name')).strip() or C(cfg, 'ai_name'), 'first': str(C(cfg, 'wg_name')).strip() or first_name(cfg), 'user': C(cfg, 'user_name'), 'av': cfg.get('ai_photo') or '',
+        'name': str(C(cfg, 'wg_name')).strip() or C(cfg, 'ai_name'), 'first': str(C(cfg, 'wg_name')).strip() or first_name(cfg), 'user': C(cfg, 'user_name'), 'user_first': given(C(cfg, 'user_name')), 'av': cfg.get('ai_photo') or '',
         'status': ((store.get('status') or {}).get('text') or ''),
         'dday': dday, 'since': since,
         'now': {k: v for k, v in (store.get('now') or {}).items() if k in ('doing', 'place', 'mood', 'think', 'miss', 'at')},

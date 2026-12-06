@@ -402,7 +402,7 @@ function todos(w, d, n, fam) {                  // 서로 할 일: 왼쪽 캐릭
   const all = d.todo || [], who = (x) => x.who || x.by || 'me';
   const cw = Math.floor(((fam === 'extraLarge' ? 690 : 338) - 32 - 14) / 2);
   const row = bx.addStack(); row.topAlignContent();
-  [['ai', d.first || d.name || ''], ['me', d.user || '나']].forEach(([k, label], ci) => {
+  [['ai', d.first || d.name || ''], ['me', d.user_first || d.user || '나']].forEach(([k, label], ci) => {
     if (ci) row.addSpacer(14);
     const col = row.addStack(); col.layoutVertically(); col.size = new Size(cw, 0);
     const items = all.filter((x) => who(x) === k);
