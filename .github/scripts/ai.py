@@ -2146,6 +2146,21 @@ def feed_due(store, wait=90):
 
 
 def make_feed(store, cfg):
+    """내 게시물 · 댓글 반응 + 친구가 내 캐릭터에게 단 댓글에 답글"""
+    out = {}
+    try:
+        out.update(make_feed_friends(store, cfg))
+    except Exception as e:
+        print(f'[친구 답글 못 함] {type(e).__name__}')
+    if feed_pending(store) or not out:
+        mine = make_feed_own(store, cfg)
+        if out.get('feed_fr'):
+            mine.pop('feed_try', None)
+        out.update(mine)
+    return out
+
+
+def make_feed_own(store, cfg):
     todo = feed_pending(store)
     if not todo:
         log('[피드] 반응할 게 없어요')
@@ -2209,7 +2224,259 @@ def make_feed(store, cfg):
     return {'feed_ai': res} if res else {'feed_try': stamp()}
 
 
+# ---------------------------------------------------------------- 피드 친구: 친구가 내 캐릭터에게 단 댓글에 캐릭터가 답글
+#   친구 공유 파일(공개 저장소 data/share/feed.enc, 친구 코드의 열쇠로 잠김)을 읽어서
+#   ① 내 캐릭터 게시물에 친구가 단 댓글 · ② 내 캐릭터 댓글에 친구가 단 답글을 찾아 답글을 닮
+#   답글은 내 게시물이면 그 게시물 댓글에, 친구 게시물이면 feed_acts 에 → 공유 파일도 바로 새로 씀(앱을 안 열어도 친구에게 보임)
+SHARE = 'data/share/feed.enc'
+FRIEND_RULE = ('인스타그램에서 {user}의 친구 {friend}이(가) {ai}에게 댓글을 달았어. {ai}로서 답글을 달아.\n'
+               'JSON 하나만 출력: {"comments": [{"to": "답할 댓글 id", "text": "답글"}]}\n'
+               '- 새로 온 댓글마다 하나씩 답글 (to 에 그 댓글 id).\n'
+               '- {friend}은(는) {user}의 친구야. 캐릭터 성격대로, {user}에게보다는 조금 거리를 둔 말투로. 짧게 (한두 문장), 인스타 댓글 말투로.\n'
+               '- 이미 한 말을 되풀이하지 마.')
+
+
+def _key(k):
+    raw = base64.b64decode(k + '=' * (-len(k) % 4))
+    if len(raw) != 32:
+        raise ValueError('key')
+    return AESGCM(raw)
+
+
+def seal_with(k, data: bytes) -> str:
+    iv = os.urandom(12)
+    return TXT + base64.b64encode(iv + _key(k).encrypt(iv, data, None)).decode()
+
+
+def unseal_with(k, text: str) -> bytes:
+    raw = base64.b64decode(text.strip()[len(TXT):])
+    return _key(k).decrypt(raw[:12], raw[12:], None)
+
+
+def share_cfg(cfg):
+    x = cfg.get('feed_share')
+    return x if isinstance(x, dict) else {}
+
+
+def friends_fetch(cfg):
+    """팔로우한 친구들 공유 파일 (공개 저장소 raw). {친구 id: 내용}"""
+    out = {}
+    my = share_cfg(cfg).get('id')
+    for fr in (cfg.get('feed_friends') or [])[:30]:
+        try:
+            if not re.fullmatch(r'[\w.-]+/[\w.-]+', str(fr.get('r') or '')):
+                continue
+            url = f"https://raw.githubusercontent.com/{fr['r']}/{urllib.parse.quote(str(fr.get('b') or 'main'))}/{SHARE}?t={int(time.time())}"
+            with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'feed-client'}), timeout=15) as res:
+                d = json.loads(unseal_with(fr['k'], res.read().decode()).decode())
+            if isinstance(d, dict) and re.fullmatch(r'[a-z0-9]+', str(d.get('id') or ''), re.I) and d['id'] != my and not d.get('off'):
+                out[d['id']] = d
+        except Exception as e:
+            print(f'[친구 피드 못 읽음] {type(e).__name__}')
+    return out
+
+
+def fr_name(d, k):
+    a = (d.get('accounts') or {}).get(k) or {}
+    return str(a.get('name') or a.get('handle') or '친구')[:30] + (f" (@{a['handle']})" if a.get('handle') else '')
+
+
+def friend_pending(store, cfg, fdata, rec=None, aks=('ai',)):
+    """[(종류, 친구 id, 게시물, 새 댓글들, 답할 내 캐릭터)] 아직 답 안 한 친구 댓글"""
+    rec = rec if rec is not None else store
+    my = share_cfg(cfg).get('id')
+    if not my or not share_cfg(cfg).get('on') or share_cfg(cfg).get('ai') is False:
+        return []
+    done = set(rec.get('feed_fdone') or [])
+    cut = rec.get('feed_fstart') or stamp(now() - timedelta(days=1))   # 처음 켰을 때 예전 댓글까지 한꺼번에 답하지 않게
+    ok = lambda c: isinstance(c, dict) and c.get('by') == 'me' and c.get('id') not in done and str(c.get('at') or '') > cut
+    out = {}
+    for p in feed_list(store):                    # ① 내 게시물: 캐릭터 게시물에 단 댓글 · 캐릭터 댓글에 단 답글
+        ai_by = {c['id']: c['by'] for c in p.get('comments') or [] if c.get('by') in aks}
+        for fid, d in fdata.items():
+            for a in d.get('acts') or []:
+                if a.get('f') != my or a.get('pid') != p['id']:
+                    continue
+                for c in a.get('comments') or []:
+                    ak = ok(c) and (ai_by.get(c.get('to')) or (p['by'] if p.get('by') in aks else None))
+                    if ak:
+                        out.setdefault(('mine', fid, p['id'], ak), (p, []))[1].append(c)
+    acts = rec.get('feed_acts') or []
+    for fid, d in fdata.items():                   # ② 친구 게시물에 단 내 캐릭터 댓글에 친구가 답글
+        for q in d.get('posts') or []:
+            a = next((x for x in acts if x.get('f') == fid and x.get('pid') == q.get('id')), None)
+            ai_by = {c['id']: c['by'] for c in (a or {}).get('comments') or [] if c.get('by') in aks}
+            for c in q.get('comments') or []:
+                ak = ok(c) and ai_by.get(c.get('to'))
+                if ak:
+                    out.setdefault(('theirs', fid, q['id'], ak), (q, []))[1].append(c)
+    return [(k[0], k[1], p, new, k[3]) for k, (p, new) in out.items()][-4:]
+
+
+def make_feed_friends(store, cfg, fdata=None, rec=None, aks=('ai',), as_char=None):
+    fdata = friends_fetch(cfg) if fdata is None else fdata
+    todo = friend_pending(store, cfg, fdata, rec, aks)
+    if not todo:
+        return {}
+    rec = rec if rec is not None else store
+    t = now()
+    res, done = [], []
+    store0, cfg0 = store, cfg
+    for kind, fid, p, new, ak in todo:
+        d = fdata[fid]
+        store, cfg = as_char(ak) if as_char else (store0, cfg0)
+        sp = system_prompt(cfg, scan_text(store, cfg))
+        if kind == 'mine':
+            who = lambda k: feed_who(cfg, k)
+            cms = [(c, who(c['by'])) for c in p.get('comments') or []]
+            for g, dd in fdata.items():
+                for a in dd.get('acts') or []:
+                    if a.get('f') == share_cfg(cfg0).get('id') and a.get('pid') == p['id']:
+                        cms += [(c, fr_name(dd, c.get('by'))) for c in a.get('comments') or [] if isinstance(c, dict)]
+            owner = feed_who(cfg, p['by'])
+        else:
+            cms = [(c, fr_name(d, c.get('by'))) for c in p.get('comments') or [] if isinstance(c, dict)]
+            a = next((x for x in rec.get('feed_acts') or [] if x.get('f') == fid and x.get('pid') == p.get('id')), {}) or {}
+            cms += [(c, feed_who(cfg, c['by'])) for c in a.get('comments') or []]
+            owner = fr_name(d, p.get('by'))
+        cms.sort(key=lambda x: str(x[0].get('at') or ''))
+        friend = fr_name(d, 'me')
+        lines = '\n'.join(f"[{c.get('id')}] {nm}" + (f" (↳ {c['to']}에 답글)" if c.get('to') else '') + f": {clip(str(c.get('text') or ''), 300)}" for c, nm in cms[-30:])
+        ph = f"(사진: {p['photo']})" if p.get('photo') else ('(사진)' if p.get('img') else '(사진 없음)')
+        rule = names(cfg, FRIEND_RULE).replace('{friend}', friend)
+        prompt = (fix_josa(f"# 지금\n{date_label(t.strftime('%Y-%m-%d'))} {t.strftime('%H:%M')}\n\n") +
+                  f"# 기억\n{memory(store)}\n\n"
+                  f"# 게시물 (올린 사람: {owner}, {str(p.get('at') or '')[:16].replace('T', ' ')})\n글: {clip(str(p.get('text') or '(글 없음)'), 600)}\n사진: {ph}\n\n"
+                  f"# 댓글 (오래된 것부터, [id] 이름: 내용)\n{lines or '(없음)'}\n\n# 새로 온 것 (여기에 답글)\n" +
+                  '\n'.join(f"- [{c['id']}] {friend}: {clip(str(c.get('text') or ''), 300)}" for c in new) + '\n\n'
+                  f"# 할 일\n{fix_josa(rule)}\n" + note(cfg))
+        out = None
+        for _ in range(3):
+            text = ''
+            try:
+                text, model = gemini(models(cfg, 'light'), sp, prompt, think_level=think(cfg, 'chat'), **gen(cfg, 'chat'))
+                text = text or ''
+                m = re.search(r'\{[\s\S]*\}', regex(cfg, text) or '')
+                out = json.loads(m.group(0)) if m else None
+            except (SystemExit, Exception) as e:
+                print(f'[친구 답글 못 함] {type(e).__name__}')
+                SPENT.clear()
+            if refused(text):
+                print('[친구 답글 못 함] 거절')
+                out = None
+                if FEED_UNREFUSE not in prompt:
+                    prompt += FEED_UNREFUSE
+                continue
+            if isinstance(out, dict):
+                break
+            raw = re.sub(r'```\w*|```', '', regex(cfg, text or '') if text else '').strip()
+            if raw and not raw.startswith('{'):
+                out = {'comments': [{'to': new[-1]['id'], 'text': raw}]}
+                break
+        if not isinstance(out, dict):
+            continue
+        ids = {c['id'] for c in new}
+        cm = []
+        for c in (out.get('comments') if isinstance(out.get('comments'), list) else [])[:4]:
+            txt = clip(re.sub(r'\s+', ' ', str((c or {}).get('text') or '')).strip(), 300) if isinstance(c, dict) else ''
+            if txt:
+                to = str(c.get('to') or '').strip().strip('[]')
+                cm.append({'id': new_id('c'), 'by': ak, 'text': txt, 'at': stamp(), 'to': to if to in ids else new[-1]['id']})
+        if cm:
+            res.append({'kind': kind, 'f': fid, 'pid': p['id'], 'comments': cm, 'ak': ak})
+            done += [c['id'] for c in new]
+    if not res:
+        return {'feed_try': stamp()}
+    return {'feed_fr': res, 'feed_fdone': done}
+
+
+def apply_feed_friends(store, patch, rec=None):
+    rec = rec if rec is not None else store
+    if 'feed_fstart' not in rec:
+        rec['feed_fstart'] = stamp()
+    for x in patch.get('feed_fr') or []:
+        if x.get('kind') == 'mine':
+            p = next((y for y in feed_list(store) if y['id'] == x['pid']), None)
+            if p:
+                ids = {c['id'] for c in p.get('comments') or []}
+                p.setdefault('comments', []).extend(c for c in x['comments'] if c['id'] not in ids)
+        else:
+            acts = rec.setdefault('feed_acts', [])
+            a = next((y for y in acts if y.get('f') == x['f'] and y.get('pid') == x['pid']), None)
+            if not a:
+                a = {'f': x['f'], 'pid': x['pid'], 'likes': [], 'comments': []}
+                acts.append(a)
+            ids = {c['id'] for c in a.get('comments') or []}
+            a.setdefault('comments', []).extend(c for c in x['comments'] if c['id'] not in ids)
+            rec['feed_acts'] = acts[-500:]
+    if patch.get('feed_fdone'):
+        rec['feed_fdone'] = ((rec.get('feed_fdone') or []) + patch['feed_fdone'])[-500:]
+
+
+def friend_due(store, cfg, rec=None, aks=('ai',)):
+    """tick: 팔로우한 친구가 있고 공유가 켜져 있으면 친구 공유 파일을 읽어서 답할 게 있는지"""
+    rec = rec if rec is not None else store
+    if not cfg.get('feed_friends') or not share_cfg(cfg).get('on'):
+        return False
+    if (rec.get('feed_try') or '') > stamp(now() - timedelta(minutes=20)):
+        return False
+    return bool(friend_pending(store, cfg, friends_fetch(cfg), rec, aks))
+
+
+def share_refresh(store, cfg, rec=None, keys=None, extra=None):
+    """저장 단계: 내 공유 파일의 게시물 · 댓글 · 친구 게시물 반응을 지금 것으로 (앱 shareSync 와 같은 모양)"""
+    rec = rec if rec is not None else store
+    s = share_cfg(cfg)
+    if not s.get('on') or not s.get('key') or not os.path.exists(path(SHARE)):
+        return
+    with open(path(SHARE), encoding='utf-8') as f:
+        old = json.loads(unseal_with(s['key'], f.read()).decode())
+    if old.get('off') or old.get('id') != s.get('id'):
+        return
+    keys = keys or (['me'] if s.get('ai') is False else ['me', 'ai'])
+    oldimg = {p.get('id'): p.get('img') for p in old.get('posts') or []}
+
+    def img(p):
+        if not p:
+            return ''
+        name = f"{s.get('n') or 0}-{p.split('/')[-1]}"
+        sp_ = 'data/share/img/' + name
+        if not os.path.exists(path(sp_)):
+            try:
+                with open(path(p), encoding='utf-8') as f:
+                    raw = unseal(f.read())
+            except OSError:
+                return ''
+            os.makedirs(os.path.dirname(path(sp_)), exist_ok=True)
+            with open(path(sp_), 'w', encoding='utf-8') as f:
+                f.write(seal_with(s['key'], raw))
+        return sp_
+
+    cm = lambda c: {'id': c['id'], 'by': c['by'], 'text': c['text'], 'at': c['at'], 'to': c.get('to') or ''}
+    posts = []
+    for p in [p for p in feed_list(store) if p.get('by') in keys][-40:]:
+        posts.append({'id': p['id'], 'by': p['by'], 'at': p['at'], 'text': p.get('text') or '', 'photo': p.get('photo') or '',
+                      'img': oldimg.get(p['id']) or img(p.get('img')), 'likes': [x for x in p.get('likes') or [] if x in keys],
+                      'comments': [cm(c) for c in p.get('comments') or [] if c.get('by') in keys], **(extra or {})})
+    acts = []
+    for a in (rec.get('feed_acts') or [])[-300:]:
+        x = {'f': a.get('f'), 'pid': a.get('pid'), 'likes': [k for k in a.get('likes') or [] if k in keys],
+             'comments': [cm(c) for c in a.get('comments') or [] if c.get('by') in keys]}
+        if x['likes'] or x['comments']:
+            acts.append(x)
+    new = dict(old, posts=posts, acts=acts)
+    new.pop('at', None)
+    o2 = dict(old)
+    o2.pop('at', None)
+    if new == o2:
+        return
+    new['at'] = stamp()
+    with open(path(SHARE), 'w', encoding='utf-8') as f:
+        f.write(seal_with(s['key'], json.dumps(new, ensure_ascii=False).encode()))
+
+
 def apply_feed(store, patch):
+    apply_feed_friends(store, patch)
     feed = store.setdefault('feed', [])
     if patch.get('post_new') and not any(p['id'] == patch['post_new']['id'] for p in feed):
         feed.append(patch['post_new'])
@@ -2716,6 +2983,11 @@ def main():
                 return                                  # 사용량만 있으면 대화 파일은 안 건드림
         st = apply(load_store(), patch)
         write(STORE, st)
+        if any(k in patch for k in ('feed_ai', 'feed_fr', 'post_new', 'feed_prof')):
+            try:
+                share_refresh(st, cfg)                  # 친구에게도 바로 보이게 공유 파일 새로
+            except Exception as e:
+                print(f'[공유 파일 못 고침] {type(e).__name__}')
         st = load_store()
         use_gps(cfg, st)
         write_widget(st, cfg)
@@ -2760,6 +3032,11 @@ def run_mode(a, store, cfg, decided):
         sg = not go and not st and not nw and song_due(store, cfg)
         ps = not go and not st and not nw and not sg and post_due(store, cfg)
         fr = feed_due(store)                         # 내 게시물 · 댓글에 아직 반응 안 했으면 (앱을 바로 닫아도) 알아서 반응
+        if not fr:
+            try:
+                fr = friend_due(store, cfg)              # 친구가 내 캐릭터 게시물 · 댓글에 댓글을 달았으면
+            except Exception as e:
+                print(f'[친구 확인 못 함] {type(e).__name__}')
         if a.out:
             with open(a.out, 'a', encoding='utf-8') as f:
                 f.write(f"go={'1' if go else '0'}\nstatus={'1' if st else '0'}\nnow={'1' if nw else '0'}\nsong={'1' if sg else '0'}\npost={'1' if ps else '0'}\nfeed={'1' if fr else '0'}\n")
