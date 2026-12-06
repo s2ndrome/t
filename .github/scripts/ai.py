@@ -591,10 +591,43 @@ def claude(cred, model, system, prompt, images, max_tokens, think_level, turns=N
             system=system, messages=msgs,
             output_config={'effort': EFFORT.get(think_level, 'medium')})
     u = r.usage
+    use_note(model, i=(u.input_tokens or 0) + (getattr(u, 'cache_read_input_tokens', 0) or 0) + (getattr(u, 'cache_creation_input_tokens', 0) or 0),
+             o=u.output_tokens or 0, c=getattr(u, 'cache_read_input_tokens', 0) or 0)
     log(f'[캐시] 읽음 {getattr(u, "cache_read_input_tokens", 0)} · 저장 {getattr(u, "cache_creation_input_tokens", 0)} · 입력 {u.input_tokens}')
     if r.stop_reason == 'refusal':
         return None, 'refusal'
     return ''.join(b.text for b in r.content if b.type == 'text').strip(), r.stop_reason
+
+
+# ---------------------------------------------------------------- 사용량 기록 (설정 → 사용량 · 비용). 이번 실행에서 부른 모델 · 토큰만 (내용은 안 남김)
+USAGE = []
+USAGEF = 'data/usage.json'
+
+
+def use_note(model, um=None, img=0, **kw):
+    um = um or {}
+    USAGE.append({'model': str(model)[:60], 'in': int(kw.get('i', um.get('promptTokenCount')) or 0),
+                  'out': int(kw.get('o', um.get('candidatesTokenCount')) or 0), 'think': int(um.get('thoughtsTokenCount') or 0),
+                  'cache': int(kw.get('c', um.get('cachedContentTokenCount')) or 0), 'img': int(img)})
+
+
+def usage_add(u):
+    """저장 단계: 이번 실행의 사용량을 data/usage.json 에 더함 (달마다 모델별 합계 + 최근 300번)"""
+    calls = [c for c in (u or {}).get('calls') or [] if isinstance(c, dict)]
+    if not calls:
+        return
+    d = load(USAGEF, None) or {}
+    mon = d.setdefault('months', {}).setdefault(str(u.get('at') or stamp())[:7], {})
+    for c in calls:
+        m = mon.setdefault(c.get('model') or '?', {'n': 0, 'in': 0, 'out': 0, 'think': 0, 'cache': 0, 'img': 0})
+        m['n'] += 1
+        for k in ('in', 'out', 'think', 'cache', 'img'):
+            m[k] = m.get(k, 0) + int(c.get(k) or 0)
+    log_ = d.setdefault('log', [])
+    log_.extend(dict(c, at=u.get('at'), mode=u.get('mode'), **({'c': u['c']} if u.get('c') else {})) for c in calls)
+    d['log'] = log_[-300:]
+    d['updated_at'] = stamp()
+    write(USAGEF, d)
 
 
 def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_level='high', images=None, top_p=None, top_k=0, extra=None, turns=None, web=False):
@@ -655,6 +688,7 @@ def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_
                 try:
                     with urllib.request.urlopen(req, timeout=180) as r:
                         data = json.load(r)
+                    use_note(model, data.get('usageMetadata'))
                     cand = (data.get('candidates') or [{}])[0]
                     text = ''.join(p.get('text', '') for p in (cand.get('content') or {}).get('parts') or [] if not p.get('thought')).strip()
                     if text:
@@ -1934,6 +1968,8 @@ def gemini_image(cfg, desc, ref=None, person=True):
             try:
                 with urllib.request.urlopen(req, timeout=180) as r:
                     data = json.loads(r.read())
+                got = any((p.get('inlineData') or p.get('inline_data') or {}).get('data') for p in ((data.get('candidates') or [{}])[0].get('content') or {}).get('parts') or [])
+                use_note(model, data.get('usageMetadata'), img=1 if got else 0)
                 for p in ((data.get('candidates') or [{}])[0].get('content') or {}).get('parts') or []:
                     d = p.get('inlineData') or p.get('inline_data')
                     if d and d.get('data'):
@@ -2671,6 +2707,13 @@ def main():
             return
         if patch.get('ping'):
             return
+        if patch.get('usage'):
+            try:
+                usage_add(patch['usage'])
+            except Exception as e:
+                print(f'[사용량 기록 못 함] {type(e).__name__}')
+            if not any(k not in ('usage', 'char') for k in patch):
+                return                                  # 사용량만 있으면 대화 파일은 안 건드림
         st = apply(load_store(), patch)
         write(STORE, st)
         st = load_store()
@@ -2693,6 +2736,9 @@ def main():
         patch = {'filtered': {'at': stamp(), 'mode': a.mode}}
     if patch == 'tick':
         return
+    if USAGE:
+        patch = patch if isinstance(patch, dict) else {}
+        patch['usage'] = {'at': stamp(), 'mode': a.mode, 'calls': USAGE}
     if patch and a.out:
         write_plain(a.out, patch)
         log('만들었어요.')

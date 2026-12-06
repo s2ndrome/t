@@ -3486,6 +3486,67 @@
     }
     var THINK = [['off', '끄기'], ['low', '낮음'], ['medium', '보통'], ['high', '높음']];
 
+    // ---------------------------------------------------------------- 사용량 · 비용 (data/usage.json, AI가 실행할 때마다 모델 · 토큰만 기록)
+    //   단가: 달러 / 100만 토큰 [입력, 출력(생각 포함)]. 위에서부터 이름이 들어 있는 첫 줄을 씀. 2026-12 기준 Gemini API 표준 가격 (추정)
+    var PRICE0 = [
+        ['nano-banana-2.1', 0.5, 30], ['flash-lite-image', 0.25, 30], ['3.1-flash-image', 0.5, 60], ['3-pro-image', 2, 120], ['2.5-flash-image', 0.3, 30],
+        ['3.1-pro', 2, 12], ['3-pro', 2, 12], ['3.1-flash-lite', 0.25, 1.5], ['3-flash', 0.5, 3], ['flash-lite', 0.1, 0.4],
+        ['2.5-pro', 1.25, 10], ['2.5-flash', 0.3, 2.5], ['claude-opus', 5, 25], ['claude-sonnet', 3, 15], ['claude-haiku', 1, 5]
+    ];
+    function useLsGet(k) { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+    function useLsSet(k, v) { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch (e) {} }
+    var USAGEF = 'data/usage.json';
+    function priceList() {      // 이 기기에서 고친 단가 (한 줄: 이름 입력 출력) + 기본
+        var out = [], rate = 1450;
+        useLsGet('price_over').split('\n').forEach(function (l) {
+            var m = l.trim().match(/^(\S+)\s+([\d.]+)\s+([\d.]+)/); if (m) out.push([m[1], +m[2], +m[3]]);
+            var x = l.trim().match(/^환율\s+([\d.]+)/); if (x) rate = +x[1];
+        });
+        return { list: out.concat(PRICE0), rate: rate };
+    }
+    function priceOf(model, pl) { var m = String(model || '').toLowerCase(); for (var i = 0; i < pl.list.length; i++) if (m.indexOf(pl.list[i][0].toLowerCase()) >= 0) return pl.list[i]; return null; }
+    function costOf(model, x, pl) {        // 캐시로 읽은 입력은 1/10 값으로
+        var p = priceOf(model, pl); if (!p) return null;
+        var inp = Math.max(0, (x.in || 0) - (x.cache || 0)) + (x.cache || 0) * 0.1;
+        return (inp * p[1] + ((x.out || 0) + (x.think || 0)) * p[2]) / 1e6;
+    }
+    function money(usd, pl) { return usd == null ? '단가 모름' : '$' + (usd < 0.01 ? usd.toFixed(4) : usd.toFixed(2)) + ' <small>≈ ' + Math.round(usd * pl.rate).toLocaleString() + '원</small>'; }
+    function tok(n) { n = n || 0; return n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(1) + 'K' : String(n); }
+    var USE_MODE = { chat: '카톡', nudge: '먼저 연락', letter: '편지', reply: '편지 답장', memory: '기억 정리', rp: '행동', call: '통화', status: '상태메시지', now: '지금', song: '오늘의 노래', feed: '인스타 반응', post: '인스타 게시물', feedprof: '인스타 프로필' };
+    async function useRender() {
+        var box = $('#useBox'); if (!box) return;
+        var d = {};
+        try { d = (await Core.readJSON(USAGEF, {})).data || {}; } catch (e) { box.textContent = '불러오지 못했어요'; return; }
+        var pl = priceList(), months = Object.keys(d.months || {}).sort().reverse();
+        if (!months.length) { box.innerHTML = '<p class="desc">아직 기록이 없어요. 이 기능을 넣은 뒤부터 AI를 쓸 때마다 쌓여요.</p>' + useOver(); useBind(); return; }
+        var mon = function (k) {
+            var rows = d.months[k], tot = 0, unk = false, html = '';
+            Object.keys(rows).sort(function (a, b) { return (costOf(b, rows[b], pl) || 0) - (costOf(a, rows[a], pl) || 0); }).forEach(function (m) {
+                var x = rows[m], c = costOf(m, x, pl); if (c == null) unk = true; else tot += c;
+                html += '<tr><td><b>' + esc(m) + '</b><small>' + x.n + '번' + (x.img ? ' · 사진 ' + x.img + '장' : '') + '</small></td><td>' + tok(x.in) + '<small>입력</small></td><td>' + tok((x.out || 0) + (x.think || 0)) + '<small>출력' + (x.think ? ' (생각 ' + tok(x.think) + ')' : '') + '</small></td><td>' + money(c, pl) + '</td></tr>';
+            });
+            return { tot: tot, unk: unk, html: html };
+        };
+        var cur = mon(months[0]);
+        var h = '<div class="use-hero"><small>' + esc(months[0].replace('-', '년 ') + '월') + ' 추정 비용</small><b>' + money(cur.tot, pl) + '</b>' + (cur.unk ? '<small>단가를 모르는 모델은 빠졌어요</small>' : '') + '</div>' +
+            '<div class="use-tbl"><table>' + cur.html + '</table></div>';
+        if (months.length > 1) h += '<p class="use-h">지난달들</p><div class="use-tbl"><table>' + months.slice(1, 13).map(function (k) { var m = mon(k); return '<tr><td><b>' + esc(k) + '</b></td><td colspan="2"></td><td>' + money(m.tot, pl) + '</td></tr>'; }).join('') + '</table></div>';
+        var log = (d.log || []).slice(-60).reverse();
+        h += '<p class="use-h">최근 기록 <small>(최근 300번까지 보관)</small></p><div class="use-log">' + log.map(function (x) {
+            var c = costOf(x.model, x, pl);
+            return '<div><span>' + esc(String(x.at || '').slice(5, 16).replace('T', ' ')) + '</span><span>' + esc(USE_MODE[x.mode] || x.mode || '') + (x.c ? ' · ' + esc((charMetaName(x.c)) || x.c) : '') + '</span><span>' + esc(x.model) + (x.img ? ' 🖼' : '') + '</span><span>' + tok(x.in) + '→' + tok((x.out || 0) + (x.think || 0)) + '</span><span>' + (c == null ? '?' : '$' + c.toFixed(4)) + '</span></div>';
+        }).join('') + '</div>' + useOver();
+        box.innerHTML = h; useBind();
+    }
+    function charMetaName(id) { try { return typeof charMeta !== 'undefined' && charMeta[id] && charMeta[id].name || (id === 'main' ? '' : ''); } catch (e) { return ''; } }
+    function useOver() {
+        return '<details class="dc-help"><summary>단가 고치기</summary><p class="desc">한 줄에 하나: <code>모델이름(일부) 입력 출력</code> (달러 / 100만 토큰). <code>환율 1450</code> 처럼 원 환율도 바꿀 수 있어요. 이 기기에만 저장돼요. 기본값은 2026년 12월 Gemini API 표준 가격이고, 생각 토큰은 출력 값으로, 캐시로 읽은 입력은 1/10로 셌어요. 실제 청구액과 조금 다를 수 있어요.</p>' +
+            '<textarea id="useOver" rows="3" placeholder="gemini-3-flash 0.5 3&#10;환율 1450">' + esc(useLsGet('price_over')) + '</textarea>' +
+            '<div class="btns"><button type="button" class="btn small" id="useOverSave">적용</button></div>' +
+            '<p class="desc">기본 단가: ' + PRICE0.map(function (p) { return esc(p[0]) + ' ' + p[1] + '/' + p[2]; }).join(' · ') + '</p></details>';
+    }
+    function useBind() { var b = $('#useOverSave'); if (b) b.onclick = function () { useLsSet('price_over', $('#useOver').value.trim()); useRender(); toast('단가를 바꿨어요', 1500); }; }
+
     function renderSettings() {
         if (!draft) { draft = merged(); orig = clone(draft); }
         var mem = store.memory || {}, view = store.chat.filter(function (r) { return !(r.from === 'me' && !visible(r.text) && !r.img); });
@@ -3665,6 +3726,7 @@
 
         // 9. 보관함
         h.push('<details class="card" id="archCard"><summary>보관함<span class="sum-sub">지난달까지 대화</span></summary><div id="archList" class="muted">여는 중…</div></details>');
+        h.push('<details class="card" id="useCard"><summary>사용량 · 비용<span class="sum-sub">모델 · 토큰 · 추정 비용</span></summary><div id="useBox" class="muted">여는 중…</div></details>');
 
         h.push(window.Theme ? Theme.card() : '');
         h.push(window.Deco ? Deco.card() : '');
@@ -3787,13 +3849,13 @@
     // ---------------------------------------------------------------- 아이폰 설정처럼: 목록 → 눌러서 들어가기
     var setPage = null;    // 지금 들어가 있는 항목 이름 (null = 목록)
     var IOS_GROUPS = [['프로필', '캐릭터', '페르소나'], ['프롬프트 · 문체', '로어북', '정규식', '이모티콘'],
-                      ['행동', '보이스톡 · 페이스톡', '먼저 연락하기'], ['AI 옵션', '기억', '보관함'], ['테마', '채팅방 꾸미기', '위젯', '이 기기']];
+                      ['행동', '보이스톡 · 페이스톡', '먼저 연락하기'], ['AI 옵션', '사용량 · 비용', '기억', '보관함'], ['테마', '채팅방 꾸미기', '위젯', '이 기기']];
     var IOS_HEAD = ['캐릭터', '대화', '연락', '데이터', '기기'];
     var IOS_ICON = {
         '프로필': 'user', '캐릭터': 'chat', '페르소나': 'persona',
         '프롬프트 · 문체': 'pen', '로어북': 'book', '정규식': 'code',
         '행동': 'spark', '보이스톡 · 페이스톡': 'phone', '먼저 연락하기': 'bell',
-        'AI 옵션': 'cpu', '기억': 'folder', '보관함': 'box', '이 기기': 'device', '테마': 'palette', '채팅방 꾸미기': 'image', '이모티콘': 'smile', '위젯': 'widget'
+        'AI 옵션': 'cpu', '기억': 'folder', '사용량 · 비용': 'cpu', '보관함': 'box', '이 기기': 'device', '테마': 'palette', '채팅방 꾸미기': 'image', '이모티콘': 'smile', '위젯': 'widget'
     };
     var CHEV = '<svg viewBox="0 0 24 24" class="pg"><path d="m9 6 6 6-6 6"/></svg>';
     function iosSettings() {
@@ -3991,6 +4053,7 @@
         };
 
         // 보관함
+        $('#useCard').addEventListener('toggle', function () { if (this.open) useRender(); });
         $('#archCard').addEventListener('toggle', async function () {
             if (!this.open) return;
             var box = $('#archList');

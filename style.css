@@ -1484,3 +1484,21 @@ span.rw-av { display: grid; place-items: center; background: #dfe9f1; color: #5d
 .ref-it button { position: absolute; top: 4px; right: 4px; width: 22px; height: 22px; border-radius: 50%; border: 0; background: rgba(0,0,0,.55); color: #fff; font-size: 14px; line-height: 22px; padding: 0; }
 .ref-add { width: 76px; height: 76px; border-radius: 12px; border: 1.5px dashed #c7c7cc; background: transparent; color: #8e8e93; font-size: 20px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; }
 .ref-add small { font-size: 10.5px; }
+.use-hero { text-align: center; padding: 6px 0 12px; }
+.use-hero small { display: block; color: var(--sub, #8e8e93); font-size: 12px; }
+.use-hero b { display: block; font-size: 26px; font-weight: 700; margin: 4px 0; }
+.use-hero b small { display: inline; font-size: 14px; font-weight: 500; }
+.use-tbl { overflow-x: auto; }
+.use-tbl table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.use-tbl td { padding: 7px 4px; border-top: .5px solid rgba(128,128,128,.2); vertical-align: top; word-break: break-all; }
+.use-tbl td:last-child { text-align: right; white-space: nowrap; }
+.use-tbl td small, .use-tbl td b + small { display: block; color: #8e8e93; font-size: 11px; font-weight: 400; }
+.use-h { font-weight: 600; font-size: 13px; margin: 16px 0 6px; }
+.use-h small { color: #8e8e93; font-weight: 400; }
+.use-log { font-size: 11.5px; max-height: 320px; overflow-y: auto; }
+.use-log > div { display: grid; grid-template-columns: 72px 1fr; gap: 0 8px; padding: 6px 0; border-top: .5px solid rgba(128,128,128,.2); }
+.use-log > div > span:nth-child(n+3) { grid-column: 2; color: #8e8e93; }
+.use-log > div > span:first-child { color: #8e8e93; grid-row: span 4; }
+#useOver { width: 100%; box-sizing: border-box; font-family: ui-monospace, monospace; font-size: 12px; }
+.use-log, .use-log > div { text-align: left; justify-items: start; }
+.use-log > div > span:nth-child(2) { font-weight: 600; }
