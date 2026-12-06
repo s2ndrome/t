@@ -202,12 +202,13 @@ def weather_block(cfg, hint='말할 거리가 없을 때 억지로 꺼내지 말
 
 
 # ---------------------------------------------------------------- 커플 할 일 (사이트 · 위젯 · 캐릭터가 같이 씀)
-TODO_ADD_RE = re.compile(r'^\[\s*할\s*일\s*[:：]\s*(.+?)\s*\]$')
+TODO_ADD_RE = re.compile(r'^\[\s*(내|네|니)?\s*할\s*일\s*[:：]\s*(.+?)\s*\]$')
 TODO_DONE_RE = re.compile(r'^\[\s*완료\s*[:：]\s*(.+?)\s*\]$')
-TODO_RULE = ('- 같이 할 일 · 약속 · {user}이(가) 챙겨야 할 일이 대화에서 생기면, 말풍선 하나를 통째로 [할 일: 내용] 으로 써서 목록에 넣을 수 있어 '
+TODO_RULE = ('- 할 일 목록은 {ai}의 칸과 {user}의 칸으로 나뉘어 있어. 각자 자기 할 일을 적지만, 서로 상대 칸에도 적어 줄 수 있어.\n'
+             '- 대화에서 네가 할 일 · 약속이 생기면 말풍선 하나를 통째로 [내 할 일: 내용], {user}이(가) 챙겨야 할 일을 적어 주고 싶으면 [네 할 일: 내용] 으로 써 '
              '(내용은 15자 안팎으로 짧게). 정말 그럴 만할 때만, 한 번에 하나. 이미 목록에 있는 건 또 넣지 마.\n'
-             '- 목록에 있는 일을 네가 했거나, {user}이(가) 했다고 말하면 말풍선 하나를 [완료: 목록의 내용 그대로] 로 써.\n'
-             '- {user}이(가) 최근 끝낸 일이 있으면 알아채고 자연스럽게 반응해도 돼 (매번은 말고).')
+             '- 네 칸에 있는 일을 실제로 끝냈으면 말풍선 하나를 [완료: 목록의 내용 그대로] 로 써서 체크해. {user}의 칸은 {user}이(가) 직접 체크하니까 네가 체크하지 마.\n'
+             '- {user}이(가) 자기 할 일을 끝냈거나 네 칸에 뭘 적어 줬으면 알아채고 자연스럽게 반응해도 돼 (매번은 말고).')
 
 
 
@@ -237,16 +238,25 @@ def couple_block(store, cfg):
             '대화와 어긋나지 않게 하고, 어울릴 때만 가끔 자연스럽게 꺼내 (예: 위젯 봤어? · 노래 바꿔놨는데 들어봤어?). 매번 말하지는 마.')
     return names(cfg, head) + ('\n지금 위젯에 보이는 것:\n' + '\n'.join(lines) if lines else '') + '\n\n'
 
+def todo_who(x):
+    """그 할 일이 누구 칸인지 (예전 항목은 넣은 사람 칸)"""
+    return x.get('who') or x.get('by') or 'me'
+
+
 def todo_block(store, cfg):
     items = store.get('todo') or []
     cut = (now() - timedelta(days=3)).isoformat()
-    open_ = [x for x in items if not x.get('done')][-20:]
-    done = [x for x in items if x.get('done') and (x.get('done_at') or '') >= cut][-8:]
-    by = lambda x: C(cfg, 'ai_name') if x.get('by') == 'ai' else C(cfg, 'user_name')
-    lines = [f"- [ ] {x['text']} ({by(x)}이(가) 넣음)" for x in open_]
-    lines += [f"- [x] {x['text']} ({date_label(x['done_at'][:10])} {x['done_at'][11:16]}에 "
-              f"{C(cfg, 'ai_name') if x.get('done_by') == 'ai' else C(cfg, 'user_name')}이(가) 끝냄)" for x in done]
-    return fix_josa(f"# 우리 할 일 목록 (같이 쓰는 커플 할 일)\n{chr(10).join(lines) or '(비어 있음)'}\n{names(cfg, TODO_RULE)}\n\n")
+    a, u = C(cfg, 'ai_name'), C(cfg, 'user_name')
+    nm = lambda k: a if k == 'ai' else u
+    out = []
+    for col in ('ai', 'me'):
+        mine = [x for x in items if todo_who(x) == col]
+        open_ = [x for x in mine if not x.get('done')][-15:]
+        done = [x for x in mine if x.get('done') and (x.get('done_at') or '') >= cut][-6:]
+        lines = [f"- [ ] {x['text']}" + (f" ({nm(x.get('by'))}이(가) 적어 줌)" if x.get('by', col) != col else '') for x in open_]
+        lines += [f"- [x] {x['text']} ({date_label(x['done_at'][:10])} {x['done_at'][11:16]}에 끝냄)" for x in done]
+        out.append(f"## {nm(col)}의 칸" + (' (네 할 일)' if col == 'ai' else '') + '\n' + ('\n'.join(lines) or '(비어 있음)'))
+    return fix_josa("# 우리 할 일 (커플 앱 · 각자 칸이 있음)\n" + '\n'.join(out) + f"\n{names(cfg, TODO_RULE)}\n\n")
 
 
 def todo_patch(rows):
@@ -256,7 +266,7 @@ def todo_patch(rows):
         t = (r.get('text') or '').strip()
         m = TODO_ADD_RE.match(t)
         if m:
-            add.append({'id': new_id('t'), 'text': m.group(1)[:60], 'by': 'ai', 'at': r['at'], 'done': False})
+            add.append({'id': new_id('t'), 'text': m.group(2)[:60], 'by': 'ai', 'who': 'me' if m.group(1) in ('네', '니') else 'ai', 'at': r['at'], 'done': False})
         m = TODO_DONE_RE.match(t)
         if m:
             done.append(m.group(1)[:60])
@@ -1563,7 +1573,8 @@ NOW_RULE = ('지금 이 순간 {ai}의 모습을 정해. 이건 {ai}이(가) 둘
             '아래 JSON 한 줄만 써 (설명 · 코드블록 없이):\n'
             '{"doing": "지금 하는 일 (12자 안팎, 예: 퇴근길 지하철)", "place": "있는 곳 (8자 안팎)", '
             '"mood": "기분 (6자 안팎)", "think": "{user}에 대한 지금 속마음 한 줄 ({ai}의 말투 그대로, 25자 안팎)", '
-            '"miss": {user}이(가) 보고 싶은 정도 0~100 숫자}')
+            '"miss": {user}이(가) 보고 싶은 정도 0~100 숫자, '
+            '"done": [바로 전 모습부터 지금까지 네가 실제로 끝냈을 법한 네 칸의 할 일을 목록의 내용 그대로. 없으면 빈 목록]}')
 
 
 def now_due(store, cfg, t=None):
@@ -1582,7 +1593,7 @@ def make_now(store, cfg):
     when = f"{date_label(day)} {part_of_day(t.hour)} {t.strftime('%H:%M')}" + (' (주말)' if t.weekday() >= 5 else ' (평일)')
     prev = store.get('now') or {}
     prev_line = f"{prev.get('doing', '')} · {prev.get('place', '')} · {prev.get('mood', '')} ({(prev.get('at') or '')[5:16].replace('T', ' ')})" if prev.get('doing') else '(없음)'
-    prompt = (fix_josa(f"# 지금 시각 (가장 중요)\n{when}\n\n") + weather_block(cfg, '이 날씨에 맞게.') + todo_block(store, cfg).split('\n- 같이 할 일')[0] + '\n\n' +
+    prompt = (fix_josa(f"# 지금 시각 (가장 중요)\n{when}\n\n") + weather_block(cfg, '이 날씨에 맞게.') + todo_block(store, cfg).split('\n- 할 일 목록은')[0] + '\n\n' +
               f"# 기억\n{memory(store)}\n\n# 최근 대화\n{history(store, cfg, 20, 3) or '(최근 대화 없음)'}\n\n"
               f"# 바로 전의 모습\n{prev_line}\n\n# 할 일\n{names(cfg, NOW_RULE)}\n" + note(cfg))
     sp = system_prompt(cfg, scan_text(store, cfg))
@@ -1603,7 +1614,8 @@ def make_now(store, cfg):
     except (TypeError, ValueError):
         out['miss'] = None
     out.update(at=stamp(t), next=stamp(t + timedelta(seconds=random.randint(2 * 3600, 4 * 3600))), model=model)
-    return {'now': out}
+    done = [clip(str(x), 60) for x in (d.get('done') if isinstance(d.get('done'), list) else [])][:3]
+    return {'now': out} | ({'todo_done': done} if done else {})
 
 
 # ---------------------------------------------------------------- 위젯: 오늘의 노래 (캐릭터가 하루 한 곡. 실제로 있는 곡인지 검색해서 확인)
@@ -1952,7 +1964,9 @@ def widget_data(store, cfg):
         'talk_at': store['chat'][-1]['at'] if store['chat'] else '',
         'km': km,
         'song': {k: v for k, v in (store.get('song') or {}).items() if k in ('title', 'artist', 'art', 'url', 'say', 'day')} if (store.get('song') or {}).get('title') else None,
-        'todo': [{'id': x['id'], 't': x['text'], 'done': bool(x.get('done')), 'by': x.get('by', 'me')} for x in items][:12],
+        'todo': [{'id': x['id'], 't': x['text'], 'done': bool(x.get('done')), 'by': x.get('by', 'me'), 'who': todo_who(x)} for x in items if todo_who(x) == 'ai'][:8] +
+                [{'id': x['id'], 't': x['text'], 'done': bool(x.get('done')), 'by': x.get('by', 'me'), 'who': todo_who(x)} for x in items if todo_who(x) == 'me'][:8],
+        'todo_left_ai': sum(1 for x in todo if not x.get('done') and todo_who(x) == 'ai'),
         'todo_left': sum(1 for x in todo if not x.get('done')),
         'weather': wx,
         'letter': {'date': lt, 'line': clip(first, 80)} if lt else None,
@@ -2121,11 +2135,11 @@ def apply(store, patch):
         store.setdefault('song', {})['retry'] = patch['song_retry']
     todo = store.setdefault('todo', [])
     for x in patch.get('todo_add') or []:
-        if not any(not y.get('done') and too_similar(y['text'], x['text']) for y in todo):
+        if not any(not y.get('done') and todo_who(y) == todo_who(x) and too_similar(y['text'], x['text']) for y in todo):
             todo.append(x)
     for d in patch.get('todo_done') or []:
-        y = next((y for y in todo if not y.get('done') and y['text'].strip() == d.strip()), None) or \
-            next((y for y in todo if not y.get('done') and too_similar(y['text'], d)), None)
+        mine = [y for y in todo if not y.get('done') and todo_who(y) == 'ai']     # 캐릭터는 자기 칸만 체크
+        y = next((y for y in mine if y['text'].strip() == d.strip()), None) or next((y for y in mine if too_similar(y['text'], d)), None)
         if y:
             y.update(done=True, done_at=stamp(), done_by='ai')
     archive(store['chat'])                       # 지난달까지 대화는 월별 기록으로 (지워지기 전에)

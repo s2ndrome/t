@@ -1147,3 +1147,18 @@ span.rw-av { display: grid; place-items: center; background: #dfe9f1; color: #5d
 .sv-empty { text-align: center; padding: 18px 0; }
 .cs-ios .cs-text { display: block; width: calc(100% - 32px); margin: 0 16px 12px; border: 0; background: #f2f2f7; border-radius: 10px; padding: 10px 12px; font-size: 15px; color: #000; }
 .cs-text { width: 100%; border: 1px solid #c9dfeb; border-radius: 10px; padding: 8px 10px; font-size: 15px; margin-top: 6px; }
+
+/* 할 일: 캐릭터 칸 / 내 칸 */
+.td-col { margin: 14px 0 0; }
+.td-col:first-child { margin-top: 8px; }
+.td-ch { display: flex; align-items: baseline; gap: 8px; margin: 0 4px 7px; }
+.td-ch b { font-size: 20px; font-weight: 800; letter-spacing: -.03em; color: #ff9f0a; }
+.td-col.ai .td-ch b { color: #ff5a8a; }
+.td-col.ai .td-row.done .td-ck { border-color: #ff5a8a; background: #ff5a8a; }
+.td-ch small { color: #8e8e93; font-size: 12.5px; }
+.td-plus { margin-left: auto; align-self: center; width: 28px; height: 28px; border-radius: 50%; border: 0; background: rgba(120,120,128,.12); color: #3a3a3c; display: grid; place-items: center; padding: 0; }
+.td-plus .pg { width: 15px; height: 15px; stroke-width: 2.4; }
+.td-col.me .td-row.done .td-ck { border-color: #ff9f0a; background: #ff9f0a; }
+.td-row.theirs .td-ck { border-style: dashed; }
+.td-row.theirs.done .td-ck { border-style: solid; }
+.td-none { padding: 14px; font-size: 13px; color: #8e8e93; text-align: center; }

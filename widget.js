@@ -391,25 +391,38 @@ function footer(w, d) {        // 날씨 · 거리 · 마지막 연락
   r.addSpacer();
   if (d.talk_at) txt(r, '연락 ' + ago(d.talk_at), 10, C.sub, '', 1, 'last-talk');
 }
-function todos(w, d, n) {
+function todos(w, d, n, fam) {                  // 서로 할 일: 왼쪽 캐릭터 칸 · 오른쪽 내 칸
   if (hidden('todos')) return;
   let bx = w;                                   // .todos 를 꾸몄을 때만 상자로 감쌈 (안 그러면 줄이 꽉 안 참)
   if (Object.keys(S('todos')).length) { bx = box(w.addStack(), 'todos'); bx.layoutVertically(); }
   const h = bx.addStack(); h.centerAlignContent();
-  txt(h, '우리 할 일', 11, C.acc, 'b', 0, 'todo-title'); h.addSpacer();
+  txt(h, '서로 할 일', 11, C.acc, 'b', 0, 'todo-title'); h.addSpacer();
   txt(h, d.todo_left ? d.todo_left + '개 남음' : '다 했어요', 10, C.sub, '', 0, 'todo-left');
-  bx.addSpacer(5);
-  const items = (d.todo || []).slice(0, n);
-  if (!items.length) txt(bx, '아직 없어요', 12, C.sub, '', 0, 'todo');
-  items.forEach((x, i) => {
-    if (i) bx.addSpacer(4);
-    const r = bx.addStack(); r.centerAlignContent();
-    const s = SFSymbol.named(x.done ? 'checkmark.circle.fill' : 'circle'); s.applyFont(Font.systemFont(13));
-    icon(r, s.image, 14, x.done ? C.acc : C.sub, 'todo-icon');
-    r.addSpacer(7);
-    txt(r, x.t, 12.5, x.done ? C.sub : C.text, '', 1, x.done ? 'todo todo-done' : 'todo');
-    if (x.by === 'ai' && !x.done) { r.addSpacer(5); txt(r, d.name, 9.5, C.acc, '', 0, 'todo-by'); }
-    r.addSpacer();
+  bx.addSpacer(6);
+  const all = d.todo || [], who = (x) => x.who || x.by || 'me';
+  const cw = Math.floor(((fam === 'extraLarge' ? 690 : 338) - 32 - 14) / 2);
+  const row = bx.addStack(); row.topAlignContent();
+  [['ai', d.first || d.name || ''], ['me', d.user || '나']].forEach(([k, label], ci) => {
+    if (ci) row.addSpacer(14);
+    const col = row.addStack(); col.layoutVertically(); col.size = new Size(cw, 0);
+    const items = all.filter((x) => who(x) === k);
+    const left = items.filter((x) => !x.done).length;
+    const ch = col.addStack(); ch.centerAlignContent();
+    txt(ch, label, 11.5, k === 'ai' ? C.acc : C.text, 'b', 1, 'todo-who todo-who-' + k); ch.addSpacer(4);
+    if (left) txt(ch, String(left), 10, C.sub, '', 0, 'todo-left');
+    ch.addSpacer();
+    col.addSpacer(4);
+    if (!items.length) txt(col, '없어요', 11.5, C.sub, '', 1, 'todo');
+    items.slice(0, n).forEach((x, i) => {
+      if (i) col.addSpacer(3);
+      const r = col.addStack(); r.centerAlignContent();
+      const s = SFSymbol.named(x.done ? 'checkmark.circle.fill' : 'circle'); s.applyFont(Font.systemFont(12));
+      icon(r, s.image, 13, x.done ? C.acc : C.sub, 'todo-icon');
+      r.addSpacer(5);
+      txt(r, x.t, 12, x.done ? C.sub : C.text, '', 1, x.done ? 'todo todo-done' : 'todo');
+      r.addSpacer();
+    });
+    if (items.length > n) { col.addSpacer(2); txt(col, '+' + (items.length - n), 10, C.sub, '', 0, 'todo-more'); }
   });
 }
 function weather(w, d) {
@@ -454,6 +467,10 @@ async function build() {
     }
     header(w, d, av, false); w.addSpacer(); songCard(w, d, cover, 'l'); w.addSpacer(); return w;
   }
+  if (/할\s*일|todo/i.test(args.widgetParameter || '') && fam !== 'small') {   // 위젯 편집 → Parameter 에 '할 일': 서로 할 일만 크게
+    root([14, 16, 14, 16]); w.url = SITE;
+    todos(w, d, fam === 'medium' ? 4 : fam === 'extraLarge' ? 14 : 11, fam); w.addSpacer(); return w;
+  }
   if (fam === 'small') {
     root([14, 14, 14, 14]);
     header(w, d, av, false); w.addSpacer(8);
@@ -477,7 +494,7 @@ async function build() {
   header(w, d, av, true); w.addSpacer(10);
   nowCard(w, d, true); w.addSpacer(8);
   if (d.song && !hidden('song')) { songCard(w, d, cover, 'm'); w.addSpacer(10); } else w.addSpacer(4);
-  if (d.todo) { todos(w, d, fam === 'extraLarge' ? 8 : d.song ? 3 : 4); }
+  if (d.todo) { todos(w, d, fam === 'extraLarge' ? 8 : d.song ? 3 : 4, fam); }
   w.addSpacer();
   footer(w, d);
   return w;

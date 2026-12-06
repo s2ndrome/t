@@ -10,7 +10,7 @@
     var OOC_RE = /\*\s*OOC\s*[:：][\s\S]*?\*/gi;
     var PHOTO_RE = /^\(\s*사진\s*[:：]\s*([^()]+?)\s*\)$/;
     var CALL_RE = /^\[\s*(보이스톡|페이스톡)\s*\]$/;
-    var TODO_RE = /^\[\s*(할\s*일|완료)\s*[:：]\s*(.+?)\s*\]$/;
+    var TODO_RE = /^\[\s*((?:내|네|니)?\s*할\s*일|완료)\s*[:：]\s*(.+?)\s*\]$/;
     var PAY_RE = /^\[\s*송금\s*[:：]\s*([\d,]+)\s*원?\s*(?:[\/|·]\s*(.*?))?\s*\]$/;
     var WEEK = '일월화수목금토';
 
@@ -573,7 +573,7 @@
             vis = '';
         } else if (TODO_RE.test(vis)) {
             var tm = TODO_RE.exec(vis), tdone = tm[1] === '완료';
-            body += '<div class="bub todocard' + (tdone ? ' done' : '') + '" data-todo="1"><span class="ci">' + pg('todo') + '</span><span>' + (tdone ? '할 일 완료' : '할 일에 추가') + '<small>' + esc(tm[2]) + '</small></span></div>';
+            body += '<div class="bub todocard' + (tdone ? ' done' : '') + '" data-todo="1"><span class="ci">' + pg('todo') + '</span><span>' + (tdone ? '할 일 완료' : /^[네니]/.test(tm[1]) ? josa((C('user_name') || '나') + '의 할 일에 적어 줌') : '할 일에 추가') + '<small>' + esc(tm[2]) + '</small></span></div>';
             vis = '';
         } else if (m._receipt) {
             body += receiptHTML(m);
@@ -2499,29 +2499,43 @@
     $$('.nt-seg button').forEach(function (b) { b.onclick = function () { show(b.dataset.seg); }; });
 
     // ---------------------------------------------------------------- 커플 할 일 (미리 알림처럼)
-    var tdShowDone = false, tdAdding = false;
+    var tdShowDone = false, tdAdding = false;      // tdAdding: 'ai' | 'me' (어느 칸에 적는 중인지)
+    function tdWho(x) { return x.who || x.by || 'me'; }
     function renderTodo() {
-        var all = store.todo || [], open = all.filter(function (x) { return !x.done; }), done = all.filter(function (x) { return x.done; });
+        var all = store.todo || [], done = all.filter(function (x) { return x.done; });
         done.sort(function (a, b) { return (b.done_at || '') < (a.done_at || '') ? -1 : 1; });
-        var a = C('ai_name') || 'AI';
+        var a = C('ai_name') || 'AI', u = C('user_name') || '나', nm = function (k) { return k === 'ai' ? a : u; };
         var row = function (x) {
-            var meta = x.done ? ((x.done_by === 'ai' ? a + ' · ' : '') + whenShort(x.done_at) + ' 완료') : (x.by === 'ai' ? a + '이(가) 넣음' : '');
-            return '<div class="td-row' + (x.done ? ' done' : '') + '" data-td="' + esc(x.id) + '"><button class="td-ck" aria-label="' + (x.done ? '안 한 걸로' : '완료') + '"></button>' +
+            var w = tdWho(x), meta = x.done ? whenShort(x.done_at) + ' 완료' : (x.by && x.by !== w ? nm(x.by) + '이(가) 적어 줌' : '');
+            if (x.done && tdShowDone) meta = nm(w) + ' · ' + meta;
+            return '<div class="td-row' + (x.done ? ' done' : '') + (w === 'ai' ? ' theirs' : '') + '" data-td="' + esc(x.id) + '"><button class="td-ck" aria-label="' + (x.done ? '안 한 걸로' : '완료') + '"></button>' +
                 '<div class="td-t"><span>' + esc(x.text) + '</span>' + (meta ? '<small>' + esc(josa(meta)) + '</small>' : '') + '</div></div>';
         };
-        var html = '';
-        if (open.length || tdAdding) html += '<div class="nt-group td-group">' + open.map(row).join('') +
-            (tdAdding ? '<div class="td-row adding"><span class="td-ck"></span><div class="td-t"><input id="tdIn" maxlength="60" placeholder="할 일" enterkeyhint="done"></div></div>' : '') + '</div>';
-        else html += '<div class="nt-empty">할 일 없음<small>같이 할 일을 적어 보세요. ' + esc(josa(a + '도(이도)')) + ' 대화하다 필요한 걸 여기에 넣어요</small></div>';
-        if (done.length) html += '<button class="td-dh" id="tdDh">완료됨 ' + done.length + '<i class="' + (tdShowDone ? 'open' : '') + '">' + CHEV + '</i></button>' +
-            (tdShowDone ? '<div class="nt-group td-group">' + done.slice(0, 50).map(row).join('') + '</div>' : '');
+        var today = new Date().toDateString();
+        var col = function (k) {
+            var items = all.filter(function (x) { return tdWho(x) === k && (!x.done || new Date(x.done_at).toDateString() === today); });
+            items.sort(function (p, q) { return (p.done ? 1 : 0) - (q.done ? 1 : 0); });
+            var left = items.filter(function (x) { return !x.done; }).length;
+            return '<div class="td-col ' + k + '"><div class="td-ch"><b>' + esc(k === 'ai' ? a : u + ' (나)') + '</b><small>' + (left ? left + '개 남음' : items.length ? '다 했어요' : '') + '</small>' +
+                '<button class="td-plus" data-add="' + k + '" aria-label="' + esc(nm(k)) + ' 칸에 적기">' + pg('plus') + '</button></div>' +
+                '<div class="nt-group td-group">' + items.map(row).join('') +
+                (tdAdding === k ? '<div class="td-row adding"><span class="td-ck"></span><div class="td-t"><input id="tdIn" maxlength="60" placeholder="' + esc(josa(k === 'ai' ? a + '이(가) 할 일 적어 주기' : '내 할 일')) + '" enterkeyhint="done"></div></div>' : '') +
+                (!items.length && tdAdding !== k ? '<div class="td-none">' + (k === 'ai' ? esc(josa(a + '이(가) 대화하다 자기 할 일을 적어요. 여기 적어 줘도 돼요')) : '할 일을 적어 보세요. ' + esc(josa(a + '도(이도)')) + ' 적어 줄 수 있어요') + '</div>' : '') +
+                '</div></div>';
+        };
+        var html = col('ai') + col('me');
+        var old = done.filter(function (x) { return new Date(x.done_at).toDateString() !== today; });
+        if (old.length) html += '<button class="td-dh" id="tdDh">지난 완료 ' + old.length + '<i class="' + (tdShowDone ? 'open' : '') + '">' + CHEV + '</i></button>' +
+            (tdShowDone ? '<div class="nt-group td-group">' + old.slice(0, 50).map(row).join('') + '</div>' : '');
         $('#todoList').innerHTML = html;
-        $('#tdCount').textContent = open.length ? open.length + '개 남음' : '';
+        var open = all.filter(function (x) { return !x.done; }).length;
+        $('#tdCount').textContent = open ? open + '개 남음' : '';
         var inp = $('#tdIn');
         if (inp) {
+            var who = tdAdding;
             inp.focus();
-            var commit = function () { var v = inp.value.trim(); tdAdding = false; if (v) todoAdd(v); else renderTodo(); };
-            inp.onkeydown = function (e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); var v = inp.value.trim(); if (v) { todoAdd(v); tdAdding = true; renderTodo(); } else commit(); } };
+            var commit = function () { var v = inp.value.trim(); tdAdding = false; if (v) todoAdd(v, who); else renderTodo(); };
+            inp.onkeydown = function (e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); var v = inp.value.trim(); if (v) { todoAdd(v, who); tdAdding = who; renderTodo(); } else commit(); } };
             inp.onblur = function () { setTimeout(function () { if (tdAdding && document.activeElement !== $('#tdIn')) commit(); }, 120); };
         }
         var dh = $('#tdDh'); if (dh) dh.onclick = function () { tdShowDone = !tdShowDone; renderTodo(); };
@@ -2543,14 +2557,16 @@
         try { setStore(await Core.modifyJSON(CHAT, STORE0(), fn, '할 일')); } catch (e) { fail(e); }
         if (tab === 'todo') renderTodo();
     }
-    function todoAdd(text) {
-        var x = { id: uid('t'), text: text.slice(0, 60), by: 'me', at: stamp(), done: false };
+    function todoAdd(text, who) {
+        var x = { id: uid('t'), text: text.slice(0, 60), by: 'me', who: who || 'me', at: stamp(), done: false };
         todoSave(function (d) { d.todo = d.todo || []; if (!d.todo.some(function (y) { return y.id === x.id; })) d.todo.push(x); });
     }
-    $('#tdAdd').onclick = function () { tdAdding = true; renderTodo(); };
+    $('#tdAdd').onclick = function () { tdAdding = 'me'; renderTodo(); };
     $('#todoList').addEventListener('click', function (e) {
+        var pl = e.target.closest('[data-add]'); if (pl) { tdAdding = pl.dataset.add; renderTodo(); return; }
         var r = e.target.closest('[data-td]'); if (!r) return;
         var id = r.dataset.td, x = (store.todo || []).filter(function (y) { return y.id === id; })[0]; if (!x) return;
+        if (e.target.closest('.td-ck') && tdWho(x) === 'ai') { toast(josa((C('ai_name') || 'AI') + '이(가) 자기 할 일은 직접 체크해요'), 1800); return; }
         if (e.target.closest('.td-ck')) {
             var v = !x.done, at = stamp();
             r.classList.toggle('done', v);
