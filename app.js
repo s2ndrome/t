@@ -1003,15 +1003,16 @@
         box.innerHTML = '<div class="aim"><textarea id="aimDesc" rows="3" maxlength="600" placeholder="어떤 사진? 예: 퇴근길 버스 창밖으로 보이는 노을"></textarea>' +
             '<label class="aim-me"><input type="checkbox" id="aimMe"> 나도 사진에 나와요 (셀카 · 누가 찍어 준 사진)</label>' +
             aimDD() +
-            '<div class="aim-out" id="aimOut" hidden></div>' +
+            '<div class="aim-out" id="aimOut" hidden></div><div class="aim-err" id="aimErr" hidden></div>' +
             '<div class="aim-btns"><button type="button" class="btn small" id="aimGo">만들기</button><button type="button" class="btn small primary" id="aimUse" hidden>이 사진 쓰기</button></div>' +
             '<p class="desc">1분쯤 걸려요. 설정의 ‘AI 사진 주의사항’ · ‘내 외형’ · 메인 프롬프트 · 세계관에 맞게 만들어요.</p></div>';
         var show = function (r) {
             var o = $('#aimOut', box); o.hidden = false; o.innerHTML = '<img alt="">';
             Core.imageURL(r.path).then(function (u) { $('img', o).src = u; r.url = u; }).catch(function () {});
-            $('#aimUse', box).hidden = false; $('#aimGo', box).textContent = '다시 만들기';
+            $('#aimUse', box).hidden = false; $('#aimGo', box).textContent = '다시 만들기'; var e = $('#aimErr', box); if (e) e.hidden = true;
         };
-        if (aimLast) { $('#aimDesc', box).value = aimLast.desc; $('#aimMe', box).checked = aimLast.me; if (aimLast.path) show(aimLast); }
+        var showErr = function (msg) { var e = $('#aimErr', box); if (!e) return; e.hidden = !msg; e.innerHTML = msg ? '<b>사진을 못 만들었어요</b>' + esc(msg) : ''; };
+        if (aimLast) { $('#aimDesc', box).value = aimLast.desc; $('#aimMe', box).checked = aimLast.me; if (aimLast.path) show(aimLast); if (aimLast.err) showErr(aimLast.err); }
         aimDdWire(box);
         if (aimBusy) { $('#aimGo', box).disabled = true; $('#aimGo', box).textContent = '만드는 중…'; }
         $('#aimUse', box).onclick = function () { if (aimLast && aimLast.path) { var r = aimLast; aimLast = null; use(r.path, r.url); } };
@@ -1019,16 +1020,30 @@
             var desc = $('#aimDesc', box).value.trim(), me = $('#aimMe', box).checked, b = this;
             if (!desc) { toast('어떤 사진인지 적어 주세요'); return; }
             if (aimBusy) return;
-            aimBusy = true; b.disabled = true; b.textContent = '만드는 중…'; $('#aimUse', box).hidden = true;
-            var rid = uid('im'), old = store.updated_at, res;
+            aimBusy = true; b.disabled = true; b.textContent = '만드는 중…'; $('#aimUse', box).hidden = true; showErr('');
+            var rid = uid('im'), old = store.updated_at, res, t0 = Date.now();
+            var tick = setInterval(function () {        // 기다리는 시간 보이기 (다른 데 갔다 와도 버튼이 있으면)
+                var s = Math.round((Date.now() - t0) / 1000), g = document.getElementById('aimGo');
+                if (g && aimBusy) g.textContent = '만드는 중… ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+            }, 1000);
             aimLast = { desc: desc, me: me };
             try { res = await Core.runAI('img', { hint: desc, action: me ? 'me' : 'scene', rid: rid, model: aimModel }); } catch (e) { res = 'error'; fail(e); }
             if (res === 'success') { try { setStore(await Core.reloadUntilChanged(CHAT, STORE0(), old)); } catch (e) {} }
             var r = (store.img_mine || []).filter(function (x) { return x.id === rid; })[0];
-            aimBusy = false;
+            aimBusy = false; clearInterval(tick);
+            var live = function () { var g = document.getElementById('aimGo'); return g && g.closest('.aim') ? g.closest('.aim').parentNode : null; };
             if (r && r.path) { aimLast = { desc: desc, me: me, path: r.path }; if (document.body.contains(b)) show(aimLast); else toast('AI 사진이 다 됐어요. 다시 열면 보여요', 2600); }
-            else if (res !== 'error') toast(r && r.fail ? '사진을 못 만들었어요' + (r.why ? ': ' + r.why : '') + ' — 자세한 이유는 설정 → 사용량 · 비용' : '사진을 못 받았어요 (시간 안에 끝나지 않음). 잠시 뒤 다시 해 주세요', 6000);
-            if (document.body.contains(b)) { b.disabled = false; b.textContent = aimLast && aimLast.path ? '다시 만들기' : '만들기'; }
+            else {                                      // 실패: 상자 안에 빨갛게 계속 보이고 (닫았다 열어도), 알림도
+                var why = res === 'error' ? '요청을 보내지 못했어요. 인터넷 · 토큰을 확인해 주세요.'
+                    : r && r.fail ? (r.why ? '이유: ' + r.why + '\n' : '') + '모델을 바꾸거나 설명을 바꿔서 다시 해 보세요. 자세한 설명은 설정 → 사용량 · 비용의 빨간 줄에 있어요.'
+                    : res === 'success' ? '결과를 못 찾았어요. 잠시 뒤 다시 해 주세요.'
+                    : res === 'timeout' ? '6분 넘게 끝나지 않았어요 (무료 Horde 서버 줄이 길 때). 잠시 뒤 다시 해 주세요.'
+                    : '실행이 실패했어요 (GitHub Actions). 잠시 뒤 다시 해 주세요.';
+                aimLast = { desc: desc, me: me, err: why };
+                var lb = live(); if (lb) { box = lb; showErr(why); }
+                toast('사진을 못 만들었어요', 3000);
+            }
+            var g2 = document.getElementById('aimGo'); if (g2) { g2.disabled = false; g2.textContent = aimLast && aimLast.path ? '다시 만들기' : '만들기'; }
         };
     }
     function aiPhotoSend() {

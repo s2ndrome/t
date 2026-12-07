@@ -1679,3 +1679,7 @@ b.fd-tag { cursor: pointer; }
 .imgm-grip svg { width: 18px; height: 18px; fill: currentColor; }
 .imgm-row.drag .imgm-grip { cursor: grabbing; }
 .imgm-top { flex: none; border: 1px solid #dcdce0; background: #fff; color: #3a3a3c; border-radius: 999px; padding: 4px 10px; font-size: 12px; }
+
+/* AI 사진: 실패 이유 */
+.aim-err { margin: 10px 0 0; padding: 10px 12px; border-radius: 12px; background: #fdecec; color: #b42318; font-size: 13px; line-height: 1.5; white-space: pre-line; }
+.aim-err b { display: block; margin-bottom: 2px; }
