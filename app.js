@@ -2685,12 +2685,20 @@
         var k = trKey(text), v = tr || trCache[k] || '', open = !!(trOpen[k] && v);
         return '<span class="trw"><button type="button" class="trb" data-trb="1" data-t="' + esc(text) + '" data-tr="' + esc(tr || '') + '">' + (open ? '번역 숨기기' : '번역 보기') + '</button><span class="' + cls + '"' + (open ? '' : ' hidden') + '>' + esc(v) + '</span></span>';
     }
+    async function trNet(t) {                      // 기기 번역이 없으면 (아이폰 등) 구글 번역으로 받아서 바로 밑에
+        try {
+            var r = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ko&dt=t&q=' + encodeURIComponent(t.slice(0, 1800)));
+            if (!r.ok) return '';
+            var j = await r.json();
+            return (j && j[0] || []).map(function (x) { return x && x[0] || ''; }).join('').trim();
+        } catch (e) { return ''; }
+    }
     async function trDevice(t) {
         try {
             if (!('Translator' in self)) return '';
             var src = /[぀-ヿ]/.test(t) ? 'ja' : /[一-鿿]/.test(t) ? 'zh' : /[Ѐ-ӿ]/.test(t) ? 'ru' : 'en';
             if ('LanguageDetector' in self) { try { var r = await (await LanguageDetector.create()).detect(t); if (r && r[0] && r[0].detectedLanguage) src = r[0].detectedLanguage; } catch (e) {} }
-            if (src === 'ko' || (await Translator.availability({ sourceLanguage: src, targetLanguage: 'ko' })) === 'unavailable') return '';
+            if (src === 'ko' || (await Translator.availability({ sourceLanguage: src, targetLanguage: 'ko' })) !== 'available') return '';
             return await (await Translator.create({ sourceLanguage: src, targetLanguage: 'ko' })).translate(t);
         } catch (e) { return ''; }
     }
@@ -2700,8 +2708,8 @@
         var t = b.dataset.t || '', k = trKey(t), box = b.nextElementSibling, v = b.dataset.tr || trCache[k] || '';
         if (trOpen[k] && !box.hidden) { delete trOpen[k]; box.hidden = true; b.textContent = '번역 보기'; return; }
         if (!v) {
-            b.textContent = '번역 중…'; v = await trDevice(t);
-            if (!v) { b.textContent = '번역 보기'; window.open('https://translate.google.com/?sl=auto&tl=ko&op=translate&text=' + encodeURIComponent(t.slice(0, 4000)), '_blank', 'noopener'); return; }
+            b.textContent = '번역 중…'; v = (await Promise.race([trDevice(t), new Promise(function (r) { setTimeout(function () { r(''); }, 2500); })])) || (await trNet(t));
+            if (!v) { b.textContent = '번역 보기'; box.textContent = '번역을 못 불러왔어요'; box.hidden = false; return; }
             trCache[k] = v; box.textContent = v;
         }
         trOpen[k] = 1; box.hidden = false; b.textContent = '번역 숨기기';

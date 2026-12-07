@@ -503,6 +503,12 @@ alter table public.zu_chars add column if not exists look text not null default 
 alter table public.zu_chars add column if not exists relations text not null default '' check (char_length(relations) <= 3000);   -- 다른 계정과의 관계 (@아이디)
 alter table public.zu_chars add column if not exists model text not null default '' check (char_length(model) <= 80);           -- 내 키로 쓸 글 모델
 alter table public.zu_chars add column if not exists img_model text not null default '' check (char_length(img_model) <= 80);   -- 내 키로 쓸 사진 모델
+-- 지금 게시물 부탁하기: 다음 일꾼 차례에 바로 올림 (한도 안에서)
+alter table public.zu_chars add column if not exists ask_at timestamptz;
+alter table public.zu_chars add column if not exists ask_post text not null default '' check (char_length(ask_post) <= 300);
+alter table public.zu_chars add column if not exists ask_img boolean not null default false;
+alter table public.zu_chars add column if not exists ask_res text not null default '';
+alter table public.zu_chars add column if not exists ask_done timestamptz;
 
 -- 내 Google AI 키: 저장만 되고 브라우저로는 절대 다시 안 나감 (일꾼만 읽음)
 create table if not exists public.zu_keys (
@@ -551,6 +557,7 @@ language sql stable security definer set search_path = public as $$
     'auto_reply', coalesce(c.auto_reply, true), 'auto_img', coalesce(c.auto_img, false), 'world_id', c.world_id, 'lang', coalesce(c.lang, 'ko'), 'look', coalesce(c.look, ''),
     'relations', coalesce(c.relations, ''), 'model', coalesce(c.model, ''), 'img_model', coalesce(c.img_model, ''),
     'has_key', exists(select 1 from zu_keys k where k.owner = auth.uid()),
+    'ask_at', c.ask_at, 'ask_post', coalesce(c.ask_post, ''), 'ask_img', coalesce(c.ask_img, false), 'ask_res', coalesce(c.ask_res, ''), 'ask_done', c.ask_done,
     'worlds', (select coalesce(jsonb_agg(jsonb_build_object('id', w.id, 'name', w.name) order by w.id), '[]') from zu_worlds w),
     'usage', (select coalesce(jsonb_object_agg(x.kind, x.n), '{}') from (select split_part(u.kind, ':', 1) kind, sum(u.n)::int n from zu_usage u
                where u.owner = auth.uid() and u.day = _zu_day() group by 1) x),
@@ -573,6 +580,20 @@ begin
     auto_reply = excluded.auto_reply, auto_img = excluded.auto_img, world_id = excluded.world_id, lang = excluded.lang, look = excluded.look,
     relations = excluded.relations, model = excluded.model, img_model = excluded.img_model, updated_at = now();
 end $$;
+-- 지금 게시물 부탁 (note 가 null 이면 부탁 취소)
+create or replace function public.zu_char_ask(note text, img boolean) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare a uuid;
+begin
+  select id into a from accounts where owner = auth.uid() and ckey = 'zu-ai';
+  if a is null then raise exception 'no char'; end if;
+  if note is null then update zu_chars set ask_at = null where account = a; return false; end if;
+  insert into zu_chars (account, owner, ask_at, ask_post, ask_img) values (a, auth.uid(), now(), left(btrim(note), 300), coalesce(img, false))
+  on conflict (account) do update set ask_at = now(), ask_post = excluded.ask_post, ask_img = excluded.ask_img;
+  return true;
+end $$;
+revoke all on function public.zu_char_ask(text, boolean) from public, anon;
+grant execute on function public.zu_char_ask(text, boolean) to authenticated;
 
 -- 일꾼용 (service_role 만)
 create or replace function public.zu_work_list() returns jsonb
@@ -580,7 +601,8 @@ language sql stable security definer set search_path = public as $$
   select coalesce(jsonb_agg(jsonb_build_object('account', a.id, 'owner', a.owner, 'handle', a.handle, 'name', a.name, 'bio', a.bio,
     'persona', coalesce(c.persona, ''), 'auto_post', coalesce(c.auto_post, true), 'auto_reply', coalesce(c.auto_reply, true),
     'auto_img', coalesce(c.auto_img, false), 'world_id', c.world_id, 'lang', coalesce(c.lang, 'ko'), 'look', coalesce(c.look, ''), 'relations', coalesce(c.relations, ''), 'model', coalesce(c.model, ''), 'img_model', coalesce(c.img_model, ''),
-    'has_key', exists(select 1 from zu_keys k where k.owner = a.owner), 'last_post', c.last_post, 'seen', coalesce(c.seen, a.created_at))), '[]')
+    'has_key', exists(select 1 from zu_keys k where k.owner = a.owner),
+    'ask_at', c.ask_at, 'ask_post', coalesce(c.ask_post, ''), 'ask_img', coalesce(c.ask_img, false), 'last_post', c.last_post, 'seen', coalesce(c.seen, a.created_at))), '[]')
   from accounts a left join zu_chars c on c.account = a.id where a.ckey = 'zu-ai'
 $$;
 create or replace function public.zu_work_state(o uuid, since timestamptz) returns jsonb
@@ -603,6 +625,12 @@ language sql security definer set search_path = public as $$
   on conflict (account) do update set seen = greatest(zu_chars.seen, excluded.seen),
     last_post = case when posted then now() else zu_chars.last_post end
 $$;
+create or replace function public.zu_work_ask_done(acc uuid, res text) returns void
+language sql security definer set search_path = public as $$
+  update zu_chars set ask_at = null, ask_res = left(coalesce(res, ''), 20), ask_done = now() where account = acc
+$$;
+revoke all on function public.zu_work_ask_done(uuid, text) from public, anon, authenticated;
+grant execute on function public.zu_work_ask_done(uuid, text) to service_role;
 revoke all on function public._zu_day(), public.zu_work_list(), public.zu_work_state(uuid, timestamptz), public.zu_work_act(uuid, jsonb),
   public.zu_use(uuid, text), public.zu_work_done(uuid, timestamptz, boolean) from public, anon, authenticated;
 grant execute on function public.zu_work_list(), public.zu_work_state(uuid, timestamptz), public.zu_work_act(uuid, jsonb),
