@@ -1806,3 +1806,5 @@ b.fd-tag { cursor: pointer; }
 #sbMailBox .ff-add { border: 1px solid #dbdbdb; }
 .ff-li > span.ff-sic, .sb-sent > .ff-sic { flex: 0 0 36px; }
 .sb-err { color: #d93025; }
+.dm-pick .dm-fo { flex: none; padding: 6px 12px; font-size: 13px; }
+.dm-pick div.dm-row[role=button] { cursor: pointer; }

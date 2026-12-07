@@ -3026,8 +3026,23 @@
     function sbCk(k) { return sbTag() + '-' + k; }
     function sbLk(ck) { var p = sbTag() + '-'; return String(ck).indexOf(p) === 0 ? ck.slice(p.length) : null; }
     function sbSessKey() { return 'sb_sess:' + Core.repo(); }
-    function sbSess() { try { return JSON.parse(localStorage.getItem(sbSessKey()) || 'null'); } catch (e) { return null; } }
-    function sbSave(s) { try { if (s) localStorage.setItem(sbSessKey(), JSON.stringify(s)); else localStorage.removeItem(sbSessKey()); } catch (e) {} }
+    var sbMem = null, sbNoStore = false;
+    function sbSess() { var v = null; try { v = JSON.parse(localStorage.getItem(sbSessKey()) || 'null'); } catch (e) {} return v || sbMem; }
+    function sbSave(s) {
+        sbMem = s || null;
+        try {
+            if (s) { localStorage.setItem(sbSessKey(), JSON.stringify(s)); sbNoStore = localStorage.getItem(sbSessKey()) === null; }
+            else localStorage.removeItem(sbSessKey());
+        } catch (e) { sbNoStore = true; }
+    }
+    function sbLast(v) { var k = 'sb_last:' + Core.repo(); try { if (v) localStorage.setItem(k, new Date().toLocaleString()); return localStorage.getItem(k) || ''; } catch (e) { return ''; } }
+    // 다른 탭에서 로그인 · 로그아웃 · 연장하면 이 탭도 바로 따라감
+    window.addEventListener('storage', function (e) {
+        if (e.key !== sbSessKey()) return;
+        sbMem = null;
+        if (e.newValue) { sbErr = ''; sbAt = 0; setTimeout(function () { sbLoad(true); }, 300); }
+        if ($('#sheet') && !$('#sheet').hidden && ($('#sbOut') || $('[data-sbin]'))) { try { feedFriends(true); } catch (x) {} }
+    });
     function sbOn() { return !!sbSess(); }
     function sbWhy(v) { var k = 'sb_why:' + Core.repo(); try { if (v === undefined) return localStorage.getItem(k) || ''; if (v) localStorage.setItem(k, v + ' · ' + new Date().toLocaleString()); else localStorage.removeItem(k); } catch (e) {} return ''; }
     function sbE(code, st) { var e = new Error('feed server ' + code); e.code = code; e.status = st; return e; }
@@ -3069,7 +3084,7 @@
             try {
                 var j = await sbAuth('verify', body);
                 if (!j || !j.access_token) throw sbE('auth');
-                sbSetTok(j); sbMail = ''; toast('공용 서버에 로그인했어요', 1800); feedFriends(true); sbLoad(true);
+                sbSetTok(j); sbLast(1); sbWhy(''); sbMail = ''; toast('공용 서버에 로그인했어요', 1800); feedFriends(true); sbLoad(true);
             } catch (e) { this.disabled = false; toast(e.code === 'many' ? '너무 여러 번 했어요. 조금 뒤에 다시 해 주세요' : '코드가 맞지 않거나 시간이 지났어요', 2400); }
         };
         $('#sbEmRe').onclick = function () { sbMail = ''; sbMailBox(); };
@@ -3079,7 +3094,7 @@
         var q = new URLSearchParams(h.slice(1));
         try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
         if (q.get('access_token') && q.get('refresh_token')) {
-            sbWhy('');
+            sbWhy(''); sbLast(1);
             sbSetTok({ access_token: q.get('access_token'), refresh_token: q.get('refresh_token'), expires_in: q.get('expires_in') });
             setTimeout(function () { toast('공용 서버에 로그인했어요', 1800); sbLoad(true); }, 2500);
         } else { sbWhy('돌아옴: ' + String(q.get('error_code') || q.get('error') || '') + ' ' + String(q.get('error_description') || '').slice(0, 120)); setTimeout(function () { toast('로그인을 못 했어요. 다시 해 주세요', 2600); }, 1500); }
@@ -3088,7 +3103,9 @@
         var s = sbSess(); if (!s) return null;
         if (Date.now() < s.exp - 60000) return s.at;
         var r = await fetch(SB_URL + '/auth/v1/token?grant_type=refresh_token', { method: 'POST', headers: { apikey: SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: s.rt }) });
-        if (r.status === 400 || r.status === 401) { var et = ''; try { var ej = await r.json(); et = String(ej.error_code || ej.error || ej.msg || '').slice(0, 60); } catch (e) {} sbWhy('로그인 연장 실패 ' + r.status + ' ' + et); sbSave(null); sbErr = 'login'; toast('공용 서버 로그인이 풀렸어요. 다시 로그인해 주세요', 3500); return null; }      // 로그인이 풀림 → 다시 로그인
+        if (r.status === 400 || r.status === 401) {
+            var s2 = sbSess(); if (s2 && s2.rt !== s.rt && Date.now() < s2.exp - 60000) return s2.at;
+            var et = ''; try { var ej = await r.json(); et = String(ej.error_code || ej.error || ej.msg || '').slice(0, 60); } catch (e) {} sbWhy('로그인 연장 실패 ' + r.status + ' ' + et); sbSave(null); sbErr = 'login'; toast('공용 서버 로그인이 풀렸어요. 다시 로그인해 주세요', 3500); return null; }      // 로그인이 풀림 → 다시 로그인
         if (!r.ok) throw sbE('net', r.status);
         var j = await r.json(); sbSave({ at: j.access_token, rt: j.refresh_token, exp: Date.now() + (+j.expires_in || 3600) * 1000 });
         return j.access_token;
@@ -3290,8 +3307,16 @@
     async function sbAnswer(aid, ok) { try { await sbRpc('zz_act', { acts: [{ t: ok ? 'accept' : 'decline', from: aid }] }); } catch (e) { return fail(e); } sbAt = 0; await sbLoad(true); }
     function sbAccOf(k) { var p = fParse(k), d = p && sbData[p.id]; return d && d.accounts[p.a] ? d.accounts[p.a].aid : ''; }
     function sbFidAids(fid) { var d = sbData[fid]; return d ? Object.keys(d.accounts).map(function (k) { return d.accounts[k].aid; }) : []; }
+    function sbDiag() {             // 로그인이 안 붙을 때 원인 찾기용 (토큰 · 개인정보는 안 보임)
+        var ok = true; try { var tk = 'sb_t:' + Date.now(); localStorage.setItem(tk, '1'); ok = localStorage.getItem(tk) === '1'; localStorage.removeItem(tk); } catch (e) { ok = false; }
+        var last = sbLast(), l = [];
+        if (!ok || sbNoStore) l.push('이 브라우저가 이 사이트의 저장을 막고 있어요 (Chrome 설정 → 개인정보 → 사이트 데이터 / 시크릿 창 확인)');
+        else if (last && !sbWhy()) l.push('마지막 로그인 ' + last + ' 뒤로 저장된 로그인이 사라졌어요. Chrome이 사이트 데이터를 지우는 설정(창 닫으면 삭제 · 확장 프로그램)인지 봐 주세요');
+        l.push('이 화면 주소: ' + location.host + location.pathname);
+        return '<p class="ff-note sb-why sb-err">' + l.map(esc).join('<br>') + '</p>';
+    }
     function sbBox() {              // 피드 친구 창 맨 위: 로그인 · 아이디로 찾기
-        if (!sbOn()) return '<p class="ff-h">공용 서버</p>' + (sbWhy() ? '<p class="ff-note sb-why sb-err">지난번 문제: ' + esc(sbWhy()) + '</p>' : '') + '<p class="ff-note sb-why">로그인하면 아이디로 친구를 찾아 팔로우하고, 친구 · 친구 캐릭터와 디엠도 해요. 셋 중 아무거나 하나로 (방법마다 서버 계정은 따로예요)</p><div class="ff-grp">' +
+        if (!sbOn()) return '<p class="ff-h">공용 서버</p>' + (sbWhy() ? '<p class="ff-note sb-why sb-err">지난번 문제: ' + esc(sbWhy()) + '</p>' : '') + sbDiag() + '<p class="ff-note sb-why">로그인하면 아이디로 친구를 찾아 팔로우하고, 친구 · 친구 캐릭터와 디엠도 해요. 셋 중 아무거나 하나로 (방법마다 서버 계정은 따로예요)</p><div class="ff-grp">' +
             '<button type="button" class="ff-li ff-cs" data-sbin="kakao"><span class="ff-sic">' + fi('comment') + '</span><span><b>카카오로 로그인</b></span><i class="ff-chev">›</i></button>' +
             '<button type="button" class="ff-li ff-cs" id="sbEmail"><span class="ff-sic">' + fi('mail') + '</span><span><b>이메일로 로그인</b><small>메일로 온 링크나 코드로</small></span><i class="ff-chev">›</i></button>' +
             '<div id="sbMailBox"' + (sbMail ? '' : ' hidden') + '></div>' +
@@ -3303,7 +3328,7 @@
     function sbBoxWire() {
         $$('[data-sbin]').forEach(function (x) { x.onclick = function () { sbLogin(x.dataset.sbin); }; });
         var em = $('#sbEmail'); if (em) { em.onclick = function () { var m = $('#sbMailBox'); m.hidden = !m.hidden; if (!m.hidden) { sbMailBox(); var i = $('#sbEm'); if (i) i.focus(); } }; if (sbMail) sbMailBox(); }
-        var o = $('#sbOut'); if (o) o.onclick = function () { confirmBox('공용 서버에서 로그아웃할까요? 서버 친구 게시물이 안 보여요. (내 게시물은 서버에 그대로 있어요)', '로그아웃', true).then(function (ok) { if (!ok) return; sbSave(null); sbSt = null; sbData = {}; sbFr = []; sbRq = []; sbOutL = []; fdMerge(); feedFriends(true); if (tab === 'feed') renderFeed(); }); };
+        var o = $('#sbOut'); if (o) o.onclick = function () { confirmBox('공용 서버에서 로그아웃할까요? 서버 친구 게시물이 안 보여요. (내 게시물은 서버에 그대로 있어요)', '로그아웃', true).then(function (ok) { if (!ok) return; sbSave(null); sbWhy('로그아웃 버튼을 눌렀어요'); sbSt = null; sbData = {}; sbFr = []; sbRq = []; sbOutL = []; fdMerge(); feedFriends(true); if (tab === 'feed') renderFeed(); }); };
         var f = $('#sbFind'); if (!f) return;
         var run = async function () {
             var q = $('#sbQ').value.trim().replace(/^@/, ''); if (!q) return; sbLastQ = q;
@@ -3354,7 +3379,8 @@
     function dmSeenAt(k) { return dmStoreGet('dm_seen')[k] || ''; }
     function dmMarkSeen(k, at) { var m = dmStoreGet('dm_seen'); if (at && at > (m[k] || '')) { m[k] = at; dmStoreSet('dm_seen', m); } }
     function dmMine() { var m = {}; ((sbSt || {}).accounts || []).forEach(function (a) { var lk = sbLk(a.ckey); if (lk) m[a.id] = { id: a.id, lk: lk, ckey: a.ckey, handle: a.handle, name: a.name }; }); return m; }
-    function dmPpl() { var m = {}; ((sbSt || {}).people || []).forEach(function (p) { m[p.id] = p; }); return m; }
+    var dmExtra = {};             // 검색으로 고른 사람 (아직 서버 목록에 없을 수 있음)
+    function dmPpl() { var m = Object.assign({}, dmExtra); ((sbSt || {}).people || []).forEach(function (p) { m[p.id] = p; }); return m; }
     function dmPk(p) { return p && sbAlias[p.id] ? 'f.' + p.fid + '.' + sbAlias[p.id] : ''; }
     function dmMeAcc() { var ck = sbCk(dmMeLk()), a = ((sbSt || {}).accounts || []).filter(function (x) { return x.ckey === ck; })[0]; return a ? a.id : ''; }
     function dmAt(d) { return String(d.created_at || ''); }
@@ -3461,16 +3487,39 @@
         var l = dmCan();
         sheet(title, (extra || '') + '<div class="dm-pick"><div class="dm-q"><span>' + fi('search') + '</span><input id="dmQ" placeholder="검색" autocomplete="off" autocapitalize="off" spellcheck="false"></div><div id="dmPl"></div></div>');
         $('#sheet').classList.add('fd-sheet');
+        var found = [], sq = '', sT = 0, sBusy = '', asked = {};
         var draw = function () {
             var q = ($('#dmQ').value || '').trim().toLowerCase().replace(/^@/, '');
             var m = l.filter(function (p) { return !q || String(p.handle).toLowerCase().indexOf(q) >= 0 || String(p.name || '').toLowerCase().indexOf(q) >= 0; });
-            $('#dmPl').innerHTML = m.length ? m.map(function (p, i) {
+            var ids = {}; m.forEach(function (p) { ids[p.id] = 1; });
+            var more = q && sq === q ? found.filter(function (p) { return !p.mine && !ids[p.id]; }) : [];
+            var h = m.map(function (p) {
                 return '<button type="button" class="dm-row" data-dmp="' + l.indexOf(p) + '">' + dmAv(p, 'dm-av') + '<span class="dm-rt"><b>' + esc(p.handle) + '</b><small>' + esc(p.name || '') + (sbAlias[p.id] && !/^me(_|$)/.test(sbAlias[p.id]) ? ' · 캐릭터' : '') + '</small></span><span class="dm-go">' + fi('chev') + '</span></button>';
-            }).join('') : '<p class="dm-none">' + (l.length ? '없어요' : '디엠은 서로 팔로우가 수락된 사이에서만 보낼 수 있어요.<br>먼저 공용 서버에서 친구를 찾아 팔로우해 보세요') + '</p>';
+            }).join('') + more.map(function (p) {
+                var ok = p.see, req = asked[p.id];
+                return '<div class="dm-row" ' + (ok ? 'data-dmf="' + found.indexOf(p) + '" role="button"' : '') + '>' + dmAv(p, 'dm-av') + '<span class="dm-rt"><b>' + esc(p.handle) + '</b><small>' + esc(p.name || '') + (ok ? '' : ' · 팔로우가 수락되면 디엠할 수 있어요') + '</small></span>' +
+                    (ok ? '<span class="dm-go">' + fi('chev') + '</span>' : '<button type="button" class="ff-paste dm-fo" data-dmfo="' + found.indexOf(p) + '"' + (req ? ' disabled' : '') + '>' + (req ? '요청함' : '팔로우') + '</button>') + '</div>';
+            }).join('');
+            $('#dmPl').innerHTML = h || '<p class="dm-none">' + (q ? (sBusy === q ? '찾는 중…' : '@' + esc(q) + ' 를 못 찾았어요') : l.length ? '' : '아이디로 검색해서 친구를 찾아 보세요.<br>디엠은 한쪽이라도 팔로우가 수락된 사이에서 보낼 수 있어요') + '</p>';
             encLoad($('#dmPl'));
         };
-        draw(); $('#dmQ').oninput = draw;
-        $('#dmPl').onclick = function (e) { var x = e.target.closest('[data-dmp]'); if (x) done(l[+x.dataset.dmp]); };
+        var search = function () {
+            var q = ($('#dmQ').value || '').trim().toLowerCase().replace(/^@/, '');
+            clearTimeout(sT); if (!q || !sbOn()) { draw(); return; }
+            sBusy = q; draw();
+            sT = setTimeout(async function () {
+                var r = []; try { r = await sbRpc('zz_search', { q: q }) || []; } catch (e) { r = []; }
+                if (($('#dmQ') || {}).value === undefined) return;
+                found = r; sq = q; if (sBusy === q) sBusy = ''; draw();
+            }, 300);
+        };
+        draw(); $('#dmQ').oninput = search;
+        $('#dmPl').onclick = async function (e) {
+            var fo = e.target.closest('[data-dmfo]');
+            if (fo) { var p = found[+fo.dataset.dmfo]; if (!p) return; fo.disabled = true; asked[p.id] = 1; await sbFollow(p.id); l = dmCan(); found = found.map(function (x) { var y = l.filter(function (z) { return z.id === x.id; })[0]; return y ? Object.assign({}, x, { see: true }) : x; }); draw(); return; }
+            var x = e.target.closest('[data-dmp]'); if (x) return done(l[+x.dataset.dmp]);
+            var f = e.target.closest('[data-dmf]'); if (f) { var q2 = found[+f.dataset.dmf]; if (q2) { dmExtra[q2.id] = q2; done(q2); } }
+        };
     }
     function dmStartBox() {
         var chars = dmChars(); if (!chars.length) return toast('서버에 캐릭터 계정이 아직 없어요', 1800);
