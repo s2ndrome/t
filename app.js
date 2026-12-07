@@ -3029,6 +3029,7 @@
     function sbSess() { try { return JSON.parse(localStorage.getItem(sbSessKey()) || 'null'); } catch (e) { return null; } }
     function sbSave(s) { try { if (s) localStorage.setItem(sbSessKey(), JSON.stringify(s)); else localStorage.removeItem(sbSessKey()); } catch (e) {} }
     function sbOn() { return !!sbSess(); }
+    function sbWhy(v) { var k = 'sb_why:' + Core.repo(); try { if (v === undefined) return localStorage.getItem(k) || ''; if (v) localStorage.setItem(k, v + ' · ' + new Date().toLocaleString()); else localStorage.removeItem(k); } catch (e) {} return ''; }
     function sbE(code, st) { var e = new Error('feed server ' + code); e.code = code; e.status = st; return e; }
     function sbBack() { return location.origin + location.pathname; }
     function sbLogin(pv) { location.href = SB_URL + '/auth/v1/authorize?provider=' + (pv || 'github') + '&redirect_to=' + encodeURIComponent(sbBack()); }
@@ -3078,15 +3079,16 @@
         var q = new URLSearchParams(h.slice(1));
         try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
         if (q.get('access_token') && q.get('refresh_token')) {
+            sbWhy('');
             sbSetTok({ access_token: q.get('access_token'), refresh_token: q.get('refresh_token'), expires_in: q.get('expires_in') });
             setTimeout(function () { toast('공용 서버에 로그인했어요', 1800); sbLoad(true); }, 2500);
-        } else setTimeout(function () { toast('로그인을 못 했어요. 다시 해 주세요', 2600); }, 1500);
+        } else { sbWhy('돌아옴: ' + String(q.get('error_code') || q.get('error') || '') + ' ' + String(q.get('error_description') || '').slice(0, 120)); setTimeout(function () { toast('로그인을 못 했어요. 다시 해 주세요', 2600); }, 1500); }
     })();
     async function sbTok() {
         var s = sbSess(); if (!s) return null;
         if (Date.now() < s.exp - 60000) return s.at;
         var r = await fetch(SB_URL + '/auth/v1/token?grant_type=refresh_token', { method: 'POST', headers: { apikey: SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: s.rt }) });
-        if (r.status === 400 || r.status === 401) { sbSave(null); sbErr = 'login'; toast('공용 서버 로그인이 풀렸어요. 다시 로그인해 주세요', 3500); return null; }      // 로그인이 풀림 → 다시 로그인
+        if (r.status === 400 || r.status === 401) { var et = ''; try { var ej = await r.json(); et = String(ej.error_code || ej.error || ej.msg || '').slice(0, 60); } catch (e) {} sbWhy('로그인 연장 실패 ' + r.status + ' ' + et); sbSave(null); sbErr = 'login'; toast('공용 서버 로그인이 풀렸어요. 다시 로그인해 주세요', 3500); return null; }      // 로그인이 풀림 → 다시 로그인
         if (!r.ok) throw sbE('net', r.status);
         var j = await r.json(); sbSave({ at: j.access_token, rt: j.refresh_token, exp: Date.now() + (+j.expires_in || 3600) * 1000 });
         return j.access_token;
@@ -3096,8 +3098,8 @@
     async function sbRpc(fn, body) {
         var t = await sbTokOnce(); if (!t) throw sbE('login');
         var r = await fetch(SB_URL + '/rest/v1/rpc/' + fn, { method: 'POST', headers: { apikey: SB_KEY, Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
-        if (r.status === 401) { var s = sbSess(); if (s) { s.exp = 0; sbSave(s); } throw sbE('auth', 401); }
-        if (!r.ok) throw sbE('http', r.status);
+        if (r.status === 401) { var et = ''; try { var ej = await r.json(); et = String(ej.code || ej.message || '').slice(0, 80); } catch (e) {} sbWhy('서버가 거절 401 ' + fn + ' ' + et); var s = sbSess(); if (s) { s.exp = 0; sbSave(s); } throw sbE('auth', 401); }
+        if (!r.ok) { var et2 = ''; try { var ej2 = await r.json(); et2 = String(ej2.code || ej2.message || '').slice(0, 80); } catch (e) {} sbWhy('서버 오류 ' + r.status + ' ' + fn + ' ' + et2); throw sbE('http', r.status); }
         var txt = await r.text(); return txt ? JSON.parse(txt) : null;
     }
     function sbDo(acts) { if (sbOn() && acts.length) return sbRpc('zz_act', { acts: acts }).then(function () { sbAt = 0; setTimeout(function () { sbLoad(true); }, 300); }).catch(function (e) { console.warn('feed server', e.code || 'error'); }); }
@@ -3148,7 +3150,7 @@
             if (!shareCfg().id || !(sbCfg().bot && sbCfg().tag === sbTag())) await sbSetup();
             sbSt = await sbRpc('zz_state', {});
             if (await sbAccounts()) sbSt = await sbRpc('zz_state', {});
-            sbBuild(); sbErr = ''; sbArm();
+            sbBuild(); sbErr = ''; sbWhy(''); sbArm();
         } catch (e) { sbErr = e.code || 'error'; console.warn('feed server', e.code || 'error', e.status || ''); }
         sbBusy = false; fdMerge();
         if (tab === 'feed') renderFeed();
@@ -3289,13 +3291,13 @@
     function sbAccOf(k) { var p = fParse(k), d = p && sbData[p.id]; return d && d.accounts[p.a] ? d.accounts[p.a].aid : ''; }
     function sbFidAids(fid) { var d = sbData[fid]; return d ? Object.keys(d.accounts).map(function (k) { return d.accounts[k].aid; }) : []; }
     function sbBox() {              // 피드 친구 창 맨 위: 로그인 · 아이디로 찾기
-        if (!sbOn()) return '<p class="ff-h">공용 서버</p><p class="ff-note sb-why">로그인하면 아이디로 친구를 찾아 팔로우하고, 친구 · 친구 캐릭터와 디엠도 해요. 셋 중 아무거나 하나로 (방법마다 서버 계정은 따로예요)</p><div class="ff-grp">' +
+        if (!sbOn()) return '<p class="ff-h">공용 서버</p>' + (sbWhy() ? '<p class="ff-note sb-why sb-err">지난번 문제: ' + esc(sbWhy()) + '</p>' : '') + '<p class="ff-note sb-why">로그인하면 아이디로 친구를 찾아 팔로우하고, 친구 · 친구 캐릭터와 디엠도 해요. 셋 중 아무거나 하나로 (방법마다 서버 계정은 따로예요)</p><div class="ff-grp">' +
             '<button type="button" class="ff-li ff-cs" data-sbin="kakao"><span class="ff-sic">' + fi('comment') + '</span><span><b>카카오로 로그인</b></span><i class="ff-chev">›</i></button>' +
             '<button type="button" class="ff-li ff-cs" id="sbEmail"><span class="ff-sic">' + fi('mail') + '</span><span><b>이메일로 로그인</b><small>메일로 온 링크나 코드로</small></span><i class="ff-chev">›</i></button>' +
             '<div id="sbMailBox"' + (sbMail ? '' : ' hidden') + '></div>' +
             '<button type="button" class="ff-li ff-cs" data-sbin="github" id="sbIn"><span class="ff-sic">' + fi('addp') + '</span><span><b>GitHub로 로그인</b></span><i class="ff-chev">›</i></button></div>';
         var accs = (sbSt && sbSt.accounts || []).filter(function (a) { return sbLk(a.ckey); }).map(function (a) { return '@' + a.handle; }).join(' · ');
-        return '<p class="ff-h">공용 서버</p><div class="ff-grp"><div class="ff-li"><span><b>로그인됨</b><small>' + esc(sbErr ? '연결이 안 돼요. 잠시 뒤 다시 해 볼게요' : accs || '계정 만드는 중…') + '</small></span><button type="button" class="ff-rm" id="sbOut">로그아웃</button></div></div>' +
+        return '<p class="ff-h">공용 서버</p><div class="ff-grp"><div class="ff-li"><span><b>로그인됨</b><small>' + esc(sbErr ? '연결이 안 돼요 (' + (sbWhy() || sbErr) + ')' : accs || '계정 만드는 중…') + '</small></span><button type="button" class="ff-rm" id="sbOut">로그아웃</button></div></div>' +
             '<div class="ff-add"><input id="sbQ" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="아이디나 이름으로 찾기"><button type="button" class="ff-paste" id="sbFind">찾기</button></div><div class="ff-grp" id="sbRes" hidden></div>';
     }
     function sbBoxWire() {
