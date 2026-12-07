@@ -1683,3 +1683,7 @@ b.fd-tag { cursor: pointer; }
 /* AI 사진: 실패 이유 */
 .aim-err { margin: 10px 0 0; padding: 10px 12px; border-radius: 12px; background: #fdecec; color: #b42318; font-size: 13px; line-height: 1.5; white-space: pre-line; }
 .aim-err b { display: block; margin-bottom: 2px; }
+
+/* 행동: 대사 · 이름표 */
+.rp-body .say { color: var(--text); font-weight: 500; }
+.rp-body .rp-nm { display: inline-block; font-size: .85em; font-weight: 700; color: #5b6b78; background: rgba(0,0,0,.05); border-radius: 6px; padding: 0 6px; margin-right: 4px; }

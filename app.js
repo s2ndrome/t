@@ -1661,8 +1661,11 @@
         var b = e.target.closest('[data-cmd]'); if (!b) return;
         rpIn.value = '!' + b.dataset.cmd + ' ' + rpIn.value.replace(/^!\S+\s*/, ''); rpIn.focus(); autoGrow(rpIn);
     });
-    function rpFormat(t) {   // *지문*은 회색, 나머지는 대사
-        return esc(t).replace(/\*([^*]+)\*/g, '<em class="act">$1</em>');
+    function rpFormat(t) {   // *지문*은 회색, "대사"는 진하게, 줄 앞 '이름:' 은 작은 이름표로
+        return esc(t)
+            .replace(/(^|\n)\s*([^\n:*"“]{1,12})\s*:\s*(?=(&quot;|“))/g, '$1<b class="rp-nm">$2</b>')
+            .replace(/\*([^*]+)\*/g, '<em class="act">$1</em>')
+            .replace(/(&quot;|“)([^\n]*?)(&quot;|”)/g, '<span class="say">$1$2$3</span>');
     }
     function renderRp() {
         var rows = store.rp || [], box = $('#rpList');
