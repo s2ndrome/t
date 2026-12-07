@@ -97,6 +97,15 @@ def now():
     return datetime.now(TZ)
 
 
+def at_ts(v):
+    """시각 글자 → 숫자 (친구 사이트는 시간대 표기가 달라서 글자끼리 비교하면 순서가 틀림)"""
+    try:
+        d = datetime.fromisoformat(str(v or '').replace('Z', '+00:00'))
+        return (d if d.tzinfo else d.replace(tzinfo=TZ)).timestamp()
+    except ValueError:
+        return 0
+
+
 def stamp(t=None):
     return (t or now()).isoformat(timespec='seconds')
 
@@ -2586,7 +2595,7 @@ def friend_pending(store, cfg, fdata, rec=None, aks=('ai',)):
         return []
     done = set(rec.get('feed_fdone') or [])
     cut = rec.get('feed_fstart') or stamp(now() - timedelta(days=1))   # 처음 켰을 때 예전 댓글까지 한꺼번에 답하지 않게
-    ok = lambda c: isinstance(c, dict) and re.fullmatch(r'[a-z0-9_-]+', str(c.get('by') or ''), re.I) and c.get('id') not in done and str(c.get('at') or '') > cut
+    ok = lambda c: isinstance(c, dict) and re.fullmatch(r'[a-z0-9_-]+', str(c.get('by') or ''), re.I) and c.get('id') not in done and at_ts(c.get('at')) > at_ts(cut)
     out = {}
     for p in feed_list(store):                    # ① 내 게시물: 캐릭터 게시물에 단 댓글 · 캐릭터 댓글에 단 답글 · 유저 게시물에 단 댓글
         ai_by = {c['id']: c['by'] for c in p.get('comments') or [] if c.get('by') in aks}
@@ -2642,7 +2651,7 @@ def make_feed_friends(store, cfg, fdata=None, rec=None, aks=('ai',), as_char=Non
             a = next((x for x in rec.get('feed_acts') or [] if x.get('f') == fid and x.get('pid') == p.get('id')), {}) or {}
             cms += [(c, feed_who(cfg, c['by'])) for c in a.get('comments') or []]
             owner = fr_name(cfg, d, p.get('by'))
-        cms.sort(key=lambda x: str(x[0].get('at') or ''))
+        cms.sort(key=lambda x: at_ts(x[0].get('at')))
         nm_of = {c['id']: fr_name(cfg, d, c.get('by')) for c in new}
         friend = ', '.join(dict.fromkeys(nm_of.values()))
         known = ''.join(f"[{k}]\n{v}\n\n" for k, v in _KNOWN.items() if v)
