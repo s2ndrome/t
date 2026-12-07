@@ -1603,3 +1603,4 @@ body.pc #chat .top.room .acts { grid-column: 3; }
 body.pc .top.room .title { max-width: 30vw; }
 body.pc #tabs .pc-ham { background: none; display: grid; place-items: center; font-style: normal; font-size: 17px; }
 body.pc #tabs .pc-ham::before { content: "☰"; }
+.use-log .use-why { display: block; color: #8a8f98; font-size: 11.5px; line-height: 1.45; margin-top: 2px; white-space: normal; }

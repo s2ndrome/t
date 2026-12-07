@@ -3469,6 +3469,29 @@
             return Array.from(ct.slice(0, 4)).map(function (b) { return b.toString(16).padStart(2, '0'); }).join('');
         } catch (e) { return '?'; }
     }
+    function failWhy(t) {          // 사용량 기록의 실패 이유를 쉬운 말로
+        t = String(t || ''); var m = /HTTP (\d{3})/.exec(t), c = m ? +m[1] : 0, vx = /버텍스/.test(t);
+        if (/RESOURCE_EXHAUSTED/.test(t) && c === 402) return '잔액 부족: AI 스튜디오(또는 결제 계정)에 충전한 돈이 다 떨어짐 → Billing 에서 충전';
+        if (c === 402) return '결제 필요: 크레딧 · 잔액이 바닥남 → 결제 계정 확인';
+        if (c === 429) return vx ? '한도 초과: 이 프로젝트 · 지역에서 이 모델을 쓸 수 있는 양을 넘었거나 (할당량 0 포함) 구글 쪽이 붐빔 → 잠시 뒤 다시 · 할당량 페이지에서 확인 · 늘리기' : '한도 초과: 이 키의 분당 · 하루 사용량을 넘음 → 잠시 뒤 다시 · AI 스튜디오 Usage 에서 확인';
+        if (c === 404) return vx ? '모델 없음: 이 지역에선 이 모델을 안 줌 (또는 모델 이름이 틀림 · Model Garden 에서 안 켬) → 설정의 버텍스 지역을 global 로' : '모델 없음: 모델 이름이 틀렸거나 이 키로는 못 씀';
+        if (c === 400) return '요청이 거부됨: 모델이 이 설정(생각하기 · 길이 · 사진 등)을 지원 안 하거나 키 · 형식이 잘못됨';
+        if (c === 401) return '인증 실패: 키나 버텍스 계정 정보가 틀렸거나 만료됨';
+        if (c === 403) return '권한 없음: 이 프로젝트에서 이 모델이 안 켜졌거나 (Model Garden 에서 사용 신청) API 가 꺼짐 · 결제 계정 문제';
+        if (c === 408 || c === 504) return '시간 초과: 답이 너무 오래 걸림 → 다시 하면 되는 경우가 많음';
+        if (c === 499) return '요청이 중간에 취소됨';
+        if (c === 500 || c === 502) return '구글 서버 오류: 우리 쪽 문제 아님 → 잠시 뒤 다시';
+        if (c === 503) return '서버가 바쁨 · 과부하: 구글 쪽이 붐빔 → 잠시 뒤 다시';
+        if (c === 529) return '과부하: 모델 서버가 붐빔 → 잠시 뒤 다시';
+        if (/빈 응답/.test(t)) return '빈 답: 모델이 아무 말도 안 함 (안전 필터에 걸렸거나 생각만 하다 끝남)';
+        if (/거절/.test(t)) return '거절: 모델이 캐릭터를 벗어나 답을 거부함';
+        if (/그림 없음/.test(t)) return '그림이 안 나옴: 사진 모델이 글만 돌려줌 (안전 필터 등)';
+        if (/앞에서 막혀서|앞선 호출/.test(t)) return '이번 실행에서 앞서 이미 실패한 곳이라 다시 안 부르고 건너뜀';
+        if (/Timeout|timed out|TimeoutError/i.test(t)) return '시간 초과: 응답이 너무 늦음 → 다시 하면 되는 경우가 많음';
+        if (/URLError|ConnectionError|RemoteDisconnected|ConnectionReset/i.test(t)) return '연결 실패: 네트워크가 끊김 → 다시 하면 되는 경우가 많음';
+        if (/JSONDecodeError|형식/.test(t)) return '형식 오류: 답이 깨져서 왔음';
+        return '';
+    }
     function josa(s) {    // '오빠이(가)' → '오빠가'
         return String(s).replace(/([가-힣])(이\(가\)|도\(이도\))/g, function (m, ch, j) {
             var bat = (ch.charCodeAt(0) - 0xac00) % 28 > 0;
@@ -3719,7 +3742,7 @@
         if (months.length > 1) h += '<p class="use-h">지난달들</p><div class="use-tbl"><table>' + months.slice(1, 13).map(function (k) { var m = mon(k); return '<tr><td><b>' + esc(k) + '</b></td><td colspan="2"></td><td>' + money(m.tot, pl) + '</td></tr>'; }).join('') + '</table></div>';
         var log = (d.log || []).slice(-60).reverse();
         h += '<p class="use-h">최근 기록 <small>(최근 300번까지 보관 · 빨간 줄 = 그 모델이 실패해서 다음 모델로 넘어감)</small></p><div class="use-log">' + log.map(function (x) {
-            if (x.fail) return '<div class="use-fail"><span>' + esc(String(x.at || '').slice(5, 16).replace('T', ' ')) + '</span><span>' + esc(USE_MODE[x.mode] || x.mode || '') + '</span><span>' + esc(x.model) + '</span><span>실패: ' + esc(x.fail) + '</span><span></span></div>';
+            if (x.fail) return '<div class="use-fail"><span>' + esc(String(x.at || '').slice(5, 16).replace('T', ' ')) + '</span><span>' + esc(USE_MODE[x.mode] || x.mode || '') + '</span><span>' + esc(x.model) + '</span><span>실패: ' + esc(x.fail) + (failWhy(x.fail) ? '<small class="use-why">' + esc(failWhy(x.fail)) + '</small>' : '') + '</span><span></span></div>';
             var c = costOf(x.model, x, pl);
             return '<div><span>' + esc(String(x.at || '').slice(5, 16).replace('T', ' ')) + '</span><span>' + esc(USE_MODE[x.mode] || x.mode || '') + (x.c ? ' · ' + esc((charMetaName(x.c)) || x.c) : '') + '</span><span>' + esc(x.model) + (x.img ? ' 🖼' : '') + '</span><span>' + tok(x.in) + '→' + tok((x.out || 0) + (x.think || 0)) + '</span><span>' + (c == null ? '?' : '$' + c.toFixed(4)) + '</span></div>';
         }).join('') + '</div>' + useOver();
