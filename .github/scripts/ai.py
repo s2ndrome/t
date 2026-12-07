@@ -2263,6 +2263,12 @@ FRIEND_RULE = ('인스타그램에서 {user}의 친구 {friend}이(가) {ai}에�
                '- 새로 온 댓글마다 하나씩 답글 (to 에 그 댓글 id).\n'
                '- {friend}은(는) {user}의 친구야. 캐릭터 성격대로 (로어북에 둘의 관계가 있으면 그 관계대로, 없으면 {user}에게보다는 조금 거리를 둔 말투로). 짧게 (한두 문장), 인스타 댓글 말투로.\n'
                '- 이미 한 말을 되풀이하지 마.')
+FRIEND_PC_RULE = ('인스타그램에서 {user}의 게시물에 {user}의 친구 {friend}이(가) 댓글을 달았어. {ai}도 이 게시물을 보고 있어.\n'
+                  'JSON 하나만 출력: {"comments": [{"to": "답할 댓글 id", "text": "답글"}]}\n'
+                  '- {ai}가 끼어들 만한 댓글에만 답글 (to 에 그 댓글 id): {ai}를 부르거나 {ai} 얘기를 하거나, {user}를 놀리거나 챙기거나, {ai}도 한마디 할 만한 것.\n'
+                  '- 굳이 끼어들 필요 없으면 {"comments": []} (전부 답할 필요 없음).\n'
+                  '- 친구마다 캐릭터 성격대로 (로어북에 둘의 관계가 있으면 그 관계대로, 없으면 {user}에게보다는 조금 거리를 둔 말투로). 짧게 (한두 문장), 인스타 댓글 말투로.\n'
+                  '- 이미 한 말을 되풀이하지 마.')
 
 
 def _key(k):
@@ -2329,18 +2335,24 @@ def friend_pending(store, cfg, fdata, rec=None, aks=('ai',)):
         return []
     done = set(rec.get('feed_fdone') or [])
     cut = rec.get('feed_fstart') or stamp(now() - timedelta(days=1))   # 처음 켰을 때 예전 댓글까지 한꺼번에 답하지 않게
-    ok = lambda c: isinstance(c, dict) and c.get('by') == 'me' and c.get('id') not in done and str(c.get('at') or '') > cut
+    ok = lambda c: isinstance(c, dict) and re.fullmatch(r'[a-z0-9_-]+', str(c.get('by') or ''), re.I) and c.get('id') not in done and str(c.get('at') or '') > cut
     out = {}
-    for p in feed_list(store):                    # ① 내 게시물: 캐릭터 게시물에 단 댓글 · 캐릭터 댓글에 단 답글
+    for p in feed_list(store):                    # ① 내 게시물: 캐릭터 게시물에 단 댓글 · 캐릭터 댓글에 단 답글 · 유저 게시물에 단 댓글
         ai_by = {c['id']: c['by'] for c in p.get('comments') or [] if c.get('by') in aks}
+        pc = p.get('by') not in aks and aks                # 유저(PC) 게시물 → 이 게시물에 댓글 단 캐릭터(없으면 첫 캐릭터)가 끼어들지 판단
+        pc_ak = pc and next((c['by'] for c in reversed(p.get('comments') or []) if c.get('by') in aks), aks[0])
         for fid, d in fdata.items():
             for a in d.get('acts') or []:
                 if a.get('f') != my or a.get('pid') != p['id']:
                     continue
                 for c in a.get('comments') or []:
-                    ak = ok(c) and (ai_by.get(c.get('to')) or (p['by'] if p.get('by') in aks and not c.get('to') else None))
+                    if not ok(c):
+                        continue
+                    ak = ai_by.get(c.get('to')) or (p['by'] if p.get('by') in aks and not c.get('to') else None)
                     if ak:
                         out.setdefault(('mine', fid, p['id'], ak), (p, []))[1].append(c)
+                    elif pc_ak:
+                        out.setdefault(('pc', fid, p['id'], pc_ak), (p, []))[1].append(c)
     acts = rec.get('feed_acts') or []
     for fid, d in fdata.items():                   # ② 친구 게시물에 단 내 캐릭터 댓글에 친구가 답글
         for q in d.get('posts') or []:
@@ -2366,7 +2378,7 @@ def make_feed_friends(store, cfg, fdata=None, rec=None, aks=('ai',), as_char=Non
         d = fdata[fid]
         store, cfg = as_char(ak) if as_char else (store0, cfg0)
         sp = system_prompt(cfg, scan_text(store, cfg))
-        if kind == 'mine':
+        if kind in ('mine', 'pc'):
             who = lambda k: feed_who(cfg, k)
             cms = [(c, who(c['by'])) for c in p.get('comments') or []]
             for g, dd in fdata.items():
@@ -2380,18 +2392,19 @@ def make_feed_friends(store, cfg, fdata=None, rec=None, aks=('ai',), as_char=Non
             cms += [(c, feed_who(cfg, c['by'])) for c in a.get('comments') or []]
             owner = fr_name(cfg, d, p.get('by'))
         cms.sort(key=lambda x: str(x[0].get('at') or ''))
-        friend = fr_name(cfg, d, 'me')
+        nm_of = {c['id']: fr_name(cfg, d, c.get('by')) for c in new}
+        friend = ', '.join(dict.fromkeys(nm_of.values()))
         known = ''.join(f"[{k}]\n{v}\n\n" for k, v in _KNOWN.items() if v)
         _KNOWN.clear()
         lines = '\n'.join(f"[{c.get('id')}] {nm}" + (f" (↳ {c['to']}에 답글)" if c.get('to') else '') + f": {clip(str(c.get('text') or ''), 300)}" for c, nm in cms[-30:])
         ph = f"(사진: {p['photo']})" if p.get('photo') else ('(사진)' if p.get('img') else '(사진 없음)')
-        rule = names(cfg, FRIEND_RULE).replace('{friend}', friend)
+        rule = names(cfg, FRIEND_PC_RULE if kind == 'pc' else FRIEND_RULE).replace('{friend}', friend)
         prompt = (fix_josa(f"# 지금\n{date_label(t.strftime('%Y-%m-%d'))} {t.strftime('%H:%M')}\n\n") +
                   f"# 기억\n{memory(store)}\n\n" +
                   (f"# 아는 사람 (로어북: 이 인스타 계정이 바로 이 인물이야. 설정대로 알아보고 대해)\n{known}" if known else '') +
                   f"# 게시물 (올린 사람: {owner}, {str(p.get('at') or '')[:16].replace('T', ' ')})\n글: {clip(str(p.get('text') or '(글 없음)'), 600)}\n사진: {ph}\n\n"
                   f"# 댓글 (오래된 것부터, [id] 이름: 내용)\n{lines or '(없음)'}\n\n# 새로 온 것 (여기에 답글)\n" +
-                  '\n'.join(f"- [{c['id']}] {friend}: {clip(str(c.get('text') or ''), 300)}" for c in new) + '\n\n'
+                  '\n'.join(f"- [{c['id']}] {nm_of[c['id']]}" + (f" (↳ {c['to']}에 답글)" if c.get('to') else '') + f": {clip(str(c.get('text') or ''), 300)}" for c in new) + '\n\n'
                   f"# 할 일\n{fix_josa(rule)}\n" + note(cfg))
         out = None
         for _ in range(3):
@@ -2426,10 +2439,12 @@ def make_feed_friends(store, cfg, fdata=None, rec=None, aks=('ai',), as_char=Non
                 to = str(c.get('to') or '').strip().strip('[]')
                 cm.append({'id': new_id('c'), 'by': ak, 'text': txt, 'at': stamp(), 'to': to if to in ids else new[-1]['id']})
         if cm:
-            res.append({'kind': kind, 'f': fid, 'pid': p['id'], 'comments': cm, 'ak': ak})
+            res.append({'kind': 'mine' if kind == 'pc' else kind, 'f': fid, 'pid': p['id'], 'comments': cm, 'ak': ak})
+            done += [c['id'] for c in new]
+        elif kind == 'pc':                         # 끼어들 필요 없다고 판단 → 다시 묻지 않게
             done += [c['id'] for c in new]
     if not res:
-        return {'feed_ftry': stamp()}
+        return {'feed_ftry': stamp(), 'feed_fdone': done} if done else {'feed_ftry': stamp()}
     return {'feed_fr': res, 'feed_fdone': done}
 
 

@@ -22,7 +22,7 @@ button { font: inherit; color: inherit; cursor: pointer; }
 input, textarea, select { font: inherit; font-size: 16px; color: var(--text); }
 [hidden] { display: none !important; }
 
-#app { position: relative; max-width: 480px; margin: 0 auto; height: var(--app-h); display: flex; flex-direction: column;
+#app { position: relative; transform: translateY(var(--app-top, 0px)); max-width: 480px; margin: 0 auto; height: var(--app-h); display: flex; flex-direction: column;
   background: var(--bg) url(theme/bg.jpg) center / cover no-repeat; overflow: hidden; box-shadow: 0 0 30px rgba(0,0,0,.08); }
 .view { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .scroll { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 12px 14px 24px; }
@@ -1524,3 +1524,7 @@ span.rw-av { display: grid; place-items: center; background: #dfe9f1; color: #5d
 .fp-acc button:active { filter: brightness(.92); }
 .fp-acc button.pri, .fp-btns button.pri { background: #0095f6; color: #fff; }
 .use-log .use-fail { color: #e5484d; }
+.fp-stats span[data-fl] { cursor: pointer; }
+
+/* iOS 키보드: 화면이 밀려 올라가도 시트(댓글 · 설정 창)가 보이는 영역에 맞게 */
+.sheet { top: var(--app-top, 0px); }

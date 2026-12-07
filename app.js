@@ -222,8 +222,18 @@
 
     // 화면 높이 (폰 키보드가 올라와도 입력창이 보이게)
     if (window.visualViewport) {
-        var vv = window.visualViewport, fit = function () { document.documentElement.style.setProperty('--app-h', vv.height + 'px'); window.scrollTo(0, 0); };
-        vv.addEventListener('resize', fit); fit();
+        var vv = window.visualViewport, rootSt = document.documentElement.style, fitRaf = 0;
+        var fit = function () {
+            cancelAnimationFrame(fitRaf);
+            fitRaf = requestAnimationFrame(function () {
+                rootSt.setProperty('--app-h', vv.height + 'px');
+                rootSt.setProperty('--app-top', Math.max(0, vv.offsetTop) + 'px');
+            });
+        };
+        vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); fit();
+        // 키보드가 올라오는 동안 iOS가 늦게 스크롤하는 경우가 있어서 몇 번 더 맞춤
+        document.addEventListener('focusin', function () { fit(); setTimeout(fit, 120); setTimeout(fit, 350); setTimeout(fit, 700); });
+        document.addEventListener('focusout', function () { setTimeout(fit, 120); setTimeout(fit, 400); });
     }
 
     // ---------------------------------------------------------------- 탭
@@ -2945,7 +2955,7 @@
             var links = fLinks(k);
             var html2 = '<div class="fp">' +
                 '<div class="fp-head">' + fRing(k, 'huge', false) +
-                '<div class="fp-stats"><span><b>' + mine.length + '</b>게시물</span>' + (function () { var c = fFollow(k); return c ? '<span><b>' + c[0] + '</b>팔로워</span><span><b>' + c[1] + '</b>팔로잉</span>' : ''; })() + '</div></div>' +
+                '<div class="fp-stats"><span><b>' + mine.length + '</b>게시물</span>' + (function () { var c = fFollow(k), m = !fParse(k); return c ? '<span' + (m ? ' data-fl="fol" data-flk="' + esc(k) + '"' : '') + '><b>' + c[0] + '</b>팔로워</span><span' + (m ? ' data-fl="ing" data-flk="' + esc(k) + '"' : '') + '><b>' + c[1] + '</b>팔로잉</span>' : ''; })() + '</div></div>' +
                 '<b class="fp-name">' + esc(fName(k)) + '</b>' +
                 (pr.category ? '<p class="fp-cat">' + esc(pr.category) + '</p>' : '') +
                 (pr.bio ? '<p class="fp-bio">' + esc(pr.bio) + '</p>' : '') +
@@ -3227,6 +3237,7 @@
         if ((x = t.closest('[data-moretxt]'))) { feedMore[x.dataset.moretxt] = 1; renderFeed(); return; }
         if ((x = t.closest('[data-ffok]'))) { x.disabled = true; ffAccept(x.dataset.ffok); return; }
         if ((x = t.closest('[data-ffno]'))) { ffDecline(x.dataset.ffno); return; }
+        if ((x = t.closest('[data-fl]'))) { fListSheet(x.dataset.flk, x.dataset.fl); return; }
         if ((x = t.closest('[data-prof]'))) { var k = x.dataset.prof; if (!feedPage || feedPage.p !== 'prof' || feedPage.who !== k) feedGo({ p: 'prof', who: k }); return; }
         if ((x = t.closest('[data-post]'))) { feedGo({ p: 'post', id: x.dataset.post }); return; }
         if ((x = t.closest('[data-edit]'))) { feedEdit(x.dataset.edit); return; }
@@ -3369,18 +3380,35 @@
         });
     })();
     // 팔로워 · 팔로잉: 직접 정하지 않고 실제 관계로 셈 (나 ↔ 캐릭터 + 팔로우한 친구). 친구 계정은 모름 → 안 보임
-    function fFollow(k) {
+    function fLists(k) {           // 팔로워 · 팔로잉 목록 [{k: 계정} | {name: 요청 보낸 사람}]  (숫자는 이 목록 길이)
         //   캐릭터는 자기를 팔로우한 사람을 바로 맞팔 (친구 캐릭터 → 나, 내 캐릭터 → 친구)
         //   나: 팔로워 = 내 캐릭터들 + 나를 팔로우한 친구 + 내가 팔로우한 친구 캐릭터 (맞팔) + 요청 보낸 사람 / 팔로잉 = 내 캐릭터들 + 내가 팔로우한 친구 계정들
         //   내 캐릭터: 팔로워 = 팔로잉 = 나 (+ 같은 피드 캐릭터들) + 이 캐릭터를 팔로우한 친구
+        var mk = myKeys().filter(function (x) { return x !== k; }).map(function (x) { return { k: x }; }), fids = Object.keys(friendData);
+        var main = function (g) { var a = friendData[g].accounts || {}; return 'f.' + g + '.' + (a.me ? 'me' : Object.keys(a)[0]); };
+        if (k !== 'me') { var l = mk.concat(fids.filter(function (g) { return fIn(g, k); }).map(function (g) { return { k: main(g) }; })); return { fol: l, ing: l }; }
+        var ing = [], chr = [];
+        fids.forEach(function (g) { Object.keys(friendData[g].accounts || {}).forEach(function (a) { if (fOn(g, a)) { ing.push({ k: 'f.' + g + '.' + a }); if (a !== 'me') chr.push({ k: 'f.' + g + '.' + a }); } }); });
+        var fol = mk.concat(fids.filter(function (g) { return fIn(g, 'me'); }).map(function (g) { return { k: main(g) }; }), chr);
+        var seen = {}; fol = fol.filter(function (x) { return !seen[x.k] && (seen[x.k] = 1); });
+        ffReqs().forEach(function (q) { fol.push({ name: q.handle || q.name || q.r, req: 1 }); });
+        return { fol: fol, ing: mk.concat(ing) };
+    }
+    function fFollow(k) {
         var f = fParse(k);
         if (f) { var d = friendData[f.id], x = d && d.stat && d.stat[f.a]; return Array.isArray(x) ? [+x[0] || 0, +x[1] || 0] : null; }
-        var base = myKeys().length - 1, fids = Object.keys(friendData);
-        if (k !== 'me') { var n = base + fids.filter(function (g) { return fIn(g, k); }).length; return [n, n]; }
-        var ing = 0, chr = 0;
-        fids.forEach(function (g) { Object.keys(friendData[g].accounts || {}).forEach(function (a) { if (fOn(g, a)) { ing++; if (a !== 'me') chr++; } }); });
-        var fol = fids.filter(function (g) { return fIn(g, 'me'); }).length + chr + ffReqs().length;
-        return [base + fol, base + ing];
+        var l = fLists(k); return [l.fol.length, l.ing.length];
+    }
+    function fListSheet(k, w) {    // 팔로워 · 팔로잉 숫자 누르면 목록
+        var l = fLists(k)[w];
+        var rows = l.map(function (x) {
+            if (!x.k) return '<div class="ff-row"><span class="fd-av sm">' + esc(String(x.name || '?')[0]) + '</span><span class="ff-t"><b>' + esc(x.name) + '</b><small>팔로우 요청 (알림에서 수락 · 삭제)</small></span></div>';
+            var fk = fParse(x.k), why = fk ? (fk.a === 'me' ? '친구' : '친구의 캐릭터' + (w === 'fol' ? ' · 내가 팔로우해서 맞팔' : '')) : '내 캐릭터';
+            return '<div class="ff-row" data-prof="' + esc(x.k) + '">' + fAv(x.k, 'sm') + '<span class="ff-t"><b>' + esc(fHandle(x.k)) + '</b><small>' + esc(fName(x.k) + ' · ' + why) + '</small></span></div>';
+        }).join('');
+        var b = sheet((w === 'fol' ? '팔로워 ' : '팔로잉 ') + l.length, '<div class="ff"><div class="ff-grp">' + (rows || '<p class="ff-none">아무도 없어요</p>') + '</div></div>');
+        $('#sheet').classList.add('fd-sheet');
+        b.onclick = function (e) { var r = e.target.closest('[data-prof]'); if (!r) return; $('#sheet').hidden = true; feedGo({ p: 'prof', who: r.dataset.prof }); };
     }
     var feedTabTap = 0;
     $('#tabs [data-tab=feed]').addEventListener('click', function () {     // 피드 탭을 한 번 더 누르면 홈 맨 위로
