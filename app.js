@@ -2677,6 +2677,35 @@
         toast(on ? (p.a === 'me' ? '팔로우했어요' : '팔로우했어요. 캐릭터도 맞팔해 줬어요') : '팔로우를 취소했어요', 1600);
         shareArm(true); renderFeed();
     }
+    var trOpen = {}, trCache = {};
+    function trKey(t) { t = String(t || ''); return t.length + ':' + t.slice(0, 60); }
+    function trForeign(t) { t = String(t || ''); var h = (t.match(/[가-힣]/g) || []).length, f = (t.match(/[A-Za-zÀ-ɏЀ-ӿ぀-ヿ一-鿿]/g) || []).length; return f >= 3 && f > h * 2; }
+    function trUI(text, tr, cls) {
+        if (!text || (!tr && !trForeign(text))) return '';
+        var k = trKey(text), v = tr || trCache[k] || '', open = !!(trOpen[k] && v);
+        return '<span class="trw"><button type="button" class="trb" data-trb="1" data-t="' + esc(text) + '" data-tr="' + esc(tr || '') + '">' + (open ? '번역 숨기기' : '번역 보기') + '</button><span class="' + cls + '"' + (open ? '' : ' hidden') + '>' + esc(v) + '</span></span>';
+    }
+    async function trDevice(t) {
+        try {
+            if (!('Translator' in self)) return '';
+            var src = /[぀-ヿ]/.test(t) ? 'ja' : /[一-鿿]/.test(t) ? 'zh' : /[Ѐ-ӿ]/.test(t) ? 'ru' : 'en';
+            if ('LanguageDetector' in self) { try { var r = await (await LanguageDetector.create()).detect(t); if (r && r[0] && r[0].detectedLanguage) src = r[0].detectedLanguage; } catch (e) {} }
+            if (src === 'ko' || (await Translator.availability({ sourceLanguage: src, targetLanguage: 'ko' })) === 'unavailable') return '';
+            return await (await Translator.create({ sourceLanguage: src, targetLanguage: 'ko' })).translate(t);
+        } catch (e) { return ''; }
+    }
+    document.addEventListener('click', async function (e) {
+        var b = e.target && e.target.closest && e.target.closest('[data-trb]'); if (!b) return;
+        e.preventDefault(); e.stopPropagation();
+        var t = b.dataset.t || '', k = trKey(t), box = b.nextElementSibling, v = b.dataset.tr || trCache[k] || '';
+        if (trOpen[k] && !box.hidden) { delete trOpen[k]; box.hidden = true; b.textContent = '번역 보기'; return; }
+        if (!v) {
+            b.textContent = '번역 중…'; v = await trDevice(t);
+            if (!v) { b.textContent = '번역 보기'; window.open('https://translate.google.com/?sl=auto&tl=ko&op=translate&text=' + encodeURIComponent(t.slice(0, 4000)), '_blank', 'noopener'); return; }
+            trCache[k] = v; box.textContent = v;
+        }
+        trOpen[k] = 1; box.hidden = false; b.textContent = '번역 숨기기';
+    }, true);
     function tms(s) {
         var t = Date.parse(s || ''); if (!isNaN(t)) return t;
         var x = String(s || '').trim().replace(' ', 'T').replace(/(\.\d{3})\d+/, '$1').replace(/([+-]\d\d)$/, '$1:00');
@@ -4005,7 +4034,7 @@
         var likes = p.likes || [], liked = likes.indexOf('me') >= 0, cm = p.comments || [];
         var media = p.img || p.fimg ? '<div class="fd-pic" data-like="' + esc(p.id) + '"><img ' + (p.fimg ? 'data-fenc="' + esc(p.fimg) : 'data-enc="' + esc(p.img)) + '" alt=""></div>'
             : p.photo ? '<div class="fd-card" data-like="' + esc(p.id) + '">' + fi('cam') + '<p>' + esc(p.photo) + '</p><small>사진 설명</small></div>'
-            : '<div class="fd-textpost" data-like="' + esc(p.id) + '"><p>' + fTags(esc(p.text)) + '</p>' + (p.tr ? '<span class="fd-tr">' + esc(p.tr) + '</span>' : '') + '</div>';
+            : '<div class="fd-textpost" data-like="' + esc(p.id) + '"><p>' + fTags(esc(p.text)) + '</p>' + trUI(p.text, p.tr, 'fd-tr') + '</div>';
         var lk = '';
         if (likes.length) {
             var first = likes.indexOf('me') >= 0 && likes.length > 1 ? likes.filter(function (x) { return x !== 'me'; })[0] : likes[0];
@@ -4015,10 +4044,10 @@
         var cap = '';
         if (p.text && (p.img || p.fimg || p.photo)) {
             var long = p.text.length > 90 || (p.text.match(/\n/g) || []).length > 1, open = feedMore[p.id];
-            cap = '<p class="fd-cap' + (long && !open ? ' cut' : '') + '"><b data-prof="' + p.by + '">' + esc(fHandle(p.by)) + '</b> ' + fTags(linkify(p.text)) + (p.tr ? '<span class="fd-tr">' + esc(p.tr) + '</span>' : '') + '</p>' +
+            cap = '<p class="fd-cap' + (long && !open ? ' cut' : '') + '"><b data-prof="' + p.by + '">' + esc(fHandle(p.by)) + '</b> ' + fTags(linkify(p.text)) + trUI(p.text, p.tr, 'fd-tr') + '</p>' +
                 (long && !open ? '<button type="button" class="fd-moretxt" data-moretxt="' + esc(p.id) + '">더 보기</button>' : '');
         }
-        var prev = cm.slice(-2).map(function (c) { return '<p class="fd-cprev"><b data-prof="' + c.by + '">' + esc(fHandle(c.by)) + '</b> ' + fTags(esc(c.text)) + (c.tr ? '<span class="fd-tr">' + esc(c.tr) + '</span>' : '') + '</p>'; }).join('');
+        var prev = cm.slice(-2).map(function (c) { return '<p class="fd-cprev"><b data-prof="' + c.by + '">' + esc(fHandle(c.by)) + '</b> ' + fTags(esc(c.text)) + trUI(c.text, c.tr, 'fd-tr') + '</p>'; }).join('');
         return '<article class="fd-post" data-pid="' + esc(p.id) + '">' +
             '<header>' + fRing(p.by, 'sm', true) + '<b data-prof="' + p.by + '">' + esc(fHandle(p.by)) + '</b><button type="button" class="fd-more" data-more="' + esc(p.id) + '" aria-label="더 보기">' + fi('more') + '</button></header>' +
             media +
@@ -4043,10 +4072,10 @@
         var kids = function (id) { return cm.filter(function (c) { return c.id !== id && root(c).id === id; }); };
         var one = function (c, sub) {
             return '<div class="fc' + (sub ? ' sub' : '') + '" data-cid="' + esc(c.id) + '">' + fAv(c.by, 'sm') + '<div class="fc-b"><p class="fc-h"><b>' + esc(fHandle(c.by)) + '</b><span>' + fWhen(c.at) + '</span></p>' +
-                '<p class="fc-t">' + (sub && c.to && byId[c.to] && byId[c.to].by !== c.by && String(c.text || '').trim().toLowerCase().indexOf('@' + String(fHandle(byId[c.to].by)).toLowerCase()) !== 0 ? '<em class="fc-at">@' + esc(fHandle(byId[c.to].by)) + '</em> ' : '') + fTags(esc(String(c.text || '').replace(/(@[\w.가-힣]+)(\s+\1)+(?![\w.가-힣])/g, '$1'))) + (c.tr ? '<span class="fd-tr">' + esc(c.tr) + '</span>' : '') + '</p><button type="button" data-rep="' + esc(c.id) + '">답글 달기</button></div></div>';
+                '<p class="fc-t">' + (sub && c.to && byId[c.to] && byId[c.to].by !== c.by && String(c.text || '').trim().toLowerCase().indexOf('@' + String(fHandle(byId[c.to].by)).toLowerCase()) !== 0 ? '<em class="fc-at">@' + esc(fHandle(byId[c.to].by)) + '</em> ' : '') + fTags(esc(String(c.text || '').replace(/(@[\w.가-힣]+)(\s+\1)+(?![\w.가-힣])/g, '$1'))) + trUI(c.text, c.tr, 'fd-tr') + '</p><button type="button" data-rep="' + esc(c.id) + '">답글 달기</button></div></div>';
         };
         var list = [];
-        if (p.text && (p.img || p.fimg || p.photo)) list.push('<div class="fc cap">' + fAv(p.by, 'sm') + '<div class="fc-b"><p class="fc-h"><b>' + esc(fHandle(p.by)) + '</b><span>' + fWhen(p.at) + '</span></p><p class="fc-t">' + fTags(esc(p.text)) + (p.tr ? '<span class="fd-tr">' + esc(p.tr) + '</span>' : '') + '</p></div></div>');
+        if (p.text && (p.img || p.fimg || p.photo)) list.push('<div class="fc cap">' + fAv(p.by, 'sm') + '<div class="fc-b"><p class="fc-h"><b>' + esc(fHandle(p.by)) + '</b><span>' + fWhen(p.at) + '</span></p><p class="fc-t">' + fTags(esc(p.text)) + trUI(p.text, p.tr, 'fd-tr') + '</p></div></div>');
         tops.forEach(function (c) { list.push(one(c)); kids(c.id).forEach(function (k) { list.push(one(k, true)); }); });
         var busy = feedBusy && !feedPosting ? '<div class="fc typing">' + fAv('ai', 'sm') + '<span class="dots"><i></i><i></i><i></i></span></div>' : '';
         var rep = feedReply && cm.filter(function (c) { return c.id === feedReply; })[0];
@@ -4428,14 +4457,16 @@
         //   내 캐릭터: 팔로워 = 팔로잉 = 나 (+ 같은 피드 캐릭터들) + 이 캐릭터를 팔로우한 친구
         var mk = myKeys().filter(function (x) { return x !== k; }).map(function (x) { return { k: x }; }), fids = Object.keys(friendData);
         var main = function (g) { var a = friendData[g].accounts || {}; return 'f.' + g + '.' + (a.me ? 'me' : Object.keys(a)[0]); };
-        if (k !== 'me') { var l = mk.concat(fids.filter(function (g) { return fIn(g, k); }).map(function (g) { return { k: main(g) }; })); return { fol: l, ing: l }; }
+        if (k !== 'me') { var l = mk.concat(fids.filter(function (g) { return fIn(g, k); }).map(function (g) { return { k: main(g) }; })), s0 = {}; l = l.filter(function (x) { var h = String(fHandle(x.k) || x.k).toLowerCase(); return !s0[h] && (s0[h] = 1); }); return { fol: l, ing: l }; }
         var ing = [], chr = [];
         fids.forEach(function (g) { Object.keys(friendData[g].accounts || {}).forEach(function (a) { if (fOn(g, a)) { ing.push({ k: 'f.' + g + '.' + a }); if (a !== 'me') chr.push({ k: 'f.' + g + '.' + a }); } }); });
         var fol = mk.concat(fids.filter(function (g) { return fIn(g, 'me'); }).map(function (g) { return { k: main(g) }; }), chr);
         fids.forEach(function (g) { (friendData[g].following || []).forEach(function (y) { if (y.id === shareCfg().id && y.by) Object.keys(y.by).forEach(function (a) { if (a && a !== 'undefined') fol.push({ k: 'f.' + g + '.' + a }); }); }); });
-        var seen = {}; fol = fol.filter(function (x) { return !seen[x.k] && (seen[x.k] = 1); });
+        // 같은 친구가 친구 코드 + 공용 서버 둘 다로 들어오면 계정이 두 번 → 아이디로 한 번만
+        var one = function (l) { var seen = {}; return l.filter(function (x) { var h = 'h:' + String(fHandle(x.k) || x.k).toLowerCase(); if (seen[x.k] || seen[h]) return false; seen[x.k] = seen[h] = 1; return true; }); };
+        fol = one(fol);
         ffReqs().forEach(function (q) { fol.push({ name: q.handle || q.name || q.r, req: 1 }); });
-        return { fol: fol, ing: mk.concat(ing) };
+        return { fol: fol, ing: one(mk.concat(ing)) };
     }
     function fFollow(k) {
         var f = fParse(k);
