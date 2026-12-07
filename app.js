@@ -3753,7 +3753,7 @@
             return;
         }
         if (!pg) {
-            top.innerHTML = '<b class="fd-logo">피드</b><button type="button" class="fd-hb fd-rf" id="feedRf" aria-label="새로고침">' + fi('refresh') + '</button><button type="button" class="fd-hb fd-actb" id="feedAct" aria-label="알림">' + fi('heart') + (actNew() ? '<i class="fd-dot"></i>' : '') + '</button>' + (sbOn() ? '<button type="button" class="fd-hb fd-actb" id="feedDm" aria-label="메시지">' + fi('send') + (dmUnread() ? '<i class="fd-dot"></i>' : '') + '</button>' : '') + '<button type="button" class="fd-hb" id="feedFr" aria-label="피드 친구">' + fi('addp') + '</button><button type="button" class="fd-hb" id="feedAsk" aria-label="게시물 올려 달라고 하기">' + fi('spark') + '</button>' +
+            top.innerHTML = '<b class="fd-logo">피드</b><button type="button" class="fd-hb fd-rf" id="feedRf" aria-label="새로고침">' + fi('refresh') + '</button><button type="button" class="fd-hb fd-actb" id="feedAct" aria-label="알림">' + fi('heart') + (actNew() ? '<i class="fd-dot"></i>' : '') + '</button><button type="button" class="fd-hb fd-actb" id="feedDm" aria-label="메시지">' + fi('send') + (dmUnread() ? '<i class="fd-dot"></i>' : '') + '</button><button type="button" class="fd-hb" id="feedFr" aria-label="피드 친구">' + fi('addp') + '</button><button type="button" class="fd-hb" id="feedAsk" aria-label="게시물 올려 달라고 하기">' + fi('spark') + '</button>' +
                 '<button type="button" class="fd-hb" id="feedNew" aria-label="새 게시물">' + fi('plus') + '</button>';
             var posts = feedAll().reverse();
             var html = '<div class="fd-stories">' +
