@@ -2687,7 +2687,11 @@
             '<div class="ff-btn2"><button type="button" class="pri" id="rqSend">팔로우 요청 보내기</button><button type="button" id="rqCopy">링크 복사</button></div>' +
             '<p class="ff-note">링크는 카톡 등으로 보내 주세요. 친구가 링크를 열면 자기 앱 알림에 요청이 와요. 서버가 없어서 자동으로 보내지는 못해요.</p></div>';
         sheet('팔로우 요청', html); $('#sheet').classList.add('fd-sheet');
-        var link = async function () { await shareOn(); return siteOf(c.r) + '#ffreq=' + friendCode(); };
+        var link = async function () {     // 친구 공유 파일에 사이트 주소가 있으면 그걸로 (github.io 가 아닌 insta-kit 사이트)
+            await shareOn(); var s = c.site;
+            if (!s) { var fr = friendList().filter(function (x) { return x.r.toLowerCase() === c.r.toLowerCase(); })[0] || c; if (fr.k) s = (await codePeek(fr)).site; }
+            return (s || siteOf(c.r)) + '#ffreq=' + friendCode();
+        };
         $('#rqSend').onclick = async function () {
             try {
                 var u = await link(), t = '나랑 피드 맞팔하자! 링크 열면 팔로우 요청이 보여 🙂\n' + u;
@@ -2700,7 +2704,7 @@
         try {
             var t = await Core.readOther(c.r, c.b, SHARE); if (!t) return {};
             var d = JSON.parse(new TextDecoder().decode(await Core.unsealWith(c.k, t))), a = d.accounts || {}, acc = a.me || a[Object.keys(a)[0]] || {};
-            return { id: d.id || '', handle: acc.handle || '', name: acc.name || '', fol: !!(shareCfg().id && (d.following || []).some(function (x) { return x && x.id === shareCfg().id; })) };
+            return { id: d.id || '', handle: acc.handle || '', name: acc.name || '', site: /^https:\/\//.test(d.site || '') ? d.site : '', fol: !!(shareCfg().id && (d.following || []).some(function (x) { return x && x.id === shareCfg().id; })) };
         } catch (e) { return {}; }
     }
     function ffReqs() { var l = C('feed_reqs'); return Array.isArray(l) ? l : []; }
