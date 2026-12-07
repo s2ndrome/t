@@ -3054,14 +3054,19 @@
             };
             return;
         }
-        b.innerHTML = '<div class="sb-sent"><span class="ff-sic">' + fi('mail') + '</span><p><b>' + esc(sbMail) + '</b><small>메일의 링크를 이 브라우저에서 열면 로그인돼요. 홈 화면 앱이라 링크가 다른 브라우저로 열리면, 메일에 적힌 숫자 코드를 아래에 넣어 주세요.</small></p></div>' +
-            '<div class="ff-add"><input id="sbCode" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="메일에 온 숫자 코드"><button type="button" class="ff-paste" id="sbCodeGo">확인</button></div>' +
+        b.innerHTML = '<div class="sb-sent"><span class="ff-sic">' + fi('mail') + '</span><p><b>' + esc(sbMail) + '</b><small>메일의 로그인 링크를 이 브라우저에서 누르면 바로 돼요. 홈 화면 앱이라 링크가 다른 브라우저로 열리면: 메일의 링크를 꾹 눌러 <b>링크 복사</b> → 아래 칸에 붙여넣기 (숫자 코드가 왔으면 코드도 돼요)</small></p></div>' +
+            '<div class="ff-add"><input id="sbCode" autocomplete="one-time-code" autocapitalize="off" spellcheck="false" placeholder="링크 붙여넣기 또는 숫자 코드"><button type="button" class="ff-paste" id="sbCodeGo">확인</button></div>' +
             '<p class="ff-note"><button type="button" class="sb-lnk" id="sbEmRe">다른 주소로 / 다시 보내기</button></p>';
         $('#sbCodeGo').onclick = async function () {
-            var c = $('#sbCode').value.replace(/\D/g, ''); if (c.length < 6) return toast('메일에 온 숫자 코드를 넣어 주세요', 1600);
+            var raw = $('#sbCode').value.trim(), body = null, lk = /[?&#]token=([^&#\s]+)/.exec(raw);
+            if (lk) {                    // 메일 속 링크: …/auth/v1/verify?token=…&type=magiclink|signup
+                var ty = (/[?&#]type=([a-z_]+)/.exec(raw) || [])[1] || 'magiclink';
+                body = { type: ty === 'signup' ? 'signup' : ty === 'invite' ? 'invite' : 'magiclink', token_hash: decodeURIComponent(lk[1]) };
+            } else { var c = raw.replace(/\D/g, ''); if (c.length >= 6 && c.length <= 10) body = { type: 'email', email: sbMail, token: c }; }
+            if (!body) return toast('메일의 로그인 링크를 복사해서 붙여 넣어 주세요', 1800);
             this.disabled = true;
             try {
-                var j = await sbAuth('verify', { type: 'email', email: sbMail, token: c });
+                var j = await sbAuth('verify', body);
                 if (!j || !j.access_token) throw sbE('auth');
                 sbSetTok(j); sbMail = ''; toast('공용 서버에 로그인했어요', 1800); feedFriends(true); sbLoad(true);
             } catch (e) { this.disabled = false; toast(e.code === 'many' ? '너무 여러 번 했어요. 조금 뒤에 다시 해 주세요' : '코드가 맞지 않거나 시간이 지났어요', 2400); }
