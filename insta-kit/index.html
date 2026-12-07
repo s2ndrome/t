@@ -14,6 +14,7 @@
 <body>
 <div id="feed"></div>
 <script src="insta-kit.js"></script>
+<script src="insta-friends.js"></script>  <!-- 친구 코드 기능 (없어도 피드는 돌아가요) -->
 <script>
   // 이 예제는 이 브라우저(localStorage)에만 저장해요. 토큰 · 서버 없음.
   var feed = InstaKit.mount(document.getElementById('feed'), {
@@ -23,6 +24,8 @@
       luna: { name: '루나', handle: 'luna.moon', bio: '달 보는 걸 좋아해 🌙', category: '캐릭터', followers: 128, following: 42 }
     },
     storage: InstaKit.localStore('insta-kit-demo'),
+    // 친구 코드: 내 공개 GitHub 저장소 이름. 토큰은 피드 → 친구 버튼 → 'GitHub 연결'에서 넣어요 (코드에 넣지 않기)
+    plugins: [InstaFriends({ repo: '아이디/저장소' })],
     // ↓ AI 반응 자리. 여기선 흉내만 내요. 실제로는 내 서버에 요청해서 답을 받아 오기 (README 참고)
     ai: {
       onPost: async function (post, kit) {

@@ -125,3 +125,24 @@ onComment: async (post, comment, kit) => {
 ```css
 #feed.ik { --ik-blue: #7a4dff; --ik-red: #ff2d6f; --ik-bg: #fff; --ik-fg: #111; }
 ```
+
+## 친구 코드 (insta-friends.js) — 선택
+
+코드를 주고받은 사람끼리 서로의 피드를 보고 좋아요 · 댓글을 주고받아요. t · cotalk 사이트와도 서로 친구가 돼요.
+
+```html
+<script src="insta-kit.js"></script>
+<script src="insta-friends.js"></script>
+<script>
+  InstaKit.mount(el, { /* ... */ plugins: [InstaFriends({ repo: '아이디/저장소' })] });
+</script>
+```
+
+1. **공개(public) GitHub 저장소**를 하나 만들어요 (친구가 내 공유 파일을 읽어야 해서).
+2. GitHub → Settings → Developer settings → Fine-grained token → 그 저장소만, **Contents: Read and write**.
+3. 사이트에서 피드 → 친구 버튼 → **GitHub 연결**에 토큰을 넣어요. 이 기기에만 저장돼요. **코드에는 절대 넣지 마세요.**
+4. '친구에게 보여 주기'를 켜고 `FEED1.…` 코드를 친구에게 보내요. 친구 코드를 받으면 '친구 추가'에 붙여 넣어요.
+
+- 공유 파일 `data/share/feed.enc` 와 사진은 공유 열쇠로 잠겨서, 코드를 받은 사람만 열 수 있어요.
+- 친구가 내 게시물에 댓글을 달면 `ai.onFriendComment(post, comment, kit)` 가 불려요 (캐릭터가 답하게 할 때).
+- 사이트 주소가 github.io 가 아니면 `InstaFriends({ repo, site: 'https://내사이트/' })` 로 알려 주세요 (팔로우 요청 링크용).
