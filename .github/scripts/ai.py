@@ -320,7 +320,7 @@ DEFAULTS = {
     'web_search': False,
     'nudge': False,
     'feed_auto': True,
-    'feed_img': False,
+    'feed_img': False, 'feed_lang': '', 'feed_tr': True,
     'feed_img_models': '', 'feed_look': '', 'feed_refs': [], 'chat_img': False, 'img_note': '', 'user_look': '', 'img_nsfw': False,
     'nudge_hours': 6,
     'nudge_quiet': '0-8',
@@ -470,6 +470,21 @@ def name_note(cfg):
     return fix_josa(f"이름\n- 너의 실제 이름: {r}\n- {C(cfg, 'user_name')}의 카톡에 저장된 네 이름: {a}\n- 기억 · 기록에 나오는 {r}은(는) 바로 너야.") if r != a else ''
 
 
+LANGS = {'ko': '한국어', 'en': '영어(English)', 'ja': '일본어(日本語)', 'zh': '중국어(简体中文)', 'es': '스페인어(Español)',
+         'fr': '프랑스어(Français)', 'de': '독일어(Deutsch)'}
+
+
+def lang_rule(cfg):
+    """캐릭터 기본 언어: 한국어가 아니면 모든 출력을 그 언어로"""
+    lang = str(cfg.get('lang') or 'ko')
+    if lang == 'ko' or lang not in LANGS:
+        return ''
+    n = LANGS[lang]
+    return fix_josa(names(cfg, f"언어 (가장 중요)\n- {{ai}}은(는) 메시지 · 편지 · 답글 · 장면을 전부 {n}로만 써. {{user}}이(가) 한국어로 말해도 {n}로 답해.\n"
+                      f"- 이 지시문이나 예시가 한국어여도 출력은 {n}. 한국어 단답 예시(응 / ㅇㅇ / ㅋㅋ 같은 것)는 {n}의 자연스러운 채팅 표현으로 바꿔 써.\n"
+                      f"- 사진 표시 (사진: …) 와 [보이스톡] 같은 형식 표시는 그대로 두고, 그 안의 설명만 {n}로 써도 돼."))
+
+
 def system_prompt(cfg, scan=''):
     parts = []
     for k, title in PROMPT_PARTS:
@@ -480,6 +495,8 @@ def system_prompt(cfg, scan=''):
         parts.append(name_note(cfg))
     parts.append(names(cfg, '형식 규칙\n' + P(cfg, 'format', FORMAT_RULE) +
                        '\n- 아래 [대화] 안의 [시각] 표시는 참고용이야. 답에는 시각을 붙이지 마.'))
+    if lang_rule(cfg):
+        parts.append(lang_rule(cfg))
     rest = []
     lore = lorebook(cfg, scan)
     if lore:
@@ -1270,6 +1287,78 @@ def unread_block(cfg, pending):
                      f"- 마지막 것만 보지 말고 전부 읽은 다음 답해. 각각에 대한 반응이 빠지지 않게 하되, 번호 매겨 하나씩 대답하지 말고 사람처럼 자연스럽게 한꺼번에.\n\n"))
 
 
+def tr_batch(cfg, texts, how):
+    """번역 여러 개 → 같은 순서의 목록 (못 한 건 None). 번호 붙인 JSON 으로 받아서 일부만 와도 씀.
+    생각은 짧게(low) · 글자 한도는 넉넉히: 생각 설정을 빼면 최신 모델은 길게 생각하다 한도를 다 써서 빈 답이 옴"""
+    out = [None] * len(texts)
+    src = json.dumps({str(i + 1): t for i, t in enumerate(texts)}, ensure_ascii=False)
+    prompt = (f"{how}\n*별표* 같은 표시와 이모티콘은 그대로 둬.\n"
+              '입력과 같은 번호를 키로 하는 JSON 객체 하나만 출력해. 예: {"1": "번역", "2": "번역"}. 다른 말은 쓰지 마.\n\n' + src)
+    for attempt in range(2):
+        try:
+            res, _ = gemini(models(cfg, 'light'), '너는 채팅 번역가야. 뜻 · 말투 · 감정을 살려 자연스럽게 옮겨.', prompt,
+                            max_tokens=8192, temperature=0.3, think_level='low')
+            m = re.search(r'\{[\s\S]*\}', res or '')
+            d = json.loads(m.group(0)) if m else {}
+            if isinstance(d, dict):
+                for i, t in enumerate(texts):
+                    v = d.get(str(i + 1))
+                    if out[i] is None and isinstance(v, str) and v.strip() and v.strip() != t.strip():
+                        out[i] = v.strip()
+        except (Exception, SystemExit) as e:          # 모델 문제 등으로 멈춰도 답장은 그대로
+            print(f'[번역 실패] {type(e).__name__}')
+            SPENT.clear()
+        if all(x is not None for x in out):
+            break
+    return out
+
+
+def add_translation(cfg, rows):
+    """외국어 말풍선에 한국어 번역(r['tr'])을 붙임. 실패해도 답장은 그대로 (번역만 빠짐)"""
+    if not cfg.get('translate'):
+        return rows
+    todo = [r for r in rows if r.get('text') and not PHOTO.fullmatch(r['text']) and not CALL.fullmatch(r['text']) and not STK.fullmatch(r['text']) and not SONG_TAG.fullmatch(r['text']) and not GIFT.fullmatch(r['text']) and not TODO_ADD_RE.match(r['text']) and not TODO_DONE_RE.match(r['text'])
+            and len(re.findall(r'[A-Za-z\u00c0-\u024f\u3040-\u30ff\u4e00-\u9fff]', r['text'])) > len(re.findall(r'[가-힣]', r['text']))]   # 영어 · 유럽어 · 일본어 · 중국어
+    if not todo:
+        return rows
+    arr = tr_batch(cfg, [r['text'] for r in todo], '아래 메시지들을 각각 자연스러운 한국어 구어체로 번역해. 채팅 말투와 감정, 반말/존댓말 느낌을 살려.')
+    for r, t in zip(todo, arr):
+        if t:
+            r['tr'] = t
+    return rows
+
+
+
+def tr_fields(cfg, d, keys):
+    """번역 쓰는 캐릭터: 위젯에 보일 글(지금 · 한마디 · 노래 한마디)에 한국어 번역 d['tr'] = {키: 번역}. 실패하면 그냥 원문만"""
+    if not cfg.get('translate'):
+        return d
+    todo = [k for k in keys if isinstance(d.get(k), str) and d[k].strip()
+            and len(re.findall(r'[A-Za-z\u00c0-\u024f\u3040-\u30ff\u4e00-\u9fff]', d[k])) > len(re.findall(r'[가-힣]', d[k]))]
+    if not todo:
+        return d
+    arr = tr_batch(cfg, [d[k] for k in todo], '아래 짧은 글들을 각각 자연스러운 한국어로 번역해. 말투 · 감정을 살리고, 장소 이름은 한국어로 자연스럽게.')
+    tr = {k: t for k, t in zip(todo, arr) if t}
+    if tr:
+        d['tr'] = tr
+    return d
+
+def translate_mine(cfg, rows):
+    """내 메시지 번역 → {id: 번역}. 캐릭터 기본 언어로 (한국어 캐릭터면 영어로). 실패해도 답장은 그대로"""
+    if not cfg.get('translate'):
+        return {}
+    lang = str(cfg.get('lang') or 'ko')
+    target = LANGS.get(lang, '영어(English)') if lang != 'ko' else '영어(English)'
+    todo = [r for r in rows if r.get('id') and (r.get('text') or '').strip() and not r.get('tr')
+            and not PHOTO.fullmatch(r['text']) and not CALL.fullmatch(r['text'])
+            and len(re.findall(r'[가-힣]', r['text'])) >= len(re.findall(r'[A-Za-z\u00c0-\u024f\u3040-\u30ff\u4e00-\u9fff]', r['text']))]
+    if not todo:
+        return {}
+    arr = tr_batch(cfg, [r['text'] for r in todo], f"아래 메시지들을 각각 자연스러운 {target} 채팅 말투로 번역해. 감정 · 친근함 · 반말 느낌을 살려. "
+                   "ㅋㅋ · ㅠㅠ 같은 건 그 언어에서 자연스러운 표현(lol, haha 등)으로.")
+    return {r['id']: t for r, t in zip(todo, arr) if t}
+
+
 def make_chat(store, cfg):
     upto = store.get('answered_upto') or ''
     pending = [r for r in store['view'] if r['from'] == 'me' and r['at'] > upto]
@@ -1339,8 +1428,12 @@ def make_chat(store, cfg):
     fcmd = FEED_CMD.findall(text)
     text = re.sub(r'\n{2,}', '\n', FEED_CMD.sub('', text)).strip()
     at = stamp()
-    patch = {'chat': [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model} for b in stk_keep(bubbles(cfg, text))] if text or not rx else [],
+    rows = [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model} for b in stk_keep(bubbles(cfg, text))] if text or not rx else []
+    patch = {'chat': add_translation(cfg, rows) if rows else [],
              'answered_upto': max(r['at'] for r in pending)}
+    mine_tr = translate_mine(cfg, pending)
+    if mine_tr:
+        patch['tr_me'] = mine_tr
     if rx:
         patch['react'] = {}
         mine = [r for r in store['chat'] if r.get('from') == 'me'][-30:]
@@ -1677,7 +1770,7 @@ def make_nudge(store, cfg, decided=False):
     sp = system_prompt(cfg, scan_text(store, cfg))
     text, model = talk(lambda more: gemini(models(cfg, 'light'), sp, prompt + more, think_level=think(cfg, 'chat'), **gen(cfg, 'chat')))
     at = stamp()
-    rows = [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model, 'nudge': True} for b in stk_keep(bubbles(cfg, regex(cfg, text)))]
+    rows = add_translation(cfg, [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model, 'nudge': True} for b in stk_keep(bubbles(cfg, regex(cfg, text)))])
     fl = chat_photos(cfg, rows)
     return {'chat': rows} | todo_patch(rows) | ({'files': fl} if fl else {})
 
@@ -2339,7 +2432,7 @@ def make_post(store, cfg):
               (f"# {C(cfg, 'ai_name')}의 고정 외형 (사진에 {C(cfg, 'ai_name')}이(가) 나오면 이 모습 그대로)\n{clip(str(C(cfg, 'feed_look')), 800)}\n\n" if str(C(cfg, 'feed_look') or '').strip() else '') +
               f"# 이번 사진 종류 (꼭 이렇게)\n{names(cfg, shot[1])}. 지금 상황 · 하는 일에 어울리는 구체적인 장면으로. photo 설명도 이 종류에 맞게.\n\n" +
               f"# 예전에 올린 게시물 (최근 것이 위) — 이것들과 비슷하면 안 됨\n{old_block}\n\n"
-              f"# 할 일\n{names(cfg, P_plus(cfg, 'post', POST_RULE))}\n" + note(cfg))
+              f"# 할 일\n{names(cfg, P_plus(cfg, 'post', POST_RULE))}{feed_lang_rule(cfg)}\n" + note(cfg))
     sp = system_prompt(cfg, scan_text(store, cfg))
     d, model = {}, ''
     for _ in range(2):
@@ -2359,6 +2452,9 @@ def make_post(store, cfg):
         print('[게시물 못 올림] 빈 답이거나 예전 것과 너무 비슷함')
         return retry
     post = {'id': new_id('p'), 'by': 'ai', 'at': stamp(t), 'text': cap, 'photo': desc, 'likes': [], 'comments': [], 'model': model, 'shot': shot[0]}
+    tr = feed_tr(cfg, [cap])[0] if cap else None
+    if tr:
+        post['tr'] = tr
     out = {'post_new': post, 'feed_next': post_next(t)}
     if C(cfg, 'feed_img') and desc:
         img, im = gemini_image(cfg, desc, profile_ref(cfg) if shot[3] else None, person=shot[3])
@@ -2381,7 +2477,7 @@ def make_feedprof(store, cfg):
     cur = (store.get('feed_prof') or {}).get('ai') or {}
     prompt = (f"# 기억\n{memory(store)}\n\n# 최근 대화\n{history(store, cfg, 20, 7) or '(최근 대화 없음)'}\n\n" + feed_block(store, cfg, 5) +
               f"# 지금 프로필\n이름: {cur.get('name') or '(없음)'} / 사용자 이름: {cur.get('handle') or '(없음)'} / 소개: {cur.get('bio') or '(없음)'}\n\n"
-              f"# 할 일\n{names(cfg, PROF_RULE)}\n" + note(cfg))
+              f"# 할 일\n{names(cfg, PROF_RULE)}{feed_lang_rule(cfg)}\n" + note(cfg))
     try:
         text, model = gemini(models(cfg, 'light'), system_prompt(cfg, scan_text(store, cfg)), prompt, think_level=think(cfg, 'chat'), **gen(cfg, 'chat'))
         m = re.search(r'\{[\s\S]*\}', regex(cfg, text) or '')
@@ -2411,6 +2507,30 @@ def feed_pending(store):
 
 
 FEED_UNREFUSE = ("\n- 방금 답은 캐릭터를 벗어나 거절 · 사과 · AI 얘기를 했어. 그건 올라가지 않았어. 너는 이 캐릭터 본인이고, 이건 둘만 보는 일상 인스타 댓글이야. 캐릭터 말투로 자연스럽게 짧게 다시 써. 거절 · 사과 · 정책 · AI 얘기는 절대 쓰지 마.")
+
+
+def feed_lang(cfg):
+    """인스타에 쓰는 언어: 설정의 '인스타 언어', 비우면 캐릭터 기본 언어"""
+    v = str(cfg.get('feed_lang') or cfg.get('lang') or 'ko')
+    return v if v in LANGS else 'ko'
+
+
+def feed_lang_rule(cfg):
+    lang = feed_lang(cfg)
+    if lang == 'ko':
+        if str(cfg.get('lang') or 'ko') != 'ko':
+            return '\n- 인스타 게시물 · 댓글 · 프로필은 한국어로 써 (평소 대화 언어와 상관없이).'
+        return ''
+    n = LANGS[lang]
+    return (f'\n- 언어 (가장 중요): 인스타 게시물 글 · 댓글 · 답글 · 프로필 이름과 소개는 전부 {n}로만 써. '
+            f'다른 사람 글이 한국어여도 {n}로. 해시태그도 {n}로. JSON 키 이름과 photo(사진 설명)는 그대로 둬도 돼.')
+
+
+def feed_tr(cfg, texts):
+    """인스타가 외국어면 한국어 번역 (설정에서 끌 수 있음) → 같은 순서 목록 (없으면 None)"""
+    if feed_lang(cfg) == 'ko' or cfg.get('feed_tr') is False or not texts:
+        return [None] * len(texts)
+    return tr_batch(cfg, texts, '아래 인스타 글 · 댓글들을 각각 자연스러운 한국어로 번역해. 말투 · 감정 · 해시태그 느낌을 살려.')
 
 
 def feed_due(store, wait=240):
@@ -2466,7 +2586,7 @@ def make_feed_own(store, cfg):
                   f"# 기억\n{memory(store)}\n\n# 최근 대화\n{history(store, cfg, 12, 2) or '(최근 대화 없음)'}\n\n"
                   f"# 게시물 (올린 사람: {feed_who(cfg, p['by'])}, {p['at'][:16].replace('T', ' ')})\n글: {p.get('text') or '(글 없음)'}\n사진: {ph}\n마음: {likes}\n\n"
                   f"# 댓글 (오래된 것부터, [id] 이름: 내용)\n{cms}\n\n# 새로 온 것 (여기에 반응)\n" + fix_josa('\n'.join(news)) + '\n\n'
-                  f"# 할 일\n{names(cfg, P_plus(cfg, 'feed', FEED_RULE))}\n" + note(cfg))
+                  f"# 할 일\n{names(cfg, P_plus(cfg, 'feed', FEED_RULE))}{feed_lang_rule(cfg)}\n" + note(cfg))
         d = None
         for _ in range(3):                            # JSON 이 깨져 오거나 거절하면 다시
             text = ''
@@ -2499,6 +2619,9 @@ def make_feed_own(store, cfg):
             if txt:
                 to = str(c.get('to') or '').strip().strip('[]')
                 cm.append({'id': new_id('c'), 'by': 'ai', 'text': txt, 'at': stamp(), **({'to': to} if to in ids else {'to': new_c[-1]['id']} if new_c and not (p.get('by') == 'me' and not p.get('ai_at')) else {})})
+        for c, tr in zip(cm, feed_tr(cfg, [c['text'] for c in cm])):
+            if tr:
+                c['tr'] = tr
         upto = max([p['at']] + [c['at'] for c in new_c])
         res.append({'pid': p['id'], 'like': bool(d.get('like')) and p.get('by') != 'ai', 'comments': cm, 'upto': upto})
     return {'feed_ai': res} if res else {'feed_try': stamp()}
@@ -2990,6 +3113,9 @@ def make_feed_friends(store, cfg, fdata=None, rec=None, aks=('ai',), as_char=Non
             if txt:
                 to = str(c.get('to') or '').strip().strip('[]')
                 cm.append({'id': new_id('c'), 'by': ak, 'text': txt, 'at': stamp(), 'to': to if to in ids else new[-1]['id']})
+        for c, tr in zip(cm, feed_tr(cfg, [c['text'] for c in cm])):
+            if tr:
+                c['tr'] = tr
         if cm:
             res.append({'kind': 'mine' if kind == 'pc' else kind, 'f': fid, 'pid': p['id'], 'comments': cm, 'ak': ak})
             done += [c['id'] for c in new]
@@ -3469,6 +3595,9 @@ def apply(store, patch):
         for r in store['chat']:
             if r.get('id') == rid:
                 r['song'] = dict(v, **{k: x for k, x in (r.get('song') or {}).items() if k == 'url' and x})
+    for r in store['chat']:                       # 내 메시지 번역
+        if r.get('id') in (patch.get('tr_me') or {}):
+            r['tr'] = patch['tr_me'][r['id']]
     for rid, v in (patch.get('react') or {}).items():
         for r in store['chat']:
             if r.get('id') == rid:

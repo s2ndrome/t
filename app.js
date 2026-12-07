@@ -600,6 +600,9 @@
         } else if (SONG_RE.test(vis)) { body += songHTML(m); vis = '';
         } else if (!me && m.img && PHOTO_RE.test(vis)) { vis = '';      // 나노바나나로 만든 사진: 위에서 진짜 사진으로 보임
         } else if (!me && PHOTO_RE.test(vis)) body += '<div class="pic photo-card"><span class="cam">' + pg('camera') + '</span><span>' + esc(PHOTO_RE.exec(vis)[1]) + '</span></div>';
+        else if (vis && m.tr && C('translate')) body += me
+            ? '<div class="bub txt">' + linkify(m.tr) + '<span class="tr">' + esc(vis) + '</span></div>'      // 내 말: 번역(캐릭터 언어)이 크게, 내가 쓴 원문은 밑에 작게
+            : '<div class="bub txt">' + linkify(vis) + '<span class="tr">' + esc(m.tr) + '</span></div>';    // 캐릭터 말: 원문 밑에 한국어 번역
         else if (vis) { var fxn = fxOf(m, vis); body += '<div class="bub txt' + (fxn === 'ink' && !inkShown[m.id] ? ' ink' : '') + '"' + (fxn ? ' data-fx="' + fxn + '" data-fxid="' + esc(m.id) + '"' : '') + '>' + linkify(vis) + (fxn === 'ink' ? '<i class="ink-dust"></i>' : '') + '</div>'; }
         if (m.audio) body += '<div class="bub voice" data-audio="' + esc(m.audio) + '"' + (m._url ? ' data-url="' + m._url + '"' : '') + '><span class="pl">▶</span><span class="wave"></span><span>' + dur(m.dur) + '</span></div>';
         if (!m.img && !m.audio && !m.video && !vis && !m.call && !cm && !(window.Stk && Stk.is(visible(m.text))) && !SONG_RE.test(visible(m.text)) && !GIFT_RE.test(visible(m.text)) && !TODO_RE.test(visible(m.text)) && !PAY_RE.test(visible(m.text)) && !m._receipt) body += '<span class="ooc" title="두 번 누르면 원문">OOC</span>';
@@ -1957,6 +1960,7 @@
                 '<input type="number" id="csLenMax" value="' + cv('rp.len_max', 1200) + '" step="50"> <span class="desc">(단위: 글자)</span></div></div>'
                 : row('단답 · 끊어 보내기', { off: '끄기', some: '가끔', often: '자주' }[cv('short_style', 'some')] || '가끔', '', '<select id="csShort" class="cs-select"><option value="off">끄기</option><option value="some">가끔</option><option value="often">자주</option></select>', 'csShortV') +
                   row('말풍선 최대 개수', cv('max_bubbles', 4), '상한일 뿐 매번 이만큼 오진 않아요.', range('csBub', 1, 8, 1, cv('max_bubbles', 4)), 'csBubV')) +
+            (rp ? '' : '<div class="cs-row"><div class="cs-head"><b>번역 보이기</b><input type="checkbox" id="csTr"' + (cv('translate', false) ? ' checked' : '') + '></div><p class="desc">캐릭터 말풍선 밑엔 한국어, 내 말풍선은 캐릭터 언어 번역이 크게, 내가 쓴 말은 밑에 작게 (다음 답장부터)</p></div>') +
             (rp ? '<div class="cs-row"><div class="cs-head"><b>유저 사칭</b><input type="checkbox" id="csImp"' + (cv('rp.impersonate', false) ? ' checked' : '') + '></div><p class="desc">켜면 캐릭터가 내 대사 · 행동까지 대신 써서 장면을 이어 가요. 한 번만 쓰고 싶으면 <b>!사칭</b>을 보내요.</p></div>' : '') +
             (rp ? '<div class="cs-row"><div class="cs-head"><b>상태창</b><input type="checkbox" id="csSt"' + (cv('rp.status', false) ? ' checked' : '') + '></div>' +
                 '<input type="text" class="cs-text" id="csStF" value="' + esc(cv('rp.status_fields', '호감도, 장소, 시간, 옷차림, 속마음')) + '" placeholder="호감도, 장소, 시간, 옷차림, 속마음">' +
@@ -1988,6 +1992,7 @@
             sh.onchange = function () { $('#csShortV', b).textContent = { off: '끄기', some: '가끔', often: '자주' }[sh.value]; csSet('short_style', sh.value); };
             on('csBub', function (el) { $('#csBubV', b).textContent = el.value; csSet('max_bubbles', +el.value); });
         }
+        if ($('#csTr', b)) $('#csTr', b).onchange = function () { csSet('translate', this.checked); if (tab === 'chat') renderChat(true); };
         if ($('#csImp', b)) $('#csImp', b).onchange = function () { csSet('rp.impersonate', this.checked); };
         if ($('#csSt', b)) { $('#csSt', b).onchange = function () { csSet('rp.status', this.checked); }; $('#csStF', b).onchange = function () { csSet('rp.status_fields', this.value.trim()); }; }
         $('#csWeb', b).onchange = function () { csSet(rp ? 'rp.web' : 'web_search', this.checked); };
@@ -2724,7 +2729,8 @@
                 if (!d || !d.id || !/^[a-z0-9]+$/i.test(d.id) || d.id === myId) { fr.err = 'none'; return; }
                 fr.id = d.id; fr.err = d.off ? 'off' : ''; fidRepo[d.id] = fr.r;
                 if (!d.off) nd[d.id] = { accounts: d.accounts || {}, posts: (d.posts || []).slice(-60), acts: (d.acts || []).slice(-400), at: d.at || '',
-                    following: Array.isArray(d.following) ? d.following.filter(function (x) { return x && x.id; }) : [], stat: d.stat && typeof d.stat === 'object' ? d.stat : {},
+                    following: Array.isArray(d.following) ? d.following.filter(function (x) { return x && x.id; }) : [],
+                    sbids: Array.isArray(d.sbids) ? d.sbids.filter(function (x) { return typeof x === 'string' && /^[0-9a-f-]{36}$/.test(x); }).slice(0, 30) : [], stat: d.stat && typeof d.stat === 'object' ? d.stat : {},
                     people: (Array.isArray(d.people) ? d.people : []).filter(function (p) { return p && (p.own ? /^[a-z0-9_-]+$/i.test(p.a || '') : /^[a-z0-9]+$/i.test(p.id || '') && /^[\w.-]+\/[\w.-]+$/.test(p.r || '')); }).slice(0, 300) };
             } catch (e) { fr.err = 'key'; }
         }));
@@ -2780,7 +2786,9 @@
                 var a = friendData[x.g].accounts || {}, m = a.me || a[Object.keys(a)[0]] || {};
                 return { id: x.g, r: x.f.r, b: x.f.b || 'main', name: String(m.name || '').slice(0, 40), handle: String(m.handle || '').slice(0, 40), ing: 1, fol: followsMe(x.g) ? 1 : 0 };
             }).concat(Object.keys(accounts).filter(function (a) { return a !== 'me'; }).map(function (a) { return { own: 1, a: a, ing: 1, fol: 1 }; }));
-            var body = JSON.stringify({ v: 1, id: s.id, people: people, app: 't', accounts: accounts, posts: posts, acts: acts, following: following, stat: { me: fFollow('me'), ai: fFollow('ai') } });
+            var sbids = sbOn() && sbSt ? (sbSt.accounts || []).filter(function (a) { return sbLk(a.ckey) !== null; })
+                .sort(function (a, b) { return (dmIsUser(sbLk(b.ckey)) ? 1 : 0) - (dmIsUser(sbLk(a.ckey)) ? 1 : 0); }).map(function (a) { return a.id; }).slice(0, 30) : [];
+            var body = JSON.stringify({ v: 1, id: s.id, sbids: sbids, people: people, app: 't', accounts: accounts, posts: posts, acts: acts, following: following, stat: { me: fFollow('me'), ai: fFollow('ai') } });
             if (body !== shareLast) {
                 var out = JSON.parse(body); out.at = stamp();
                 await Core.putFile(SHARE, await Core.sealWith(s.key, new TextEncoder().encode(JSON.stringify(out))));
@@ -3167,7 +3175,7 @@
             if (!shareCfg().id || !(sbCfg().bot && sbCfg().tag === sbTag())) await sbSetup();
             sbSt = await sbRpc('zz_state', {});
             if (await sbAccounts()) sbSt = await sbRpc('zz_state', {});
-            sbBuild(); sbErr = ''; sbWhy(''); sbArm();
+            sbBuild(); sbErr = ''; sbWhy(''); sbArm(); sbBridge();
         } catch (e) { sbErr = e.code || 'error'; console.warn('feed server', e.code || 'error', e.status || ''); }
         sbBusy = false; fdMerge();
         if (tab === 'feed') renderFeed();
@@ -3297,6 +3305,25 @@
                 }
             }, 60);
         });
+    }
+    var sbBridged = {};
+    async function sbBridge() {
+        if (!sbSt || !sbOn()) return;
+        var mine = {}; (sbSt.accounts || []).forEach(function (a) { mine[a.id] = 1; });
+        var fol = sbSt.follows || [], acts = [];
+        Object.keys(friendData).forEach(function (g) {
+            var d = friendData[g], fr = friendOf(g); if (!d || !fr || fr.sb || !followsMe(g)) return;
+            var ids = (d.sbids || []).filter(function (id) { return !mine[id]; }); if (!ids.length) return;
+            var their = {}; ids.forEach(function (id) { their[id] = 1; });
+            fol.forEach(function (f) {             // 친구가 보낸 서버 요청은 바로 수락
+                if (f.status !== 'ok' && their[f.follower] && mine[f.followee] && !sbBridged['a' + f.follower + f.followee]) { sbBridged['a' + f.follower + f.followee] = 1; acts.push({ t: 'accept', from: f.follower }); }
+            });
+            var has = fol.some(function (f) { return mine[f.follower] && their[f.followee]; });
+            var ck = sbCk(shareKey(sbMe()));
+            if (!has && ck && !sbBridged['f' + ids[0]]) { sbBridged['f' + ids[0]] = 1; acts.push({ t: 'follow', ckey: ck, to: ids[0] }); }
+        });
+        if (!acts.length) return;
+        try { await sbRpc('zz_act', { acts: acts }); sbAt = 0; setTimeout(function () { sbLoad(true); }, 800); } catch (e) { console.warn('feed bridge', e.code || 'error'); }
     }
     async function sbFollow(aid) {
         try { var r = (await sbRpc('zz_act', { acts: [{ t: 'follow', ckey: sbCk(shareKey(sbMe())), to: aid }] }))[0]; if (r && r.error) throw sbE(r.error); }
@@ -3880,7 +3907,7 @@
         var likes = p.likes || [], liked = likes.indexOf('me') >= 0, cm = p.comments || [];
         var media = p.img || p.fimg ? '<div class="fd-pic" data-like="' + esc(p.id) + '"><img ' + (p.fimg ? 'data-fenc="' + esc(p.fimg) : 'data-enc="' + esc(p.img)) + '" alt=""></div>'
             : p.photo ? '<div class="fd-card" data-like="' + esc(p.id) + '">' + fi('cam') + '<p>' + esc(p.photo) + '</p><small>사진 설명</small></div>'
-            : '<div class="fd-textpost" data-like="' + esc(p.id) + '"><p>' + fTags(esc(p.text)) + '</p></div>';
+            : '<div class="fd-textpost" data-like="' + esc(p.id) + '"><p>' + fTags(esc(p.text)) + '</p>' + (p.tr ? '<span class="fd-tr">' + esc(p.tr) + '</span>' : '') + '</div>';
         var lk = '';
         if (likes.length) {
             var first = likes.indexOf('me') >= 0 && likes.length > 1 ? likes.filter(function (x) { return x !== 'me'; })[0] : likes[0];
@@ -3890,10 +3917,10 @@
         var cap = '';
         if (p.text && (p.img || p.fimg || p.photo)) {
             var long = p.text.length > 90 || (p.text.match(/\n/g) || []).length > 1, open = feedMore[p.id];
-            cap = '<p class="fd-cap' + (long && !open ? ' cut' : '') + '"><b data-prof="' + p.by + '">' + esc(fHandle(p.by)) + '</b> ' + fTags(linkify(p.text)) + '</p>' +
+            cap = '<p class="fd-cap' + (long && !open ? ' cut' : '') + '"><b data-prof="' + p.by + '">' + esc(fHandle(p.by)) + '</b> ' + fTags(linkify(p.text)) + (p.tr ? '<span class="fd-tr">' + esc(p.tr) + '</span>' : '') + '</p>' +
                 (long && !open ? '<button type="button" class="fd-moretxt" data-moretxt="' + esc(p.id) + '">더 보기</button>' : '');
         }
-        var prev = cm.slice(-2).map(function (c) { return '<p class="fd-cprev"><b data-prof="' + c.by + '">' + esc(fHandle(c.by)) + '</b> ' + fTags(esc(c.text)) + '</p>'; }).join('');
+        var prev = cm.slice(-2).map(function (c) { return '<p class="fd-cprev"><b data-prof="' + c.by + '">' + esc(fHandle(c.by)) + '</b> ' + fTags(esc(c.text)) + (c.tr ? '<span class="fd-tr">' + esc(c.tr) + '</span>' : '') + '</p>'; }).join('');
         return '<article class="fd-post" data-pid="' + esc(p.id) + '">' +
             '<header>' + fRing(p.by, 'sm', true) + '<b data-prof="' + p.by + '">' + esc(fHandle(p.by)) + '</b><button type="button" class="fd-more" data-more="' + esc(p.id) + '" aria-label="더 보기">' + fi('more') + '</button></header>' +
             media +
@@ -3918,10 +3945,10 @@
         var kids = function (id) { return cm.filter(function (c) { return c.id !== id && root(c).id === id; }); };
         var one = function (c, sub) {
             return '<div class="fc' + (sub ? ' sub' : '') + '" data-cid="' + esc(c.id) + '">' + fAv(c.by, 'sm') + '<div class="fc-b"><p class="fc-h"><b>' + esc(fHandle(c.by)) + '</b><span>' + fWhen(c.at) + '</span></p>' +
-                '<p class="fc-t">' + (sub && c.to && byId[c.to] && byId[c.to].by !== c.by && String(c.text || '').trim().toLowerCase().indexOf('@' + String(fHandle(byId[c.to].by)).toLowerCase()) !== 0 ? '<em class="fc-at">@' + esc(fHandle(byId[c.to].by)) + '</em> ' : '') + fTags(esc(String(c.text || '').replace(/(@[\w.가-힣]+)(\s+\1)+(?![\w.가-힣])/g, '$1'))) + '</p><button type="button" data-rep="' + esc(c.id) + '">답글 달기</button></div></div>';
+                '<p class="fc-t">' + (sub && c.to && byId[c.to] && byId[c.to].by !== c.by && String(c.text || '').trim().toLowerCase().indexOf('@' + String(fHandle(byId[c.to].by)).toLowerCase()) !== 0 ? '<em class="fc-at">@' + esc(fHandle(byId[c.to].by)) + '</em> ' : '') + fTags(esc(String(c.text || '').replace(/(@[\w.가-힣]+)(\s+\1)+(?![\w.가-힣])/g, '$1'))) + (c.tr ? '<span class="fd-tr">' + esc(c.tr) + '</span>' : '') + '</p><button type="button" data-rep="' + esc(c.id) + '">답글 달기</button></div></div>';
         };
         var list = [];
-        if (p.text && (p.img || p.fimg || p.photo)) list.push('<div class="fc cap">' + fAv(p.by, 'sm') + '<div class="fc-b"><p class="fc-h"><b>' + esc(fHandle(p.by)) + '</b><span>' + fWhen(p.at) + '</span></p><p class="fc-t">' + fTags(esc(p.text)) + '</p></div></div>');
+        if (p.text && (p.img || p.fimg || p.photo)) list.push('<div class="fc cap">' + fAv(p.by, 'sm') + '<div class="fc-b"><p class="fc-h"><b>' + esc(fHandle(p.by)) + '</b><span>' + fWhen(p.at) + '</span></p><p class="fc-t">' + fTags(esc(p.text)) + (p.tr ? '<span class="fd-tr">' + esc(p.tr) + '</span>' : '') + '</p></div></div>');
         tops.forEach(function (c) { list.push(one(c)); kids(c.id).forEach(function (k) { list.push(one(k, true)); }); });
         var busy = feedBusy && !feedPosting ? '<div class="fc typing">' + fAv('ai', 'sm') + '<span class="dots"><i></i><i></i><i></i></span></div>' : '';
         var rep = feedReply && cm.filter(function (c) { return c.id === feedReply; })[0];
@@ -4753,7 +4780,11 @@
             fld('prompt.character', '캐릭터 설명', '성격·관계·말투·외모·배경 등. 캐릭터 프롬프트를 통째로 붙여 넣어도 돼요.', 'area', { big: true }) +
             fld('prompt.scenario', '상황 · 세계관', '둘이 어떤 상황·세계에 있는지 (선택)', 'area') +
             fld('prompt.first', '첫 메시지', '대화가 비어 있을 때 {ai}이(가) 먼저 보내는 말. 줄마다 말풍선 하나.', 'area') +
-            fld('prompt.examples', '말투 예시', '예시 대화 (선택)', 'area') + '</details>');
+            fld('prompt.examples', '말투 예시', '예시 대화 (선택)', 'area') +
+            fld('lang', '기본 언어', '이 캐릭터가 메시지 · 편지 · 행동을 이 언어로 써요 (다음 답장부터). 내가 한국어로 보내도 이 언어로 답해요.', 'sel',
+                { options: [['ko', '한국어'], ['en', '영어 (English)'], ['ja', '일본어 (日本語)'], ['zh', '중국어 (中文)'], ['es', '스페인어 (Español)'], ['fr', '프랑스어 (Français)'], ['de', '독일어 (Deutsch)']] }) +
+            fld('translate', '번역 보이기', '켜면 다음 답장부터 캐릭터의 외국어 말풍선 밑에 한국어 번역이, 내 말풍선은 캐릭터 언어(한국어 캐릭터면 영어) 번역이 크게, 내가 쓴 말이 밑에 작게 나와요. 내 번역은 답장이 올 때 같이 붙어요. 번역에 AI를 한 번 더 써요.', 'chk') + '</details>');
+
 
         // 3. 페르소나
         h.push('<details class="card"><summary>페르소나<span class="sum-sub">나에 대해</span></summary>' +
@@ -4841,6 +4872,9 @@
         // 둘만 보는 SNS
         h.push(names('<details class="card"><summary>SNS (피드)<span class="sum-sub">' + (draft.feed_auto ? '캐릭터도 올림' : '나만 올림') + (draft.feed_img ? ' · AI 사진' : '') + '</span></summary>' +
             '<p class="desc">아래 탭의 <b>피드</b>는 {ai}와(과) 둘만 보는 SNS예요. 게시물 · 마음 · 댓글 · 답글을 서로 달아요. 내가 올리거나 댓글을 달면 {ai}이(가) 보고 반응해요.</p>' +
+            fld('feed_lang', '인스타 언어', '{ai}의 게시물 · 댓글 · 답글 · 프로필을 이 언어로 써요. 비우면 기본 언어(캐릭터 탭)를 따라가요.', 'sel',
+                { options: [['', '기본 언어 따라가기'], ['ko', '한국어'], ['en', '영어 (English)'], ['ja', '일본어 (日本語)'], ['zh', '중국어 (中文)'], ['es', '스페인어 (Español)'], ['fr', '프랑스어 (Français)'], ['de', '독일어 (Deutsch)']] }) +
+            fld('feed_tr', '외국어면 한국어 번역 같이 보기', '게시물 글 · 댓글 밑에 작게 나와요', 'chk') +
             fld('feed_auto', '{ai}도 알아서 게시물 올리기 (하루 0~2개쯤, 밤엔 안 올림)', '', 'chk') +
             fld('feed_img', '{ai}의 게시물 사진을 AI로 진짜 그리기 (나노바나나)', '', 'chk') +
             '<p class="desc">끄면 어떤 사진인지 글로 보여 주는 사진 카드로 올려요. 켜면 Gemini 이미지 모델로 실제 사진을 만들어요. 프사가 있으면 {ai}이(가) 나오는 사진은 프사와 같은 사람으로 그려요. ' +

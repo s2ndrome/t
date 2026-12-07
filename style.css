@@ -1811,3 +1811,10 @@ b.fd-tag { cursor: pointer; }
 /* 피드 친구 창: 칸끼리 붙지 않게 */
 #sheetBody :is(.ff-grp, .ff-add, .sb-sent) + :is(.ff-grp, .ff-add, .sb-sent, #sbMailBox) { margin-top: 10px; }
 #sheetBody #sbRes:not([hidden]) { margin-top: 10px; }
+
+/* 번역 */
+.bub .tr { display: block; font-size: .82em; line-height: 1.35; color: var(--muted); margin-top: 3px; white-space: pre-wrap; word-break: break-word; }
+:root[data-theme="imessage"] .bub .tr { color: #6e6e73; }
+.row.me .bub .tr { color: inherit; opacity: .62; }
+.fd-tr { display: block; margin-top: 2px; font-size: .86em; line-height: 1.35; color: #8e8e93; font-weight: 400; white-space: pre-wrap; }
+.fd-textpost .fd-tr { font-size: 13px; margin-top: 8px; opacity: .8; }
