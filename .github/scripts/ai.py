@@ -2021,6 +2021,11 @@ def horde_resolve(want):
     return out
 
 
+def horde_kind(n):
+    n = n.lower()
+    return 'flux' if 'flux' in n else 'pony' if 'pony' in n else 'sdxl'
+
+
 def horde_image(cfg, pos, neg, models):
     """AI Horde 로 한 장. models: [] = 아무 모델, [이름, ...] = 이 중 하나를 돌리는 서버가 그림. → (bytes, 이름) | (None, 오류)"""
     key = (os.environ.get('AI_HORDE_KEY') or '').strip() or '0000000000'      # 키 없으면 익명 (느림)
@@ -2028,7 +2033,9 @@ def horde_image(cfg, pos, neg, models):
     adult = bool(C(cfg, 'img_nsfw'))               # 성인 이미지 허용 (설정). 미성년 관련은 늘 막음
     neg = ', '.join(x for x in [neg, 'anime, cartoon, illustration, painting, 3d render, cgi, deformed, extra fingers, text, watermark',
                                 'child, minor, underage, teen, loli, shota' if adult else ''] if x)
-    flux = bool(models) and all('flux' in m.lower() for m in models)
+    flux = bool(models) and all(horde_kind(m) == 'flux' for m in models)
+    if models and all(horde_kind(m) == 'pony' for m in models):     # Pony 계열은 맨 앞에 점수 태그가 있어야 제대로 나옴
+        pos, neg = 'score_9, score_8_up, score_7_up, source_real, photo, ' + pos, 'score_4, score_5, score_6, source_anime, source_cartoon, ' + neg
     params = ({'width': 832, 'height': 1024, 'steps': 4, 'cfg_scale': 1, 'sampler_name': 'k_euler', 'karras': False, 'n': 1} if flux else
               {'width': 832, 'height': 1024, 'steps': 28, 'cfg_scale': 6, 'sampler_name': 'k_dpmpp_2m', 'karras': True, 'n': 1})
     body = {'prompt': f'{pos} ### {neg}', 'nsfw': adult, 'censor_nsfw': not adult, 'replacement_filter': True, 'r2': True, 'shared': False, 'params': params}
@@ -2076,9 +2083,11 @@ def horde_run(cfg, desc, person, who, look, hs):
     """목록의 호드 줄들을 묶어서: 이름 맞추기 → Flux 끼리 / 나머지 끼리 한 번씩 (각 묶음 안에서는 비어 있는 서버가 아무 모델로) → 'horde' 만 있으면 아무 모델"""
     names = [m.split(':', 1)[1].strip() for m in hs if ':' in m and m.split(':', 1)[1].strip()]
     names = horde_resolve(names) if names else []
-    groups = [g for g in ([n for n in names if 'flux' not in n.lower()], [n for n in names if 'flux' in n.lower()]) if g]
-    if names and 'flux' in names[0].lower():
-        groups.reverse()                           # 목록 맨 위가 Flux 면 Flux 먼저
+    kinds = []                                     # 설정이 다른 종류끼리 따로 묶음 (목록에 먼저 나온 종류부터): flux · pony · 나머지 SDXL
+    for n in names:
+        if horde_kind(n) not in kinds:
+            kinds.append(horde_kind(n))
+    groups = [[n for n in names if horde_kind(n) == k] for k in kinds]
     if any(':' not in m or not m.split(':', 1)[1].strip() for m in hs):
         groups.append([])                          # 그냥 'horde' 줄 = 아무 모델
     pos, neg = horde_prompt(cfg, desc, person, who, look)

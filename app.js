@@ -3821,7 +3821,8 @@
     // 이미지 모델 목록 (켜고 끄기 · 순서). 저장은 예전처럼 feed_img_models (켠 것, 줄바꿈) + img_model_pool (전체 순서)
     var IMGM = [['gemini-nano-banana-2.1', '나노바나나 2.1'], ['gemini-3.1-flash-image', '나노바나나 2'], ['gemini-3.1-flash-image-preview', '나노바나나 2 (preview 이름)'],
         ['gemini-3-pro-image', '나노바나나 Pro'], ['gemini-3-pro-image-preview', '나노바나나 Pro (preview 이름)'], ['gemini-3.1-flash-lite-image', '나노바나나 2 Lite (빠르고 쌈)'],
-        ['gemini-2.5-flash-image', '처음 나노바나나'], ['horde:Juggernaut XL', 'AI Horde · Juggernaut XL (실사)'], ['horde:AlbedoBase XL', 'AI Horde · AlbedoBase XL'],
+        ['gemini-2.5-flash-image', '처음 나노바나나'], ['horde:Juggernaut XL', 'AI Horde · Juggernaut XL (실사)'], ['horde:Big Love XL', 'AI Horde · Big Love XL (성인 실사)'], ['horde:Lustify', 'AI Horde · Lustify (성인 실사)'],
+        ['horde:RealVisXL', 'AI Horde · RealVisXL (DSLR 느낌)'], ['horde:Pony Realism', 'AI Horde · Pony Realism (어려운 자세)'], ['horde:AlbedoBase XL', 'AI Horde · AlbedoBase XL'],
         ['horde:Flux.1-Schnell', 'AI Horde · Flux.1 Schnell'], ['horde', 'AI Horde (무료 · 아무 모델)']];
     var IMGM_DEF = ['gemini-nano-banana-2.1', 'gemini-3.1-flash-image', 'gemini-3.1-flash-image-preview', 'gemini-3-pro-image', 'gemini-3-pro-image-preview', 'gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image'];
     function imgmOn(src) { var l = String((src || {}).feed_img_models || '').split(/[\n,，]/).map(function (x) { return x.trim(); }).filter(Boolean); return l.length ? l : IMGM_DEF.slice(); }
