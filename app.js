@@ -4359,9 +4359,10 @@
             draft.img_model_pool = pool;
             g.innerHTML = pool.map(function (id, i) {
                 var known = IMGM.some(function (x) { return x[0] === id; });
-                return '<div class="imgm-row' + (on.indexOf(id) >= 0 ? '' : ' off') + '"><label class="sw"><input type="checkbox" data-im="' + esc(id) + '"' + (on.indexOf(id) >= 0 ? ' checked' : '') + '><i></i></label>' +
+                return '<div class="imgm-row' + (on.indexOf(id) >= 0 ? '' : ' off') + '" data-ii="' + i + '"><span class="imgm-grip" aria-label="끌어서 옮기기">' +
+                    '<svg viewBox="0 0 24 24"><circle cx="9" cy="6" r="1.4"/><circle cx="15" cy="6" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="18" r="1.4"/><circle cx="15" cy="18" r="1.4"/></svg></span><label class="sw"><input type="checkbox" data-im="' + esc(id) + '"' + (on.indexOf(id) >= 0 ? ' checked' : '') + '><i></i></label>' +
                     '<span class="imgm-t"><b>' + esc(imgmName(id)) + '</b><small>' + esc(id) + '</small></span>' +
-                    (i ? '<button type="button" class="ic" data-imup="' + i + '" aria-label="위로">↑</button>' : '') + (known ? '' : '<button type="button" class="ic" data-imdel="' + i + '" aria-label="빼기">×</button>') + '</div>';
+                    (i ? '<button type="button" class="imgm-top" data-imtop="' + i + '">맨 위로</button><button type="button" class="ic" data-imup="' + i + '" aria-label="위로">↑</button>' : '') + (known ? '' : '<button type="button" class="ic" data-imdel="' + i + '" aria-label="빼기">×</button>') + '</div>';
             }).join('');
         };
         var imgmSave = function () {
@@ -4372,9 +4373,10 @@
         if (imgmBox) {
             imgmBox.onchange = function (e) { if (e.target.dataset.im != null) { e.stopPropagation(); imgmSave(); } };
             imgmBox.onclick = function (e) {
-                var b = e.target.closest('[data-imup],[data-imdel]'); if (!b) return;
+                var b = e.target.closest('[data-imup],[data-imdel],[data-imtop]'); if (!b) return;
                 var pool = draft.img_model_pool;
-                if (b.dataset.imup) { var i = +b.dataset.imup; pool.splice(i - 1, 0, pool.splice(i, 1)[0]); }
+                if (b.dataset.imtop) pool.unshift(pool.splice(+b.dataset.imtop, 1)[0]);
+                else if (b.dataset.imup) { var i = +b.dataset.imup; pool.splice(i - 1, 0, pool.splice(i, 1)[0]); }
                 else pool.splice(+b.dataset.imdel, 1);
                 draft.img_model_pool = pool; imgmSave();
             };
@@ -4384,6 +4386,28 @@
                 if (pool.indexOf(v) < 0) pool.unshift(v);
                 var on = imgmOn(draft); if (on.indexOf(v) < 0) on.unshift(v);
                 draft.img_model_pool = pool; draft.feed_img_models = on.join('\n'); $('#imgmNew').value = ''; imgmDraw(); updateBar();
+            };
+            // 손잡이(점 6개)를 잡고 위아래로 끌기 — 손가락 · 마우스 둘 다
+            imgmBox.onpointerdown = function (e) {
+                var g = e.target.closest('.imgm-grip'); if (!g) return;
+                e.preventDefault();
+                var row = g.closest('.imgm-row'), from = +row.dataset.ii, rows = Array.prototype.slice.call(imgmBox.children), y0 = e.clientY, to = from;
+                var h = row.getBoundingClientRect().height + 6;
+                row.classList.add('drag'); g.setPointerCapture(e.pointerId);
+                g.onpointermove = function (ev) {
+                    var dy = ev.clientY - y0; row.style.transform = 'translateY(' + dy + 'px)';
+                    to = Math.max(0, Math.min(rows.length - 1, from + Math.round(dy / h)));
+                    rows.forEach(function (r, k) {
+                        if (r === row) return;
+                        var sh = (from < to && k > from && k <= to) ? -h : (from > to && k < from && k >= to) ? h : 0;
+                        r.style.transform = sh ? 'translateY(' + sh + 'px)' : '';
+                    });
+                };
+                g.onpointerup = g.onpointercancel = function () {
+                    g.onpointermove = g.onpointerup = g.onpointercancel = null;
+                    rows.forEach(function (r) { r.style.transform = ''; }); row.classList.remove('drag');
+                    if (to !== from) { var pool = draft.img_model_pool; pool.splice(to, 0, pool.splice(from, 1)[0]); imgmSave(); }
+                };
             };
             imgmDraw();
         }

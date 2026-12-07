@@ -1671,3 +1671,11 @@ b.fd-tag { cursor: pointer; }
   .aim-ddm button:hover, .aim-ddm button.on { background: #2c2c2e; }
   .aim-ddm hr { border-top-color: #3a3a3c; }
 }
+
+/* 이미지 모델: 끌어서 옮기기 · 맨 위로 */
+.imgm-row { transition: transform .15s; touch-action: pan-y; }
+.imgm-row.drag { transition: none; position: relative; z-index: 2; box-shadow: 0 10px 24px rgba(0,0,0,.16); background: #fff; }
+.imgm-grip { display: flex; align-items: center; justify-content: center; width: 22px; height: 34px; margin-left: -4px; cursor: grab; touch-action: none; color: #a1a1aa; flex: none; }
+.imgm-grip svg { width: 18px; height: 18px; fill: currentColor; }
+.imgm-row.drag .imgm-grip { cursor: grabbing; }
+.imgm-top { flex: none; border: 1px solid #dcdce0; background: #fff; color: #3a3a3c; border-radius: 999px; padding: 4px 10px; font-size: 12px; }
