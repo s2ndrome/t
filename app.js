@@ -4522,7 +4522,7 @@
     function pcApply() {
         var b = document.body, pc = PCQ.matches && tab !== 'setup';
         b.classList.toggle('pc', pc);
-        if (!pc) { b.classList.remove('pc-split', 'pc-slim', 'pc-fold', 'pc-wide'); return; }
+        if (!pc) { b.classList.remove('pc-split', 'pc-slim', 'pc-fold', 'pc-wide', 'pc-chat'); $('#chat').style.flex = ''; $('#rp').style.flex = ''; return; }
         pcBuild();
         var two = pcOpt.split && (tab === 'chat' || tab === 'rp');
         b.classList.toggle('pc-split', two);
@@ -4530,23 +4530,29 @@
         b.classList.toggle('pc-fold', !!pcOpt.fold);
         b.classList.toggle('pc-wide', two && !!pcOpt.wide);
         b.classList.toggle('pc-chat', tab === 'chat' || two);
-        $('#app').style.setProperty('--pc-ratio', String(pcOpt.ratio || .5));
+        if (two) { $('#chat').hidden = false; $('#rp').hidden = false; $('#rooms').hidden = true; }
+        else { if (tab !== 'rp') $('#rp').hidden = true; if (tab !== 'chat') $('#chat').hidden = true; }
+        var r = Math.min(.75, Math.max(.25, +pcOpt.ratio || .5));          // 사파리는 flex 안의 calc() 를 못 읽어서 직접 넣음
+        $('#chat').style.flex = two ? (pcOpt.wide ? '0 0 340px' : r + ' 1 0px') : '';
+        $('#rp').style.flex = two ? (pcOpt.wide ? '1 1 0px' : (1 - r) + ' 1 0px') : '';
+        try {
         $('#tabs').hidden = tab === 'setup';
         $('#pcMeet').classList.toggle('on', !!pcOpt.split); $('#pcMeet').textContent = pcOpt.split ? '만나는 중' : '만나기';
         $('#pcWide').textContent = pcOpt.wide ? '반반' : '크게';
         $('#pcSlim span').textContent = pcOpt.slim ? '메뉴 펴기' : '메뉴 접기';
         $$('#tabs button[data-tab]').forEach(function (x) { x.classList.toggle('on', x.dataset.tab === (two ? 'chat' : tab === 'rooms' ? 'chat' : tab === 'letterView' || tab === 'todo' ? 'letters' : tab)); });
-        if (two) { $('#chat').hidden = false; $('#rp').hidden = false; $('#rooms').hidden = true; }
-        else { if (tab !== 'rp') $('#rp').hidden = true; if (tab !== 'chat') $('#chat').hidden = true; }
         $('#pcMe').innerHTML = '<span class="pc-meav">' + esc(String(C('user_name') || '나').trim()[0] || '나') + '</span><b>' + esc(C('user_name') || '나') + '</b>';
         pcPanel();
+        } catch (e) { console.error(e); toast('PC 화면 오류: ' + (e && e.message || e), 4000); }
     }
     function pcAfter(name) {
         if (!PCQ.matches) return;
         if (name === 'rooms') { show('chat'); return; }        // PC 는 방 목록 없이 바로 카톡
-        if (pcOpt.split && name === 'rp') { tab = 'rp'; $('#chat').hidden = false; renderChat(); scrollBottom(); }
-        if (pcOpt.split && name === 'chat') { $('#rp').hidden = false; renderRp(); rpBottom(); }
         pcApply();
+        try {
+            if (pcOpt.split && name === 'rp') { renderChat(); scrollBottom(); }
+            if (pcOpt.split && name === 'chat') { renderRp(); rpBottom(); }
+        } catch (e) { console.error(e); toast('PC 화면 오류: ' + (e && e.message || e), 4000); }
     }
     function pcPanel() {
         var el = $('#pcPBody'); if (!el || !pcOn()) return;

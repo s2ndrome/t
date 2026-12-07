@@ -1562,10 +1562,7 @@ body.pc.pc-split .pc-div { display: block; order: 2; flex: none; width: 7px; mar
 body.pc.pc-split .pc-div::after { content: ""; position: absolute; left: 1px; top: 50%; width: 5px; height: 38px; margin-top: -19px; border-radius: 3px; background: #c9d2db; }
 body.pc.pc-split .pc-div:hover::after, body.pc-drag .pc-div::after { background: #8fa3b6; }
 body.pc-drag { cursor: col-resize; user-select: none; }
-body.pc.pc-split #chat { flex: var(--pc-ratio, .5) 1 0; }
-body.pc.pc-split #rp { order: 3; flex: calc(1 - var(--pc-ratio, .5)) 1 0; border-left: 3px solid #d9c6a7; }
-body.pc.pc-split.pc-wide #chat { flex: 0 0 340px; }
-body.pc.pc-split.pc-wide #rp { flex: 1 1 0; }
+body.pc.pc-split #rp { order: 3; border-left: 3px solid #d9c6a7; }
 body.pc .pc-rpb { display: none; margin-left: auto; gap: 6px; }
 body.pc.pc-split .pc-rpb { display: flex; }
 body.pc .pc-rpb button { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 5px 11px; font-size: 13px; color: var(--text); }
