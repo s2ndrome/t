@@ -459,6 +459,17 @@ revoke all on function public.set_bot_key(text, text) from public, anon;
 grant execute on function public.set_bot_key(text, text) to authenticated;
 -- ---------------------------------------------------------------- zzunsta 캐릭터 AI
 -- 운영자 키(GitHub Secret)로 도는 일꾼이 사람마다 하루 한도 안에서 답장 · 댓글 답글 · 게시물을 함
+-- 관리자 (제보함 · 공용 세계관). 아무도 없을 때 처음 한 사람만 스스로 등록할 수 있음
+create table if not exists public.zu_admins (uid uuid primary key references auth.users(id) on delete cascade);
+alter table public.zu_admins enable row level security;
+-- 공용 세계관: 관리자만 씀 · 캐릭터 주인이 '쓰기'를 켜면 캐릭터가 이 세계관 안에서 움직임
+create table if not exists public.zu_world (
+  id int primary key default 1 check (id = 1),
+  text text not null default '' check (char_length(text) <= 20000),
+  updated_at timestamptz not null default now()
+);
+alter table public.zu_world enable row level security;
+
 create table if not exists public.zu_chars (
   account uuid primary key references public.accounts(id) on delete cascade,
   owner uuid not null references auth.users(id) on delete cascade,
@@ -466,11 +477,13 @@ create table if not exists public.zu_chars (
   auto_post boolean not null default true,
   auto_reply boolean not null default true,
   auto_img boolean not null default false,
+  use_world boolean not null default false,
   last_post timestamptz,
   seen timestamptz not null default now(),          -- 여기까지 온 디엠 · 댓글은 봤음
   updated_at timestamptz not null default now()
 );
 alter table public.zu_chars enable row level security;
+alter table public.zu_chars add column if not exists use_world boolean not null default false;
 create table if not exists public.zu_usage (
   owner uuid not null references auth.users(id) on delete cascade,
   day date not null,
@@ -481,7 +494,7 @@ create table if not exists public.zu_usage (
 alter table public.zu_usage enable row level security;
 create table if not exists public.zu_limits (kind text primary key, n int not null);
 alter table public.zu_limits enable row level security;
-insert into public.zu_limits values ('reply', 30), ('comment', 20), ('post', 2), ('img', 1) on conflict do nothing;
+insert into public.zu_limits values ('reply', 30), ('comment', 20), ('post', 2), ('img', 3) on conflict (kind) do update set n = excluded.n;
 
 create or replace function public._zu_day() returns date language sql stable as $$ select (now() at time zone 'Asia/Seoul')::date $$;
 
@@ -489,7 +502,8 @@ create or replace function public._zu_day() returns date language sql stable as 
 create or replace function public.zu_char_get() returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('account', a.id, 'persona', coalesce(c.persona, ''), 'auto_post', coalesce(c.auto_post, true),
-    'auto_reply', coalesce(c.auto_reply, true), 'auto_img', coalesce(c.auto_img, false),
+    'auto_reply', coalesce(c.auto_reply, true), 'auto_img', coalesce(c.auto_img, false), 'use_world', coalesce(c.use_world, false),
+    'world', exists (select 1 from zu_world w where length(w.text) > 0),
     'usage', (select coalesce(jsonb_object_agg(u.kind, u.n), '{}') from zu_usage u where u.owner = auth.uid() and u.day = _zu_day()),
     'limits', (select coalesce(jsonb_object_agg(l.kind, l.n), '{}') from zu_limits l))
   from accounts a left join zu_chars c on c.account = a.id
@@ -501,11 +515,11 @@ declare a uuid;
 begin
   select id into a from accounts where owner = auth.uid() and ckey = 'zu-ai';
   if a is null then raise exception 'no char'; end if;
-  insert into zu_chars (account, owner, persona, auto_post, auto_reply, auto_img)
+  insert into zu_chars (account, owner, persona, auto_post, auto_reply, auto_img, use_world)
   values (a, auth.uid(), left(coalesce(v->>'persona', ''), 4000), coalesce((v->>'auto_post')::boolean, true),
-          coalesce((v->>'auto_reply')::boolean, true), coalesce((v->>'auto_img')::boolean, false))
+          coalesce((v->>'auto_reply')::boolean, true), coalesce((v->>'auto_img')::boolean, false), coalesce((v->>'use_world')::boolean, false))
   on conflict (account) do update set persona = excluded.persona, auto_post = excluded.auto_post,
-    auto_reply = excluded.auto_reply, auto_img = excluded.auto_img, updated_at = now();
+    auto_reply = excluded.auto_reply, auto_img = excluded.auto_img, use_world = excluded.use_world, updated_at = now();
 end $$;
 
 -- 일꾼용 (service_role 만)
@@ -513,7 +527,7 @@ create or replace function public.zu_work_list() returns jsonb
 language sql stable security definer set search_path = public as $$
   select coalesce(jsonb_agg(jsonb_build_object('account', a.id, 'owner', a.owner, 'handle', a.handle, 'name', a.name, 'bio', a.bio,
     'persona', coalesce(c.persona, ''), 'auto_post', coalesce(c.auto_post, true), 'auto_reply', coalesce(c.auto_reply, true),
-    'auto_img', coalesce(c.auto_img, false), 'last_post', c.last_post, 'seen', coalesce(c.seen, a.created_at))), '[]')
+    'auto_img', coalesce(c.auto_img, false), 'use_world', coalesce(c.use_world, false), 'last_post', c.last_post, 'seen', coalesce(c.seen, a.created_at))), '[]')
   from accounts a left join zu_chars c on c.account = a.id where a.ckey = 'zu-ai'
 $$;
 create or replace function public.zu_work_state(o uuid, since timestamptz) returns jsonb
@@ -541,6 +555,85 @@ grant execute on function public.zu_work_list(), public.zu_work_state(uuid, time
   public.zu_use(uuid, text), public.zu_work_done(uuid, timestamptz, boolean) to service_role;
 revoke all on function public.zu_char_get(), public.zu_char_set(jsonb) from public, anon;
 grant execute on function public.zu_char_get(), public.zu_char_set(jsonb) to authenticated;
+
+-- ---------------------------------------------------------------- 관리자 · 오류 제보 · 공용 세계관
+create or replace function public._is_admin(u uuid) returns boolean
+language sql stable security definer set search_path = public as $$ select u is not null and exists (select 1 from zu_admins where uid = u) $$;
+create or replace function public.zu_admin() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('admin', _is_admin(auth.uid()), 'none', not exists (select 1 from zu_admins))
+$$;
+create or replace function public.zu_admin_claim() returns boolean
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then return false; end if;
+  lock table zu_admins in exclusive mode;
+  if exists (select 1 from zu_admins) then return _is_admin(auth.uid()); end if;
+  insert into zu_admins values (auth.uid()); return true;
+end $$;
+
+create table if not exists public.reports (
+  id bigserial primary key,
+  uid uuid references auth.users(id) on delete set null,
+  site text not null default '' check (char_length(site) <= 40),
+  text text not null check (char_length(text) between 1 and 2000),
+  info text not null default '' check (char_length(info) <= 300),
+  created_at timestamptz not null default now(),
+  notified boolean not null default false,
+  done boolean not null default false
+);
+alter table public.reports enable row level security;
+-- 제보 보내기: 로그인 안 해도 됨 (스팸 막이: 하루 전체 300개 · 한 사람 한 시간 10개)
+create or replace function public.report_bug(t text, site text default '', info text default '') returns boolean
+language plpgsql security definer set search_path = public as $$
+begin
+  if length(trim(coalesce(t, ''))) = 0 then raise exception 'empty'; end if;
+  if (select count(*) from reports where created_at > now() - interval '1 day') >= 300 then raise exception 'busy'; end if;
+  if auth.uid() is not null and (select count(*) from reports where uid = auth.uid() and created_at > now() - interval '1 hour') >= 10 then raise exception 'many'; end if;
+  insert into reports (uid, site, text, info) values (auth.uid(), left(coalesce(site, ''), 40), left(trim(t), 2000), left(coalesce(info, ''), 300));
+  return true;
+end $$;
+create or replace function public.zu_reports() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not _is_admin(auth.uid()) then raise exception 'not admin'; end if;
+  return (select coalesce(jsonb_agg(jsonb_build_object('id', r.id, 'site', r.site, 'text', r.text, 'info', r.info, 'at', r.created_at, 'done', r.done,
+    'who', (select a.handle from accounts a where a.owner = r.uid order by (a.ckey like '%-me') desc, a.created_at limit 1)) order by r.created_at desc), '[]')
+    from (select * from reports order by created_at desc limit 200) r);
+end $$;
+create or replace function public.zu_report_done(rid bigint, v boolean) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not _is_admin(auth.uid()) then raise exception 'not admin'; end if;
+  update reports set done = v where id = rid;
+end $$;
+create or replace function public.zu_reports_notify() returns int      -- 알림 보낼 새 제보 수 (보낸 걸로 표시)
+language sql security definer set search_path = public as $$
+  with x as (update reports set notified = true where not notified returning 1) select count(*)::int from x
+$$;
+create or replace function public.zu_world_get() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not _is_admin(auth.uid()) then raise exception 'not admin'; end if;
+  return (select jsonb_build_object('text', coalesce(max(text), ''), 'at', max(updated_at)) from zu_world);
+end $$;
+create or replace function public.zu_world_set(t text) returns void
+language plpgsql security definer set search_path = public as $$
+begin
+  if not _is_admin(auth.uid()) then raise exception 'not admin'; end if;
+  insert into zu_world (id, text, updated_at) values (1, left(coalesce(t, ''), 20000), now())
+  on conflict (id) do update set text = excluded.text, updated_at = now();
+end $$;
+create or replace function public.zu_work_world() returns text
+language sql stable security definer set search_path = public as $$ select coalesce((select text from zu_world where id = 1), '') $$;
+revoke all on function public._is_admin(uuid), public.zu_reports_notify(), public.zu_work_world() from public, anon, authenticated;
+grant execute on function public.zu_reports_notify(), public.zu_work_world() to service_role;
+revoke all on function public.zu_admin(), public.zu_admin_claim(), public.zu_reports(), public.zu_report_done(bigint, boolean),
+  public.zu_world_get(), public.zu_world_set(text) from public, anon;
+grant execute on function public.zu_admin(), public.zu_admin_claim(), public.zu_reports(), public.zu_report_done(bigint, boolean),
+  public.zu_world_get(), public.zu_world_set(text) to authenticated;
+revoke all on function public.report_bug(text, text, text) from public;
+grant execute on function public.report_bug(text, text, text) to anon, authenticated;
 
 -- ---------------------------------------------------------------- 실시간 (알림 바로 오게)
 do $$ begin
