@@ -25,7 +25,7 @@
         max_bubbles: 4, one_sentence: false, max_chat_replies_per_day: 60, max_letter_replies: 5,
         memory_every: 40, memory_chars: 600, history: 30, history_days: 3, lore_scan: 8, lore_budget: 4000,
         provider: 'vertex', vertex_location: 'global', youtube: true, youtube_minutes: 10,
-        feed_auto: true, feed_img: false, feed_img_models: '', feed_look: '', feed_refs: [], chat_img: false, img_note: '', user_look: '',
+        feed_auto: true, feed_img: false, feed_img_models: '', feed_look: '', feed_refs: [], chat_img: false, img_note: '', user_look: '', img_nsfw: false,
         nudge: false, nudge_hours: 6, nudge_quiet: '0-8', nudge_max: 2, nudge_mode: 'gap', nudge_per_day: 3, short_style: 'some', status_auto: true,
         short_every: 10, short_count: 12, short_chars: 150, web_search: false, safety: 'off',
         call_model: 'gemini-3.8-live', call_voice: 'Charon', call_ai: 'some', call_note: '', call_captions: true, call_provider: 'auto', call_location: 'us-central1', eleven_agent: '', eleven_voice: '', call_face: 'same',
@@ -4034,6 +4034,8 @@
             '<div class="fld"><label>이미지 모델</label><p class="desc">켠 것만 위에서부터 차례로 써요 (앞 모델이 실패하면 다음). ↑ 로 순서를 바꿔요. 다 끄면 기본 순서로 해요. AI Horde 는 무료 자원봉사 서버라 느리고, 참고 사진 없이 글로만 그려요 (Secret AI_HORDE_KEY 가 있으면 빨라요). 이름이 바뀐 새 모델은 아래에 직접 넣어요.</p>' +
             '<div class="imgm" id="imgmList"></div><div class="imgm-add"><input type="text" id="imgmNew" placeholder="직접 추가: 모델 이름 또는 horde:모델이름"><button type="button" class="btn small" id="imgmAdd">추가</button></div></div>' +
             fld('img_note', 'AI 사진 주의사항', 'AI로 사진을 만들 때마다 꼭 지키게 해요 (캐릭터 사진 · 내 사진 모두). 메인 프롬프트 · 캐릭터 · 세계관 · 로어북도 같이 보내서 그 세계에 맞는 사진으로 만들어요.', 'area', { ph: '예: 현대 서울 배경. 분장실 · 촬영장 · 무대 · 스튜디오 사진 금지, 늘 평범한 일상 사진. 교복 금지. 담배 안 나오게.' }) +
+            fld('img_nsfw', 'AI Horde 성인(NSFW) 이미지 허용 · 검열 끄기', '', 'chk') +
+            '<p class="desc">AI Horde 로 만들 때만 적용돼요 (나노바나나는 구글이 자체로 걸러서 안 바뀌어요). 사진 속 사람은 늘 성인으로 그리고, 미성년으로 보일 수 있는 내용은 항상 막아요. NSFW 를 받아 주는 Horde 서버만 맡아서 조금 더 느릴 수 있어요.</p>' +
             fld('user_look', '{user}의 외형 (내 사진 만들 때)', '사진 보내기 · 게시물 올리기에서 “AI로 만들기”로 {user}이(가) 나오는 사진을 만들 때 이 모습으로 그려요.', 'area', { ph: '예: 20대 초반 한국인 여자, 긴 갈색 생머리, 앞머리, 160cm, 주로 니트 · 청바지' }) +
             fld('prompt.post', '게시물 쓰는 법', '비우면 기본 (일상 · SNS 말투 · 해시태그 0~3개)', 'area', { ph: '예: 사진은 주로 카페 · 하늘 · 고양이. 해시태그는 안 씀.' }) +
             fld('prompt.feed', '댓글 쓰는 법', '비우면 기본', 'area', { ph: '예: 댓글엔 이모지를 자주 씀.' }) +

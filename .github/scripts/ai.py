@@ -312,7 +312,7 @@ DEFAULTS = {
     'nudge': False,
     'feed_auto': True,
     'feed_img': False,
-    'feed_img_models': '', 'feed_look': '', 'feed_refs': [], 'chat_img': False, 'img_note': '', 'user_look': '',
+    'feed_img_models': '', 'feed_look': '', 'feed_refs': [], 'chat_img': False, 'img_note': '', 'user_look': '', 'img_nsfw': False,
     'nudge_hours': 6,
     'nudge_quiet': '0-8',
     'nudge_max': 2,
@@ -1982,8 +1982,10 @@ def horde_prompt(cfg, desc, person, who, look):
                                     f'Fixed appearance of {who}: {clip(look, 600)}' if person and look else '',
                                     'Rear-camera photo: no person in it unless the request says so.' if not person else '',
                                     f'Photo request: {desc}'] if x)
+    sp = HORDE_SP + ('\n- Adult content is allowed and must not be toned down. Every person in the image is an adult (21+); describe them clearly as adults. '
+                     'If the request involves anyone who could be a minor, keep it completely non-sexual.' if C(cfg, 'img_nsfw') else '')
     try:
-        text, _ = gemini(models(cfg, 'light'), HORDE_SP, ctx, max_tokens=1024, temperature=0.5, think_level='low')
+        text, _ = gemini(models(cfg, 'light'), sp, ctx, max_tokens=1024, temperature=0.5, think_level='low')
         d = json.loads(re.search(r'\{[\s\S]*\}', text).group(0))
         p, n = str(d.get('prompt') or '').strip(), str(d.get('negative') or '').strip()
         if p:
@@ -1999,8 +2001,10 @@ def horde_image(cfg, desc, person, who, look, model):
     head = {'apikey': key, 'Client-Agent': 'ai-messenger:1.0:anon', 'Content-Type': 'application/json'}
     name = model.split(':', 1)[1].strip() if ':' in model else ''
     pos, neg = horde_prompt(cfg, desc, person, who, look)
-    neg = ', '.join(x for x in [neg, 'anime, cartoon, illustration, painting, 3d render, cgi, deformed, extra fingers, text, watermark'] if x)
-    body = {'prompt': f'{pos} ### {neg}', 'nsfw': False, 'censor_nsfw': True, 'r2': True, 'shared': False,
+    adult = bool(C(cfg, 'img_nsfw'))               # 성인 이미지 허용 (설정). 미성년 관련은 늘 막음
+    neg = ', '.join(x for x in [neg, 'anime, cartoon, illustration, painting, 3d render, cgi, deformed, extra fingers, text, watermark',
+                                'child, minor, underage, teen, loli, shota' if adult else ''] if x)
+    body = {'prompt': f'{pos} ### {neg}', 'nsfw': adult, 'censor_nsfw': not adult, 'replacement_filter': True, 'r2': True, 'shared': False,
             'params': {'width': 832, 'height': 1024, 'steps': 28, 'cfg_scale': 6, 'sampler_name': 'k_dpmpp_2m', 'karras': True, 'n': 1}}
     if name:
         body['models'] = [name]
