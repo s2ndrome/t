@@ -1720,3 +1720,8 @@ b.fd-tag { cursor: pointer; }
 .fdn-btns button { border-radius: 999px; padding: 14px; font-size: 15px; font-weight: 600; border: 1px solid #e3e3e3; background: #fff; color: #0c1014; }
 .fdn-btns .pri.fd-share { background: #0c1014; border-color: #0c1014; color: #fff; }
 .fdn-btns .pri:disabled { opacity: .5; }
+.ff-sic { width: 36px; height: 36px; border-radius: 10px; background: #f2f2f2; display: flex; align-items: center; justify-content: center; flex: none; }
+.ff-sic .fi { width: 20px; height: 20px; }
+.ff-cs { width: 100%; border: 0; background: none; text-align: left; font: inherit; color: inherit; gap: 10px; }
+.ff-cs > span:not(.ff-sic) { flex: 1; min-width: 0; }
+.ff-chev { font-style: normal; color: #a8a8a8; font-size: 20px; }

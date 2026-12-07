@@ -73,6 +73,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run ai.yml --ref main -f k=feed
+      # 공용 피드 서버: 캐릭터에게 온 디엠에 답장
+      - name: dm
+        if: steps.check.outputs.dm == '1' && steps.check.outputs.feed != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ai.yml --ref main -f k=dm
       # 위젯 (Scriptable): 사이트에서 바꾼 할 일 · 날씨를 반영. 바뀐 게 있을 때만 올림
       - name: widget
         env:

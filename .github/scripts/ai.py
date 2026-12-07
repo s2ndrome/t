@@ -2571,7 +2571,298 @@ def friends_fetch(cfg):
                 out[d['id']] = d
         except Exception as e:
             print(f'[친구 피드 못 읽음] {type(e).__name__}')
+    try:
+        out.update(sb_fdata(cfg))                  # 공용 서버 친구
+    except Exception as e:
+        print(f'[피드 서버 못 읽음] {type(e).__name__}')
     return out
+
+
+# ---------------------------------------------------------------- 공용 피드 서버 (Supabase): 캐릭터는 로그인 대신 '캐릭터 키'로 bot_* 함수만 씀
+#   키는 앱이 로그인할 때 만들어서 내 설정(잠김)의 feed_sb.bot 에 넣어 둠 (서버엔 키의 해시만). GitHub Secret FEED_BOT_KEY 가 있으면 그걸 먼저
+#   서버 친구 게시물 · 댓글을 친구 공유 파일과 같은 모양(fdata)으로 바꿔서 기존 친구 답글 코드를 그대로 씀
+SB_URL = os.environ.get('SB_URL') or 'https://deduzyzoumbinwynwejz.supabase.co'
+SB_KEY = 'sb_publishable_TqVe7LddWfTfW8lZ4BJq4A_aMZkMkgj'
+_SB = {}
+DM_RULE = ('인스타그램 디엠(DM)이야. {ai}로서 {other}에게 디엠 답장을 써.\n'
+           '- 진짜 디엠처럼 짧게: 한두 문장짜리 메시지 1~3개. 메시지마다 줄을 바꿔 (빈 줄 없이).\n'
+           '- 캐릭터 성격 · 말투 그대로. {other_how}\n'
+           '- 이미 한 말을 되풀이하지 마. 이름표(이름:)나 따옴표 없이 메시지 내용만.')
+DM_START = ('인스타그램 디엠(DM)이야. {ai}가 {other}에게 먼저 디엠을 보내. {why}\n'
+            '- 진짜 디엠처럼 짧게: 한두 문장짜리 메시지 1~2개. 메시지마다 줄을 바꿔 (빈 줄 없이).\n'
+            '- 캐릭터 성격 · 말투 그대로. {other_how}\n'
+            '- 이름표(이름:)나 따옴표 없이 메시지 내용만.')
+
+
+def sb_cfg(cfg):
+    x = (cfg or {}).get('feed_sb')
+    return x if isinstance(x, dict) else {}
+
+
+def sb_key(cfg):
+    return (os.environ.get('FEED_BOT_KEY') or '').strip() or str(sb_cfg(cfg).get('bot') or '')
+
+
+def sb_tag(cfg):
+    t = str(sb_cfg(cfg).get('tag') or '') or re.sub(r'[^a-z0-9]', '', (os.environ.get('GITHUB_REPOSITORY') or 'x/site').split('/')[-1].lower())[:12]
+    return t or 'site'
+
+
+def sb_call(fn, body):
+    req = urllib.request.Request(SB_URL + '/rest/v1/rpc/' + fn, data=json.dumps(body).encode(), method='POST',
+                                 headers={'apikey': SB_KEY, 'Content-Type': 'application/json', 'User-Agent': 'feed-bot'})
+    with urllib.request.urlopen(req, timeout=20) as res:
+        t = res.read().decode()
+    return json.loads(t) if t else None
+
+
+def sb_state(cfg, force=False):
+    """서버에서 내가(주인이) 볼 수 있는 것. 한 번 실행에 한 번만 받음 (실패하면 None)"""
+    if not sb_key(cfg):
+        return None
+    if force or 'st' not in _SB:
+        try:
+            _SB['st'] = sb_call('bot_state', {'k': sb_key(cfg), 'since': stamp(now() - timedelta(days=4))})
+        except Exception as e:
+            print(f'[피드 서버 못 읽음] {type(e).__name__}')
+            _SB['st'] = None
+    return _SB['st']
+
+
+def sb_lk(cfg, ck):
+    p = sb_tag(cfg) + '-'
+    return ck[len(p):] if str(ck).startswith(p) else None
+
+
+def sb_alias(st):
+    by, alias = {}, {}
+    for p in st.get('people') or []:
+        by.setdefault(p['fid'], []).append(p)
+    for g, l in by.items():
+        used = set()
+        for p in sorted(l, key=lambda x: x['ckey']):
+            s = re.sub(r'[^a-z0-9_-]', '-', re.sub(r'^[a-z0-9]+-', '', str(p['ckey'])).lower()) or 'x'
+            alias[p['id']] = re.sub(r'[^a-z0-9_-]', '-', str(p['ckey']).lower()) if s in used else s
+            used.add(s)
+    return by, alias
+
+
+def sb_fdata(cfg, st=None):
+    """서버 → 친구 공유 파일 모양 {친구 id: {accounts, posts, acts}} (앱 sbBuild 와 같은 규칙)"""
+    st = st or sb_state(cfg)
+    if not st:
+        return {}
+    my = share_cfg(cfg).get('id')
+    by, alias = sb_alias(st)
+    cmap = {}
+    for p in st.get('posts') or []:
+        for c in p.get('comments') or []:
+            cmap[c['id']] = c['lid'] if c.get('mine') and c.get('lid') else c['id']
+    nd = {}
+
+    def D(g):
+        if g not in nd:
+            nd[g] = {'sb': 1, 'accounts': {alias[p['id']]: {'name': p.get('name') or '', 'handle': p.get('handle') or '', 'aid': p['id']} for p in by.get(g, [])},
+                     'posts': [], 'acts': []}
+        return nd[g]
+
+    def cm(c):
+        return {'id': cmap[c['id']], 'by': alias[c['account']], 'text': c.get('text') or '', 'at': c.get('at') or '',
+                'to': (cmap.get(c['reply_to']) or c['reply_to']) if c.get('reply_to') else ''}
+
+    def act(g, f, pid):
+        d = D(g)
+        x = next((y for y in d['acts'] if y['f'] == f and y['pid'] == pid), None)
+        if not x:
+            x = {'f': f, 'pid': pid, 'likes': [], 'comments': []}
+            d['acts'].append(x)
+        return x
+    for g in by:
+        D(g)
+    for p in st.get('posts') or []:
+        if p.get('mine'):
+            pid = p.get('lid') or p['id']
+            for c in p.get('comments') or []:
+                if not c.get('mine') and c['account'] in alias:
+                    act(c['fid'], my, pid)['comments'].append(cm(c))
+            continue
+        if p['account'] not in alias:
+            continue
+        q = {'id': p['id'], 'by': alias[p['account']], 'at': p.get('at') or '', 'text': p.get('text') or '', 'photo': p.get('photo_desc') or '',
+             'img': ('sb:' + p['photo']) if p.get('photo') else '', 'likes': [], 'comments': []}
+        for c in p.get('comments') or []:
+            if c.get('mine') or c['account'] not in alias:
+                continue
+            if c['fid'] == p['fid']:
+                q['comments'].append(cm(c))
+            else:
+                act(c['fid'], p['fid'], p['id'])['comments'].append(cm(c))
+        D(p['fid'])['posts'].append(q)
+    return nd
+
+
+def sb_push(posts, acts, keys, cfg, ck=None):
+    """내 저장소의 게시물 · 댓글 · 마음 중 서버에 아직 없는 것 올리기 (캐릭터 키로. 계정은 앱이 만듦)"""
+    st = sb_state(cfg, force=True)
+    if not st:
+        return 0
+    ck = ck or (lambda k: k)
+    tag = sb_tag(cfg)
+    have = {a['ckey'] for a in st.get('accounts') or []}
+    C_ = lambda k: f'{tag}-{ck(k)}'
+    my = st.get('my') or {}
+    P, Cm = set(my.get('posts') or []), set(my.get('comments') or [])
+    L = {f'{x[0]}|{x[1]}' for x in my.get('likes') or []}
+    sb_ids = {p['id'] for p in st.get('posts') or [] if not p.get('mine')}
+    out, new_posts = [], []
+    for p in (posts or [])[-60:]:
+        if p.get('by') not in keys or C_(p['by']) not in have:
+            continue
+        if p['id'] not in P:
+            new_posts.append(p)
+        for c in p.get('comments') or []:
+            if c.get('by') in keys and c['id'] not in Cm and str(c.get('text') or '').strip() and C_(c['by']) in have:
+                out.append({'t': 'comment', 'ckey': C_(c['by']), 'post_lid': p['id'], 'lid': c['id'], 'reply_to': c.get('to') or '', 'text': c['text'], 'at': c.get('at') or ''})
+        for k in p.get('likes') or []:
+            if k in keys and f"{p['id']}|{C_(k)}" not in L and C_(k) in have:
+                out.append({'t': 'like', 'ckey': C_(k), 'post_lid': p['id']})
+    for a in acts or []:
+        if a.get('pid') not in sb_ids:
+            continue
+        for c in a.get('comments') or []:
+            if c.get('by') in keys and c['id'] not in Cm and str(c.get('text') or '').strip() and C_(c['by']) in have:
+                out.append({'t': 'comment', 'ckey': C_(c['by']), 'post': a['pid'], 'lid': c['id'], 'reply_to': c.get('to') or '', 'text': c['text'], 'at': c.get('at') or ''})
+        for k in a.get('likes') or []:
+            if k in keys and f"{a['pid']}|{C_(k)}" not in L and C_(k) in have:
+                out.append({'t': 'like', 'ckey': C_(k), 'post': a['pid']})
+    n = 0
+    for p in new_posts:
+        x = {'t': 'post', 'ckey': C_(p['by']), 'lid': p['id'], 'text': p.get('text') or '', 'photo_desc': p.get('photo') or '', 'at': p.get('at') or ''}
+        if p.get('img'):
+            try:
+                with open(path(p['img']), encoding='utf-8') as f:
+                    raw = unseal(f.read())
+                if len(raw) <= 1100000:
+                    x['image'] = base64.b64encode(raw).decode()
+            except Exception:
+                pass
+        try:
+            r = sb_call('bot_act', {'k': sb_key(cfg), 'acts': [x]})
+            n += 0 if (r and isinstance(r[0], dict)) else 1
+        except Exception as e:
+            print(f'[피드 서버에 못 올림] {type(e).__name__}')
+    for i in range(0, len(out), 100):
+        try:
+            r = sb_call('bot_act', {'k': sb_key(cfg), 'acts': out[i:i + 100]}) or []
+            n += sum(1 for x in r if not isinstance(x, dict))
+        except Exception as e:
+            print(f'[피드 서버에 못 올림] {type(e).__name__}')
+    if n:
+        log(f'[피드 서버] {n}개 올림')
+    return n
+
+
+def sb_dm_todo(cfg, aks, st=None, limit=4):
+    """답할 디엠: 내 캐릭터 계정으로 온 것 중 아직 답 안 한 것 [(캐릭터, 내 계정 id, 상대 계정, 대화)]"""
+    st = st or sb_state(cfg)
+    if not st:
+        return []
+    mine = {a['id']: sb_lk(cfg, a['ckey']) for a in st.get('accounts') or []}
+    ppl = {p['id']: p for p in st.get('people') or []}
+    th = {}
+    for d in st.get('dms') or []:
+        a, b = d['from_acc'], d['to_acc']
+        if a in mine and b in mine:
+            continue
+        ms, ot = (b, a) if b in mine else (a, b)
+        th.setdefault((ms, ot), []).append(d)
+    out = []
+    cut = stamp(now() - timedelta(days=2))
+    for (ms, ot), l in th.items():
+        if mine.get(ms) not in aks or ot not in ppl:
+            continue
+        last = l[-1]
+        if last['from_acc'] == ms or at_ts(last.get('created_at')) < at_ts(cut):
+            continue
+        tail = 0
+        for d in reversed(l):                       # 캐릭터끼리 끝없이 주고받지 않게: 캐릭터 메시지가 연달아 8개면 쉼
+            if not d.get('bot'):
+                break
+            tail += 1
+        if tail >= 8:
+            continue
+        out.append((mine[ms], ms, ppl[ot], l))
+    out.sort(key=lambda x: at_ts(x[3][-1].get('created_at')))
+    return out[-limit:]
+
+
+def sb_who(cfg, p):
+    """디엠 상대 설명: 로어북에 있으면 그 인물, 캐릭터 계정이면 '친구의 캐릭터'"""
+    e = lore_insta(cfg, p.get('handle'))
+    nm = str(p.get('name') or p.get('handle') or '친구')[:30]
+    is_char = not re.search(r'(^|-)me(_[a-z0-9]+)?$', str(p.get('ckey') or ''))
+    if e:
+        return f"{e.get('name') or nm} (@{p.get('handle')})", f"로어북에 있는 그 인물이야: {clip(names(cfg, str(e.get('content') or '')), 600)}"
+    return f"{nm} (@{p.get('handle')})", ("{user}의 친구가 만든 캐릭터야. 처음 보는 사이처럼, 캐릭터 성격대로 대해." if is_char else
+                                           "{user}의 친구야. {user}에게보다는 조금 거리를 둔 말투로.")
+
+
+def sb_dm_write(cfg, store, ak, other, thread, start_why=''):
+    """디엠 하나 쓰기 → 메시지 목록"""
+    nm, how = sb_who(cfg, other)
+    lines = '\n'.join((C(cfg, 'ai_name') + '(너)' if d.get('mine') else nm) + ': ' + clip(str(d.get('text') or '(사진)'), 300) for d in thread[-20:])
+    rule = (DM_START.replace('{why}', start_why or '') if start_why else DM_RULE).replace('{other}', nm).replace('{other_how}', how)
+    t = now()
+    prompt = (fix_josa(f"# 지금\n{date_label(t.strftime('%Y-%m-%d'))} {t.strftime('%H:%M')}\n\n") + f"# 기억\n{memory(store)}\n\n" +
+              (f"# 지금까지 디엠 (오래된 것부터)\n{lines}\n\n" if lines else '') + f"# 할 일\n{fix_josa(names(cfg, rule))}\n" + note(cfg))
+    sp = system_prompt(cfg, scan_text(store, cfg))
+    for _ in range(2):
+        try:
+            text, _m = gemini(models(cfg, 'light'), sp, prompt, think_level=think(cfg, 'chat'), **gen(cfg, 'chat'))
+        except (SystemExit, Exception) as e:
+            print(f'[디엠 못 씀] {type(e).__name__}')
+            SPENT.clear()
+            continue
+        text = regex(cfg, text or '')
+        if refused(text):
+            continue
+        msgs = [re.sub(r'^\s*[^:：\n]{1,20}[:：]\s*', '', x).strip().strip('"') for x in re.sub(r'```\w*|```', '', text).split('\n')]
+        msgs = [clip(x, 400) for x in msgs if x][:3]
+        if msgs:
+            return msgs
+    return []
+
+
+def sb_dm_run(cfg, store, aks=('ai',), as_char=None, ck=None, start=None):
+    """캐릭터 디엠: 먼저 보내기(start = {to, why, c}) · 온 디엠에 답장. 서버에 바로 올림 (내 저장소엔 안 남김)"""
+    st = sb_state(cfg)
+    if not st:
+        return 0
+    ck = ck or (lambda k: k)
+    tag, n = sb_tag(cfg), 0
+    jobs = []
+    if start and start.get('to'):
+        ak = start.get('c') or aks[0]
+        ms = next((a['id'] for a in st.get('accounts') or [] if a['ckey'] == f'{tag}-{ck(ak)}'), None)
+        other = next((p for p in st.get('people') or [] if p['id'] == start['to']), None)
+        if ms and other:
+            th = [d for d in st.get('dms') or [] if {d['from_acc'], d['to_acc']} == {ms, other['id']}]
+            jobs.append((ak, ms, other, th, str(start.get('why') or '')[:300] or '인사하고 싶어서.'))
+    jobs += [(a, ms, o, l, '') for a, ms, o, l in sb_dm_todo(cfg, aks, st)]
+    for ak, ms, other, th, why in jobs[:5]:
+        s2, c2 = as_char(ak) if as_char else (store, cfg)
+        msgs = sb_dm_write(c2, s2, ak, other, th, why)
+        acts = [{'t': 'dm', 'ckey': f'{tag}-{ck(ak)}', 'to': other['id'], 'text': m, 'lid': new_id('d'), 'at': stamp()} for m in msgs]
+        if not acts:
+            continue
+        try:
+            r = sb_call('bot_act', {'k': sb_key(cfg), 'acts': acts}) or []
+            n += sum(1 for x in r if not isinstance(x, dict))
+        except Exception as e:
+            print(f'[디엠 못 보냄] {type(e).__name__}')
+    if n:
+        log(f'[디엠] {n}개 보냄')
+    return n
 
 
 _KNOWN = {}
@@ -2591,7 +2882,7 @@ def friend_pending(store, cfg, fdata, rec=None, aks=('ai',)):
     """[(종류, 친구 id, 게시물, 새 댓글들, 답할 내 캐릭터)] 아직 답 안 한 친구 댓글"""
     rec = rec if rec is not None else store
     my = share_cfg(cfg).get('id')
-    if not my or not share_cfg(cfg).get('on') or share_cfg(cfg).get('ai') is False:
+    if not my or not (share_cfg(cfg).get('on') or sb_key(cfg)) or share_cfg(cfg).get('ai') is False:
         return []
     done = set(rec.get('feed_fdone') or [])
     cut = rec.get('feed_fstart') or stamp(now() - timedelta(days=1))   # 처음 켰을 때 예전 댓글까지 한꺼번에 답하지 않게
@@ -2743,7 +3034,7 @@ def apply_feed_friends(store, patch, rec=None):
 def friend_due(store, cfg, rec=None, aks=('ai',)):
     """tick: 팔로우한 친구가 있고 공유가 켜져 있으면 친구 공유 파일을 읽어서 답할 게 있는지"""
     rec = rec if rec is not None else store
-    if not cfg.get('feed_friends') or not share_cfg(cfg).get('on'):
+    if not ((cfg.get('feed_friends') and share_cfg(cfg).get('on')) or sb_key(cfg)):
         return False
     if (rec.get('feed_ftry') or '') > stamp(now() - timedelta(minutes=20)):
         return False
@@ -3256,7 +3547,7 @@ def apply(store, patch):
 def main():
     global TZ
     ap = argparse.ArgumentParser()
-    ap.add_argument('mode', choices=['run', 'chat', 'letter', 'reply', 'memory', 'nudge', 'ping', 'rp', 'call', 'tick', 'apply', 'notify', 'status', 'widget', 'now', 'song', 'feed', 'post', 'feedprof', 'img'])
+    ap.add_argument('mode', choices=['run', 'chat', 'letter', 'reply', 'memory', 'nudge', 'ping', 'rp', 'call', 'tick', 'apply', 'notify', 'status', 'widget', 'now', 'song', 'feed', 'post', 'feedprof', 'img', 'dm'])
     ap.add_argument('--action', default='reply')
     ap.add_argument('patch', nargs='?')
     ap.add_argument('--date', default='')
@@ -3267,18 +3558,19 @@ def main():
     if a.mode == 'run' and not (os.environ.get('Q') or '').strip():
         a.mode = 'nudge'            # tick 이 보내기로 정했거나(K=nudge), 요청 없는 실행 → 먼저 연락
         decided = os.environ.get('K') == 'nudge'
-        if os.environ.get('K') in ('status', 'now', 'song', 'post', 'feed'):
+        if os.environ.get('K') in ('status', 'now', 'song', 'post', 'feed', 'dm'):
             a.mode = os.environ['K']    # tick: 상태메시지 / 위젯의 '지금' 바꿀 때가 됨
     if a.mode == 'run':             # 사이트가 보낸 요청 (암호화돼 있어서 기록엔 무슨 요청인지 안 보임)
         try:
             q = json.loads(unseal(os.environ.get('Q') or ''))
         except Exception:
             sys.exit('요청을 풀지 못했어요. 사이트의 열쇠와 Secret VAULT_KEY 가 같은지 확인해 주세요.')
-        a.mode = q.get('mode') if q.get('mode') in ('chat', 'letter', 'reply', 'memory', 'ping', 'rp', 'call', 'status', 'now', 'song', 'feed', 'post', 'feedprof', 'img') else 'chat'
+        a.mode = q.get('mode') if q.get('mode') in ('chat', 'letter', 'reply', 'memory', 'ping', 'rp', 'call', 'status', 'now', 'song', 'feed', 'post', 'feedprof', 'img', 'dm') else 'chat'
         a.action = str(q.get('action') or 'reply')
         a.hint = str(q.get('hint') or '')[:600 if a.mode == 'img' else 400]
         a.rid = str(q.get('rid') or '')
         a.imgm = str(q.get('model') or '').strip()[:80]
+        a.dmstart = {'to': str(q.get('to') or ''), 'why': str(q.get('hint') or '')[:300]} if q.get('to') else None
         a.date = str(q.get('date') or '')
         a.force = str(q.get('force')).lower() == 'true'
         PAY_ON[0] = not q.get('nopay')
@@ -3320,6 +3612,11 @@ def main():
                 share_refresh(st, cfg)                  # 친구에게도 바로 보이게 공유 파일 새로
             except Exception as e:
                 print(f'[공유 파일 못 고침] {type(e).__name__}')
+            if sb_key(cfg):
+                try:                                    # 공용 서버에도 (몇 번 올려도 한 번만 들어감)
+                    sb_push(st.get('feed'), st.get('feed_acts'), ['me'] if share_cfg(cfg).get('ai') is False else ['me', 'ai'], cfg)
+                except Exception as e:
+                    print(f'[피드 서버에 못 올림] {type(e).__name__}')
         st = load_store()
         use_gps(cfg, st)
         write_widget(st, cfg)
@@ -3369,9 +3666,14 @@ def run_mode(a, store, cfg, decided):
                 fr = friend_due(store, cfg)              # 친구가 내 캐릭터 게시물 · 댓글에 댓글을 달았으면
             except Exception as e:
                 print(f'[친구 확인 못 함] {type(e).__name__}')
+        dm = False
+        try:
+            dm = bool(sb_key(cfg) and sb_dm_todo(cfg, ('ai',)))      # 공용 서버: 캐릭터에게 온 디엠
+        except Exception as e:
+            print(f'[디엠 확인 못 함] {type(e).__name__}')
         if a.out:
             with open(a.out, 'a', encoding='utf-8') as f:
-                f.write(f"go={'1' if go else '0'}\nstatus={'1' if st else '0'}\nnow={'1' if nw else '0'}\nsong={'1' if sg else '0'}\npost={'1' if ps else '0'}\nfeed={'1' if fr else '0'}\n")
+                f.write(f"go={'1' if go else '0'}\nstatus={'1' if st else '0'}\nnow={'1' if nw else '0'}\nsong={'1' if sg else '0'}\npost={'1' if ps else '0'}\nfeed={'1' if fr else '0'}\ndm={'1' if dm else '0'}\n")
         return 'tick'
     elif a.mode == 'ping':
         patch = {'ping': True}
@@ -3383,6 +3685,9 @@ def run_mode(a, store, cfg, decided):
         patch = make_song(store, cfg)
     elif a.mode == 'feed':
         patch = make_feed(store, cfg)
+    elif a.mode == 'dm':
+        sb_dm_run(cfg, store, start=getattr(a, 'dmstart', None))
+        patch = {}
     elif a.mode == 'post':
         patch = make_post(store, cfg)
     elif a.mode == 'feedprof':
