@@ -954,10 +954,11 @@
     }
 
     // 내 사진을 AI로 (나노바나나) — 채팅 보내기 · 게시물 올리기에서. 설정의 내 외형 · 사진 주의사항 · 세계관을 같이 써요
-    var aimLast = null, aimBusy = false;
+    var aimLast = null, aimBusy = false, aimModel = '';
     function aiPhotoBox(box, use) {
         box.innerHTML = '<div class="aim"><textarea id="aimDesc" rows="3" maxlength="600" placeholder="어떤 사진? 예: 퇴근길 버스 창밖으로 보이는 노을"></textarea>' +
             '<label class="aim-me"><input type="checkbox" id="aimMe"> 나도 사진에 나와요 (셀카 · 누가 찍어 준 사진)</label>' +
+            '<div class="aim-mods" id="aimMods">' + ['', ].concat(imgmOn(cfg)).map(function (id) { return '<button type="button" data-am="' + esc(id) + '"' + (id === aimModel ? ' class="on"' : '') + '>' + esc(id ? imgmName(id) : '자동 (설정 순서)') + '</button>'; }).join('') + '</div>' +
             '<div class="aim-out" id="aimOut" hidden></div>' +
             '<div class="aim-btns"><button type="button" class="btn small" id="aimGo">만들기</button><button type="button" class="btn small primary" id="aimUse" hidden>이 사진 쓰기</button></div>' +
             '<p class="desc">1분쯤 걸려요. 설정의 ‘AI 사진 주의사항’ · ‘내 외형’ · 메인 프롬프트 · 세계관에 맞게 만들어요.</p></div>';
@@ -967,6 +968,10 @@
             $('#aimUse', box).hidden = false; $('#aimGo', box).textContent = '다시 만들기';
         };
         if (aimLast) { $('#aimDesc', box).value = aimLast.desc; $('#aimMe', box).checked = aimLast.me; if (aimLast.path) show(aimLast); }
+        $('#aimMods', box).onclick = function (e) {
+            var b = e.target.closest('[data-am]'); if (!b) return;
+            aimModel = b.dataset.am; $$('[data-am]', box).forEach(function (x) { x.classList.toggle('on', x === b); });
+        };
         if (aimBusy) { $('#aimGo', box).disabled = true; $('#aimGo', box).textContent = '만드는 중…'; }
         $('#aimUse', box).onclick = function () { if (aimLast && aimLast.path) { var r = aimLast; aimLast = null; use(r.path, r.url); } };
         $('#aimGo', box).onclick = async function () {
@@ -976,7 +981,7 @@
             aimBusy = true; b.disabled = true; b.textContent = '만드는 중…'; $('#aimUse', box).hidden = true;
             var rid = uid('im'), old = store.updated_at, res;
             aimLast = { desc: desc, me: me };
-            try { res = await Core.runAI('img', { hint: desc, action: me ? 'me' : 'scene', rid: rid }); } catch (e) { res = 'error'; fail(e); }
+            try { res = await Core.runAI('img', { hint: desc, action: me ? 'me' : 'scene', rid: rid, model: aimModel }); } catch (e) { res = 'error'; fail(e); }
             if (res === 'success') { try { setStore(await Core.reloadUntilChanged(CHAT, STORE0(), old)); } catch (e) {} }
             var r = (store.img_mine || []).filter(function (x) { return x.id === rid; })[0];
             aimBusy = false;
@@ -2918,6 +2923,53 @@
     function fi(n, cls) { return '<svg viewBox="0 0 24 24" class="fi' + (cls ? ' ' + cls : '') + '" aria-hidden="true">' + FI[n] + '</svg>'; }
     function FP(k) { var f = fParse(k); if (f) { var d = friendData[f.id]; return (d && d.accounts && d.accounts[f.a]) || {}; } return ((store.feed_prof || {})[k]) || {}; }
     function fName(k) { if (fParse(k)) return FP(k).name || FP(k).handle || '친구'; return FP(k).name || (k === 'ai' ? (C('ai_name') || 'AI') : (C('user_name') || '나')); }
+    // @태그: 아는 계정(나 · 캐릭터 · 친구 · 친구의 캐릭터) 아이디면 눌러서 프로필로
+    function fAllKeys() {
+        var o = myKeys().slice();
+        Object.keys(friendData).forEach(function (g) { Object.keys(friendData[g].accounts || {}).forEach(function (a) { o.push('f.' + g + '.' + a); }); });
+        return o;
+    }
+    function fTagKey(h) { h = String(h || '').toLowerCase(); return fAllKeys().filter(function (k) { return String(fHandle(k)).toLowerCase() === h; })[0] || ''; }
+    function fTags(h) {            // 이미 esc 된 글에서 @아이디 → 태그
+        return String(h).replace(/(^|[^A-Za-z0-9._가-힣\/@&;])@([A-Za-z0-9._가-힣]{1,30})/g, function (m, pre, id) {
+            for (var n = id.length; n > 0; n--) {          // '@하루랑' → 하루 + 랑 (가장 길게 맞는 아이디)
+                var k = fTagKey(id.slice(0, n));
+                if (k) return pre + '<b class="fd-tag" data-tagh="' + esc(k) + '">@' + id.slice(0, n) + '</b>' + id.slice(n);
+            }
+            return m;
+        });
+    }
+    function tagSug(ta, where) {   // '@' 치면 계정 목록 → 누르면 '@아이디 ' 넣기
+        var box = document.createElement('div'); box.className = 'tag-sug'; box.hidden = true;
+        var host = where === 'after' ? ta.parentNode : ta.parentNode;
+        if (where === 'after') host.parentNode.insertBefore(box, host.nextSibling); else host.parentNode.insertBefore(box, host);
+        var cur = null;
+        var upd = function () {
+            var pos = ta.selectionStart || 0, before = ta.value.slice(0, pos), m = before.match(/(^|\s)@([A-Za-z0-9._가-힣]{0,30})$/);
+            if (!m) { box.hidden = true; cur = null; return; }
+            var q = m[2].toLowerCase();
+            var ks = fAllKeys().filter(function (k) { return k !== 'me' && (String(fHandle(k)).toLowerCase().indexOf(q) === 0 || String(fName(k)).toLowerCase().indexOf(q) >= 0); }).slice(0, 6);
+            if (!ks.length) { box.hidden = true; cur = null; return; }
+            cur = { start: pos - m[2].length - 1, end: pos };
+            box.innerHTML = ks.map(function (k) { return '<button type="button" data-tk="' + esc(k) + '">' + fAv(k, 'sm') + '<span><b>' + esc(fHandle(k)) + '</b><small>' + esc(fName(k)) + '</small></span></button>'; }).join('');
+            box.hidden = false; encLoad(box);
+        };
+        box.onmousedown = function (e) { e.preventDefault(); };
+        box.onclick = function (e) {
+            var b = e.target.closest('[data-tk]'); if (!b || !cur) return;
+            var ins = '@' + fHandle(b.dataset.tk) + ' ';
+            ta.value = ta.value.slice(0, cur.start) + ins + ta.value.slice(cur.end);
+            var p = cur.start + ins.length; ta.focus(); ta.setSelectionRange(p, p);
+            box.hidden = true; cur = null; ta.dispatchEvent(new Event('input'));
+        };
+        ta.addEventListener('input', upd); ta.addEventListener('click', upd);
+        ta.addEventListener('blur', function () { setTimeout(function () { box.hidden = true; }, 150); });
+    }
+    document.addEventListener('click', function (e) {
+        var x = e.target.closest && e.target.closest('[data-tagh]'); if (!x) return;
+        e.preventDefault(); e.stopPropagation();
+        $('#sheet').hidden = true; feedGo({ p: 'prof', who: x.dataset.tagh });
+    }, true);
     function fHandle(k) { if (fParse(k)) return FP(k).handle || 'friend'; return FP(k).handle || String(k === 'ai' ? (C('ai_name') || 'ai') : (C('user_name') || 'me')).replace(/\s+/g, '').toLowerCase(); }
     function fInit(k) { var n = String(fName(k)).trim() || '나'; return n.length >= 3 && /^[가-힣]+$/.test(n) ? n[1] : n[0]; }
     function fAv(k, cls) {          // 프로필 사진 (따로 고른 것 → 캐릭터는 채팅 프사 → 내 건 이름 글자)
@@ -3045,7 +3097,7 @@
         var likes = p.likes || [], liked = likes.indexOf('me') >= 0, cm = p.comments || [];
         var media = p.img || p.fimg ? '<div class="fd-pic" data-like="' + esc(p.id) + '"><img ' + (p.fimg ? 'data-fenc="' + esc(p.fimg) : 'data-enc="' + esc(p.img)) + '" alt=""></div>'
             : p.photo ? '<div class="fd-card" data-like="' + esc(p.id) + '">' + fi('cam') + '<p>' + esc(p.photo) + '</p><small>사진 설명</small></div>'
-            : '<div class="fd-textpost" data-like="' + esc(p.id) + '"><p>' + esc(p.text) + '</p></div>';
+            : '<div class="fd-textpost" data-like="' + esc(p.id) + '"><p>' + fTags(esc(p.text)) + '</p></div>';
         var lk = '';
         if (likes.length) {
             var first = likes.indexOf('me') >= 0 && likes.length > 1 ? likes.filter(function (x) { return x !== 'me'; })[0] : likes[0];
@@ -3055,10 +3107,10 @@
         var cap = '';
         if (p.text && (p.img || p.fimg || p.photo)) {
             var long = p.text.length > 90 || (p.text.match(/\n/g) || []).length > 1, open = feedMore[p.id];
-            cap = '<p class="fd-cap' + (long && !open ? ' cut' : '') + '"><b data-prof="' + p.by + '">' + esc(fHandle(p.by)) + '</b> ' + linkify(p.text) + '</p>' +
+            cap = '<p class="fd-cap' + (long && !open ? ' cut' : '') + '"><b data-prof="' + p.by + '">' + esc(fHandle(p.by)) + '</b> ' + fTags(linkify(p.text)) + '</p>' +
                 (long && !open ? '<button type="button" class="fd-moretxt" data-moretxt="' + esc(p.id) + '">더 보기</button>' : '');
         }
-        var prev = cm.slice(-2).map(function (c) { return '<p class="fd-cprev"><b data-prof="' + c.by + '">' + esc(fHandle(c.by)) + '</b> ' + esc(c.text) + '</p>'; }).join('');
+        var prev = cm.slice(-2).map(function (c) { return '<p class="fd-cprev"><b data-prof="' + c.by + '">' + esc(fHandle(c.by)) + '</b> ' + fTags(esc(c.text)) + '</p>'; }).join('');
         return '<article class="fd-post" data-pid="' + esc(p.id) + '">' +
             '<header>' + fRing(p.by, 'sm', true) + '<b data-prof="' + p.by + '">' + esc(fHandle(p.by)) + '</b><button type="button" class="fd-more" data-more="' + esc(p.id) + '" aria-label="더 보기">' + fi('more') + '</button></header>' +
             media +
@@ -3083,10 +3135,10 @@
         var kids = function (id) { return cm.filter(function (c) { return c.id !== id && root(c).id === id; }); };
         var one = function (c, sub) {
             return '<div class="fc' + (sub ? ' sub' : '') + '" data-cid="' + esc(c.id) + '">' + fAv(c.by, 'sm') + '<div class="fc-b"><p class="fc-h"><b>' + esc(fHandle(c.by)) + '</b><span>' + fWhen(c.at) + '</span></p>' +
-                '<p class="fc-t">' + (sub && c.to && byId[c.to] && byId[c.to].by !== c.by ? '<em class="fc-at">@' + esc(fHandle(byId[c.to].by)) + '</em> ' : '') + esc(c.text) + '</p><button type="button" data-rep="' + esc(c.id) + '">답글 달기</button></div></div>';
+                '<p class="fc-t">' + (sub && c.to && byId[c.to] && byId[c.to].by !== c.by ? '<em class="fc-at">@' + esc(fHandle(byId[c.to].by)) + '</em> ' : '') + fTags(esc(c.text)) + '</p><button type="button" data-rep="' + esc(c.id) + '">답글 달기</button></div></div>';
         };
         var list = [];
-        if (p.text && (p.img || p.fimg || p.photo)) list.push('<div class="fc cap">' + fAv(p.by, 'sm') + '<div class="fc-b"><p class="fc-h"><b>' + esc(fHandle(p.by)) + '</b><span>' + fWhen(p.at) + '</span></p><p class="fc-t">' + esc(p.text) + '</p></div></div>');
+        if (p.text && (p.img || p.fimg || p.photo)) list.push('<div class="fc cap">' + fAv(p.by, 'sm') + '<div class="fc-b"><p class="fc-h"><b>' + esc(fHandle(p.by)) + '</b><span>' + fWhen(p.at) + '</span></p><p class="fc-t">' + fTags(esc(p.text)) + '</p></div></div>');
         tops.forEach(function (c) { list.push(one(c)); kids(c.id).forEach(function (k) { list.push(one(k, true)); }); });
         var busy = feedBusy && !feedPosting ? '<div class="fc typing">' + fAv('ai', 'sm') + '<span class="dots"><i></i><i></i><i></i></span></div>' : '';
         var rep = feedReply && cm.filter(function (c) { return c.id === feedReply; })[0];
@@ -3099,6 +3151,7 @@
         var l = $('#fcList'); l.scrollTop = l.scrollHeight;
         var ta = $('#fcIn');
         ta.oninput = function () { autoGrow(ta); feedDraft = ta.value; };
+        tagSug(ta, 'before');
         ta.onkeydown = function (e) { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); feedComment(pid, ta.value); } };
         $('#fcGo').onclick = function () { feedComment(pid, ta.value); };
         var u = $('#fcUnrep'); if (u) u.onclick = function () { feedReply = null; feedComments(pid, true); };
@@ -3158,7 +3211,7 @@
     }
     function feedNew() {
         var file = null;
-        sheet('새 게시물', '<div class="fd-new"><div class="fd-newcap">' + fAv('me', 'sm') + '<textarea id="fdCap" rows="3" maxlength="2200" placeholder="문구를 작성하세요…"></textarea></div>' +
+        sheet('새 게시물', '<div class="fd-new"><div class="fd-newcap">' + fAv('me', 'sm') + '<textarea id="fdCap" rows="3" maxlength="2200" placeholder="문구를 작성하세요… (@로 태그)"></textarea></div>' +
             '<button type="button" class="fd-pick" id="fdPick">' + fi('cam') + '<span>사진 고르기 (없어도 돼요)</span></button><input type="file" id="fdFile" accept="image/*" hidden>' +
             '<button type="button" class="fd-aibtn" id="fdAi">✨ AI로 사진 만들기</button><div id="fdAim" hidden></div>' +
             '<button class="fd-share" id="fdGo">공유</button></div>');
@@ -3173,6 +3226,7 @@
             });
         };
         $('#fdCap').onfocus = function () { var ta = this; setTimeout(function () { ta.scrollIntoView({ block: 'nearest' }); }, 300); };
+        tagSug($('#fdCap'), 'after');
         $('#fdFile').onchange = function () {
             file = this.files[0] || null; if (!file) return; aiPath = '';
             $('#fdPick').innerHTML = '<img src="' + URL.createObjectURL(file) + '" alt="">'; $('#fdPick').classList.add('has');
@@ -3723,6 +3777,13 @@
     function dirty() { return !!draft && (!cfgExists || JSON.stringify(draft) !== JSON.stringify(orig)); }
     function updateBar() { $('#saveBar').hidden = !dirty(); }
 
+    // 이미지 모델 목록 (켜고 끄기 · 순서). 저장은 예전처럼 feed_img_models (켠 것, 줄바꿈) + img_model_pool (전체 순서)
+    var IMGM = [['gemini-nano-banana-2.1', '나노바나나 2.1'], ['gemini-3.1-flash-image', '나노바나나 2'], ['gemini-3.1-flash-image-preview', '나노바나나 2 (preview 이름)'],
+        ['gemini-3-pro-image', '나노바나나 Pro'], ['gemini-3-pro-image-preview', '나노바나나 Pro (preview 이름)'], ['gemini-3.1-flash-lite-image', '나노바나나 2 Lite (빠르고 쌈)'],
+        ['gemini-2.5-flash-image', '처음 나노바나나'], ['horde', 'AI Horde (무료 · 아무 모델)']];
+    var IMGM_DEF = ['gemini-nano-banana-2.1', 'gemini-3.1-flash-image', 'gemini-3.1-flash-image-preview', 'gemini-3-pro-image', 'gemini-3-pro-image-preview', 'gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image'];
+    function imgmOn(src) { var l = String((src || {}).feed_img_models || '').split(/[\n,，]/).map(function (x) { return x.trim(); }).filter(Boolean); return l.length ? l : IMGM_DEF.slice(); }
+    function imgmName(id) { var k = IMGM.filter(function (x) { return x[0] === id; })[0]; return k ? k[1] : (/^horde/i.test(id) ? 'AI Horde · ' + (id.split(':')[1] || '아무 모델') : id); }
     function fld(k, label, desc, kind, opt) {
         opt = opt || {};
         var v = getP(draft, k), id = 'f_' + k.replace(/\./g, '_'), inner;
@@ -3929,7 +3990,8 @@
             '<p class="desc">끄면 어떤 사진인지 글로 보여 주는 사진 카드로 올려요. 켜면 Gemini 이미지 모델로 실제 사진을 만들어요. 프사가 있으면 {ai}이(가) 나오는 사진은 프사와 같은 사람으로 그려요. ' +
             '이미지 모델은 무료 한도가 없거나 아주 적을 수 있어요 (AI Studio 결제 · 버텍스 필요). 실패하면 사진 카드로 올라가요.</p>' +
             fld('chat_img', '카톡에서 보내는 사진도 AI로 진짜 만들기', '{ai}이(가) 채팅에서 사진을 보낼 때 사진 카드 대신 실제 사진을 만들어 보내요. 답장이 10~30초쯤 늦어질 수 있고, 실패하면 사진 카드로 와요. 아래 이미지 모델 · 외형 · 참고 사진을 같이 써요.', 'chk') +
-            fld('feed_img_models', '이미지 모델', '한 줄에 하나, 위에서부터 시도. 비우면 기본 순서: 나노바나나 2.1 → 2 → Pro → 2 Lite → 처음 나노바나나. AI Horde(무료 · 자원봉사 서버)는 horde 또는 horde:모델이름 줄로 넣어요. Secret AI_HORDE_KEY 가 있으면 더 빨리 돼요(없으면 익명이라 느림). 호드는 참고 사진은 못 쓰고 글로만 그려요.', 'area', { ph: 'gemini-nano-banana-2.1\ngemini-3.1-flash-image\ngemini-3-pro-image\ngemini-3.1-flash-lite-image\ngemini-2.5-flash-image' }) +
+            '<div class="fld"><label>이미지 모델</label><p class="desc">켠 것만 위에서부터 차례로 써요 (앞 모델이 실패하면 다음). ↑ 로 순서를 바꿔요. 다 끄면 기본 순서로 해요. AI Horde 는 무료 자원봉사 서버라 느리고, 참고 사진 없이 글로만 그려요 (Secret AI_HORDE_KEY 가 있으면 빨라요). 이름이 바뀐 새 모델은 아래에 직접 넣어요.</p>' +
+            '<div class="imgm" id="imgmList"></div><div class="imgm-add"><input type="text" id="imgmNew" placeholder="직접 추가: 모델 이름 또는 horde:모델이름"><button type="button" class="btn small" id="imgmAdd">추가</button></div></div>' +
             fld('img_note', 'AI 사진 주의사항', 'AI로 사진을 만들 때마다 꼭 지키게 해요 (캐릭터 사진 · 내 사진 모두). 메인 프롬프트 · 캐릭터 · 세계관 · 로어북도 같이 보내서 그 세계에 맞는 사진으로 만들어요.', 'area', { ph: '예: 현대 서울 배경. 분장실 · 촬영장 · 무대 · 스튜디오 사진 금지, 늘 평범한 일상 사진. 교복 금지. 담배 안 나오게.' }) +
             fld('user_look', '{user}의 외형 (내 사진 만들 때)', '사진 보내기 · 게시물 올리기에서 “AI로 만들기”로 {user}이(가) 나오는 사진을 만들 때 이 모습으로 그려요.', 'area', { ph: '예: 20대 초반 한국인 여자, 긴 갈색 생머리, 앞머리, 160cm, 주로 니트 · 청바지' }) +
             fld('prompt.post', '게시물 쓰는 법', '비우면 기본 (일상 · SNS 말투 · 해시태그 0~3개)', 'area', { ph: '예: 사진은 주로 카페 · 하늘 · 고양이. 해시태그는 안 씀.' }) +
@@ -4244,6 +4306,42 @@
 
         // 프사
         $('#pickAv').onclick = function () { $('#avIn').click(); };
+        // 이미지 모델 토글
+        var imgmDraw = function () {
+            var g = $('#imgmList'); if (!g) return;
+            var on = imgmOn(draft), pool = Array.isArray(draft.img_model_pool) ? draft.img_model_pool.slice() : [];
+            on.concat(IMGM.map(function (x) { return x[0]; })).forEach(function (x) { if (pool.indexOf(x) < 0) pool.push(x); });
+            draft.img_model_pool = pool;
+            g.innerHTML = pool.map(function (id, i) {
+                var known = IMGM.some(function (x) { return x[0] === id; });
+                return '<div class="imgm-row' + (on.indexOf(id) >= 0 ? '' : ' off') + '"><label class="sw"><input type="checkbox" data-im="' + esc(id) + '"' + (on.indexOf(id) >= 0 ? ' checked' : '') + '><i></i></label>' +
+                    '<span class="imgm-t"><b>' + esc(imgmName(id)) + '</b><small>' + esc(id) + '</small></span>' +
+                    (i ? '<button type="button" class="ic" data-imup="' + i + '" aria-label="위로">↑</button>' : '') + (known ? '' : '<button type="button" class="ic" data-imdel="' + i + '" aria-label="빼기">×</button>') + '</div>';
+            }).join('');
+        };
+        var imgmSave = function () {
+            var chk = Array.prototype.map.call($$('#imgmList [data-im]:checked'), function (x) { return x.dataset.im; });
+            draft.feed_img_models = (draft.img_model_pool || []).filter(function (id) { return chk.indexOf(id) >= 0; }).join('\n'); imgmDraw(); updateBar();
+        };
+        var imgmBox = $('#imgmList');
+        if (imgmBox) {
+            imgmBox.onchange = function (e) { if (e.target.dataset.im != null) { e.stopPropagation(); imgmSave(); } };
+            imgmBox.onclick = function (e) {
+                var b = e.target.closest('[data-imup],[data-imdel]'); if (!b) return;
+                var pool = draft.img_model_pool;
+                if (b.dataset.imup) { var i = +b.dataset.imup; pool.splice(i - 1, 0, pool.splice(i, 1)[0]); }
+                else pool.splice(+b.dataset.imdel, 1);
+                draft.img_model_pool = pool; imgmSave();
+            };
+            $('#imgmAdd').onclick = function () {
+                var v = $('#imgmNew').value.trim(); if (!v) return;
+                var pool = draft.img_model_pool || [];
+                if (pool.indexOf(v) < 0) pool.unshift(v);
+                var on = imgmOn(draft); if (on.indexOf(v) < 0) on.unshift(v);
+                draft.img_model_pool = pool; draft.feed_img_models = on.join('\n'); $('#imgmNew').value = ''; imgmDraw(); updateBar();
+            };
+            imgmDraw();
+        }
         // 외형 참고 사진
         var refDraw = async function () {
             var g = $('#refGrid'); if (!g) return;

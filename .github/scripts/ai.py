@@ -1865,7 +1865,8 @@ def make_status(store, cfg):
 # ---------------------------------------------------------------- SNS (피드): 나와 캐릭터만 보는 비밀 계정
 # 게시물 · 마음(하트) · 댓글 · 답글. 캐릭터는 하루 0~2개쯤 올리고, 내 게시물 · 댓글에는 반응함
 FEED_MAX = 200
-IMG_MODELS = ['gemini-nano-banana-2.1', 'gemini-3.1-flash-image', 'gemini-3-pro-image', 'gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image']
+IMG_MODELS = ['gemini-nano-banana-2.1', 'gemini-3.1-flash-image', 'gemini-3.1-flash-image-preview', 'gemini-3-pro-image', 'gemini-3-pro-image-preview',
+              'gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image']    # 이름이 틀리면 404 → 바로 다음 모델
 POST_RULE = ('{ai}이(가) {user}와(과) 둘이서만 보는 비공개 인스타그램 계정에 게시물을 하나 올려. 지금 시각 · 날씨 · 하는 일 · 최근 대화에 어울리는 일상 '
              '(먹은 것, 간 곳, 본 것, 산 것, 풍경, {user} 생각, 같이 한 일 등). 꾸며 낸 티가 나지 않게, 진짜 사람이 올리는 것처럼.\n'
              '- caption: 게시물 글. 1~3문장, SNS 말투. 해시태그는 0~3개 (안 써도 됨).\n'
@@ -1877,7 +1878,8 @@ FEED_RULE = ('둘만 보는 비공개 인스타그램에서 {user}의 게시물�
              '- {user}가 새로 올린 게시물이면 보통 마음(like)을 누르고 댓글을 1개 달아 (가끔 2개, 아주 가끔 0개).\n'
              '- {user}가 새로 단 댓글에는 하나하나 답글을 달아 (to 에 그 댓글 id).\n'
              '- 댓글은 짧게 (한두 문장), 카톡보다 조금 더 인스타 댓글 말투로. 이미 한 말을 되풀이하지 마.\n'
-             '- 사진이 첨부돼 있으면 사진을 실제로 보고 구체적으로 반응해.')
+             '- 사진이 첨부돼 있으면 사진을 실제로 보고 구체적으로 반응해.\n'
+             '- 누가 @아이디 로 너를 태그했으면 꼭 답해. 다른 사람을 부르고 싶으면 댓글에 @아이디 로 태그해도 돼 (아는 아이디만).')
 IMG_RULE = ('PHOTOREALISTIC photograph only. A real, casual smartphone photo for a personal social media post: real camera, natural light, '
             'real skin texture and pores, real materials, slight imperfection (grain, slight blur, everyday framing).\n'
             'Absolutely NOT anime, manga, cartoon, illustration, drawing, painting, 3D render, CGI, doll-like or game style, and no stylized or airbrushed look. '
@@ -3145,6 +3147,7 @@ def main():
         a.action = str(q.get('action') or 'reply')
         a.hint = str(q.get('hint') or '')[:600 if a.mode == 'img' else 400]
         a.rid = str(q.get('rid') or '')
+        a.imgm = str(q.get('model') or '').strip()[:80]
         a.date = str(q.get('date') or '')
         a.force = str(q.get('force')).lower() == 'true'
         PAY_ON[0] = not q.get('nopay')
@@ -3254,7 +3257,7 @@ def run_mode(a, store, cfg, decided):
     elif a.mode == 'feedprof':
         patch = make_feedprof(store, cfg)
     elif a.mode == 'img':
-        patch = make_myimg(cfg, getattr(a, 'hint', ''), a.action, getattr(a, 'rid', ''))
+        patch = make_myimg(dict(cfg, feed_img_models=a.imgm) if getattr(a, 'imgm', '') else cfg, getattr(a, 'hint', ''), a.action, getattr(a, 'rid', ''))   # 사진 만들기에서 고른 모델만
     elif a.mode == 'rp':
         patch = make_rp(store, cfg, a.action, getattr(a, 'hint', ''))
     elif a.mode == 'call':
