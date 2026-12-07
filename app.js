@@ -3286,6 +3286,172 @@
     function sbPhoto(k) { return FP(k).photo || (k === 'ai' ? (cfg && cfg.ai_photo) || '' : ''); }
     function sbMyFeed() { return store.feed || []; }
     function sbActs() { return store.feed_acts || []; }
+    // ---------------------------------------------------------------- 디엠 (공용 서버) : 내 계정 ↔ 다른 사람 계정 (유저 · 캐릭터 상관없이)
+    //   내 유저 계정 디엠은 내가 쓰고, 내 캐릭터 계정 디엠은 캐릭터(ai.py)가 답함. 내 계정끼리는 채팅 탭이 있으니 여기 안 보임
+    var dmLocal = [], dmBusy = false, dmDraft = {};
+    function dmStoreGet(n) { try { return JSON.parse(localStorage.getItem(n + ':' + Core.repo()) || '{}') || {}; } catch (e) { return {}; } }
+    function dmStoreSet(n, v) { try { localStorage.setItem(n + ':' + Core.repo(), JSON.stringify(v)); } catch (e) {} }
+    function dmSeenAt(k) { return dmStoreGet('dm_seen')[k] || ''; }
+    function dmMarkSeen(k, at) { var m = dmStoreGet('dm_seen'); if (at && at > (m[k] || '')) { m[k] = at; dmStoreSet('dm_seen', m); } }
+    function dmMine() { var m = {}; ((sbSt || {}).accounts || []).forEach(function (a) { var lk = sbLk(a.ckey); if (lk) m[a.id] = { id: a.id, lk: lk, ckey: a.ckey, handle: a.handle, name: a.name }; }); return m; }
+    function dmPpl() { var m = {}; ((sbSt || {}).people || []).forEach(function (p) { m[p.id] = p; }); return m; }
+    function dmPk(p) { return p && sbAlias[p.id] ? 'f.' + p.fid + '.' + sbAlias[p.id] : ''; }
+    function dmMeAcc() { var ck = sbCk(dmMeLk()), a = ((sbSt || {}).accounts || []).filter(function (x) { return x.ckey === ck; })[0]; return a ? a.id : ''; }
+    function dmAt(d) { return String(d.created_at || ''); }
+    function dmThreads() {
+        var mine = dmMine(), ppl = dmPpl(), th = {}, seen = {};
+        ((sbSt || {}).dms || []).forEach(function (d) { if (d.lid) seen[d.lid] = 1; });
+        dmLocal = dmLocal.filter(function (d) { return !seen[d.lid]; });
+        ((sbSt || {}).dms || []).concat(dmLocal).forEach(function (d) {
+            var ms, ot;
+            if (mine[d.to_acc] && !mine[d.from_acc]) { ms = d.to_acc; ot = d.from_acc; }
+            else if (mine[d.from_acc] && !mine[d.to_acc]) { ms = d.from_acc; ot = d.to_acc; }
+            else return;
+            if (!ppl[ot]) return;
+            var k = ms + ':' + ot, t = th[k] = th[k] || { k: k, me: ms, to: ot, lk: mine[ms].lk, my: mine[ms], p: ppl[ot], l: [] };
+            t.l.push(d);
+        });
+        return Object.keys(th).map(function (k) {
+            var t = th[k]; t.l.sort(function (a, b) { return dmAt(a) < dmAt(b) ? -1 : 1; }); t.last = t.l[t.l.length - 1];
+            t.user = dmIsUser(t.lk); t.unread = t.user && t.last.from_acc === t.to && dmAt(t.last) > dmSeenAt(k);
+            return t;
+        }).sort(function (a, b) { return dmAt(a.last) < dmAt(b.last) ? 1 : -1; });
+    }
+    function dmUnread() { return sbOn() && dmThreads().some(function (t) { return t.unread; }); }
+    function dmAv(p, cls) { var k = dmPk(p); return k ? fAv(k, cls) : '<span class="fd-av me ' + (cls || '') + '">' + esc(String(p.name || p.handle || '?').slice(0, 1).toUpperCase()) + '</span>'; }
+    function dmWhen(at) { var d = new Date(at), n = new Date(); if (isNaN(d)) return ''; return d.toDateString() === n.toDateString() ? (d.getHours() < 12 ? '오전 ' : '오후 ') + ((d.getHours() % 12) || 12) + ':' + String(d.getMinutes()).padStart(2, '0') : fWhen(at); }
+    function dmLine(d) { return d.text ? String(d.text) : d.image ? '사진' : ''; }
+    function dmRender(pg, top, box) {
+        if (!sbOn()) {
+            top.innerHTML = '<button type="button" class="fd-hb" data-back="1" aria-label="뒤로">' + fi('back') + '</button><b class="fd-title">메시지</b><span class="fd-hb"></span>';
+            box.innerHTML = '<div class="fd-empty"><span class="fd-empty-ic">' + fi('send') + '</span><b>공용 서버에 로그인해 주세요</b><small>디엠은 공용 서버로 주고받아요.<br>위 사람 모양 버튼 → 공용 서버 → GitHub로 로그인</small><button type="button" class="dm-pill" data-ffopen="1">' + fi('addp') + '<span>공용 서버 열기</span></button></div>';
+            return;
+        }
+        var all = dmThreads();
+        if (pg.p === 'dm') {
+            top.innerHTML = '<button type="button" class="fd-hb" data-back="1" aria-label="뒤로">' + fi('back') + '</button><b class="fd-title">메시지</b>' +
+                '<button type="button" class="fd-hb" id="dmNew" aria-label="새 메시지">' + fi('edit') + '</button>';
+            var row = function (t) {
+                var mineLast = t.last.from_acc === t.me;
+                return '<button type="button" class="dm-row' + (t.unread ? ' new' : '') + '" data-dmth="' + esc(t.me + ':' + t.to) + '">' + dmAv(t.p, 'dm-av') +
+                    '<span class="dm-rt"><b>' + esc(t.p.name || t.p.handle) + '</b><small>' + (t.user ? '' : '<em>' + esc(t.my.handle) + '</em> · ') + esc((mineLast ? '나: ' : '') + clipS(dmLine(t.last), 40)) + ' · ' + esc(dmWhen(dmAt(t.last))) + '</small></span>' +
+                    (t.unread ? '<i class="dm-dot"></i>' : '<span class="dm-go">' + fi('chev') + '</span>') + '</button>';
+            };
+            var us = all.filter(function (t) { return t.user; }), cs = all.filter(function (t) { return !t.user; });
+            var html = '<div class="dm-list">' +
+                '<p class="dm-h"><b>내 메시지</b></p>' + (us.length ? us.map(row).join('') : '<p class="dm-none">아직 없어요. 오른쪽 위 연필로 친구에게 보내 보세요</p>') +
+                '<p class="dm-h"><b>캐릭터 메시지</b><small>캐릭터 계정으로 온 디엠은 캐릭터가 답해요</small></p>' +
+                '<button type="button" class="dm-row dm-start" id="dmStart"><span class="dm-sic">' + fi('spark') + '</span><span class="dm-rt"><b>캐릭터가 먼저 말 걸기</b><small>친구나 친구의 캐릭터에게 내 캐릭터가 디엠을 보내요</small></span><span class="dm-go">' + fi('chev') + '</span></button>' +
+                cs.map(row).join('') + (dmBusy ? '<div class="fd-busy"><span class="dots"><i></i><i></i><i></i></span>캐릭터가 디엠 쓰는 중…</div>' : '') + '</div>';
+            box.innerHTML = html;
+            encLoad(box);
+            $('#dmNew').onclick = function () { dmPick('새 메시지', function (p) { var me = dmMeAcc(); if (!me) return toast('잠시 뒤 다시 해 주세요', 1500); $('#sheet').hidden = true; feedGo({ p: 'dmt', me: me, to: p.id }); }); };
+            $('#dmStart').onclick = dmStartBox;
+            return;
+        }
+        var k = pg.me + ':' + pg.to, mine = dmMine(), ppl = dmPpl(), p = ppl[pg.to], my = mine[pg.me];
+        if (!p || !my) { feedPage = null; feedStack = []; renderFeed(); return; }
+        var t = all.filter(function (x) { return x.k === k; })[0] || { l: [], user: dmIsUser(my.lk) };
+        var pk = dmPk(p);
+        top.innerHTML = '<button type="button" class="fd-hb" data-back="1" aria-label="뒤로">' + fi('back') + '</button>' +
+            '<span class="dm-who"' + (pk ? ' data-prof="' + esc(pk) + '"' : '') + '>' + dmAv(p, 'xs') + '<span><b>' + esc(p.name || p.handle) + '</b><small>@' + esc(p.handle) + (t.user ? '' : ' · ' + esc(my.handle) + ' 계정') + '</small></span></span><span class="fd-hb"></span>';
+        var h = '<div class="dm-th">', day = '';
+        if (!t.l.length) h += '<div class="dm-hi">' + dmAv(p, 'huge') + '<b>' + esc(p.name || p.handle) + '</b><small>@' + esc(p.handle) + '</small>' + (pk ? '<button type="button" class="dm-pill" data-prof="' + esc(pk) + '">프로필 보기</button>' : '') + '</div>';
+        t.l.forEach(function (d, i) {
+            var dd = dmAt(d).slice(0, 10); if (dd !== day) { day = dd; h += '<p class="dm-day">' + esc(fWhen(dmAt(d))) + '</p>'; }
+            var me = d.from_acc === pg.me, nx = t.l[i + 1], tail = !nx || nx.from_acc !== d.from_acc;
+            h += '<div class="dm-m ' + (me ? 'me' : 'you') + (tail ? ' tail' : '') + (d.pend ? ' pend' : '') + (d.fail ? ' fail' : '') + '">' +
+                (!me ? (tail ? dmAv(p, 'dm-mav') : '<span class="dm-mav"></span>') : '') +
+                '<span class="dm-b">' + (d.image ? '<img data-fenc="' + esc((d.mine ? (shareCfg().id || '') : p.fid) + '|sb:' + d.image) + '" alt="">' : '') + (d.text ? esc(d.text) : '') + '</span>' +
+                (tail ? '<small class="dm-t">' + (d.fail ? '못 보냄' : d.pend ? '보내는 중' : esc(dmWhen(dmAt(d)))) + '</small>' : '') + '</div>';
+        });
+        h += '</div>';
+        if (t.user) h += '<div class="dm-bar"><textarea id="dmIn" rows="1" maxlength="2000" placeholder="메시지 보내기…"></textarea><button type="button" id="dmGo" aria-label="보내기">' + fi('send') + '</button></div>';
+        else h += '<div class="dm-ro"><span>' + fi('spark') + '</span><p><b>' + esc(my.name || my.handle) + ' 계정의 디엠이에요</b><small>캐릭터가 알아서 답해요. 지금 답하게 하려면 옆 버튼</small></p><button type="button" class="dm-pill" id="dmAsk">' + (dmBusy ? '쓰는 중…' : '지금 답장하게 하기') + '</button></div>';
+        var had = document.activeElement && document.activeElement.id === 'dmIn';
+        box.innerHTML = h; encLoad(top); encLoad(box);
+        if (t.last) dmMarkSeen(k, dmAt(t.last));
+        setTimeout(function () { box.scrollTop = box.scrollHeight; }, 0);
+        var inp = $('#dmIn');
+        if (inp) {
+            var fit = function () { inp.style.height = 'auto'; inp.style.height = Math.min(inp.scrollHeight, 120) + 'px'; $('#dmGo').disabled = !inp.value.trim(); };
+            inp.value = dmDraft[k] || ''; fit(); if (had) inp.focus();
+            inp.oninput = function () { dmDraft[k] = inp.value; fit(); };     // 엔터는 줄바꿈, 보내기는 버튼으로만
+            $('#dmGo').onclick = function () { var v = inp.value.trim(); if (!v) return; dmDraft[k] = ''; inp.value = ''; fit(); dmSend(pg.me, pg.to, v); };
+        }
+        var ask = $('#dmAsk'); if (ask) ask.onclick = function () { if (!dmBusy) dmAi({}); };
+    }
+    async function dmSend(me, to, text) {
+        var my = dmMine()[me]; if (!my) return;
+        var lid = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+        var d = { id: lid, lid: lid, from_acc: me, to_acc: to, text: text, created_at: new Date().toISOString(), mine: true, pend: 1 };
+        dmLocal.push(d); if (tab === 'feed') renderFeed();
+        try {
+            var r = await sbRpc('zz_act', { acts: [{ t: 'dm', ckey: my.ckey, to: to, text: text, lid: lid, at: stamp() }] });
+            if (r && r[0] && r[0].error) throw Object.assign(new Error('dm'), { code: 'dm' });
+            d.pend = 0;
+        } catch (e) { d.pend = 0; d.fail = 1; toast('못 보냈어요. 잠시 뒤 다시 해 주세요', 2000); if (tab === 'feed') renderFeed(); return; }
+        sbAt = 0; await sbLoad(true);
+    }
+    function dmCan() {           // 디엠 보낼 수 있는 사람: 한쪽이라도 팔로우가 수락된 사이 (서버 규칙과 같음)
+        return ((sbSt || {}).people || []).filter(function (p) { return p.see || p.seesme; })
+            .sort(function (a, b) { return String(a.handle) < String(b.handle) ? -1 : 1; });
+    }
+    function dmPick(title, done, extra) {
+        var l = dmCan();
+        sheet(title, (extra || '') + '<div class="dm-pick"><div class="dm-q"><span>' + fi('search') + '</span><input id="dmQ" placeholder="검색" autocomplete="off" autocapitalize="off" spellcheck="false"></div><div id="dmPl"></div></div>');
+        $('#sheet').classList.add('fd-sheet');
+        var draw = function () {
+            var q = ($('#dmQ').value || '').trim().toLowerCase().replace(/^@/, '');
+            var m = l.filter(function (p) { return !q || String(p.handle).toLowerCase().indexOf(q) >= 0 || String(p.name || '').toLowerCase().indexOf(q) >= 0; });
+            $('#dmPl').innerHTML = m.length ? m.map(function (p, i) {
+                return '<button type="button" class="dm-row" data-dmp="' + l.indexOf(p) + '">' + dmAv(p, 'dm-av') + '<span class="dm-rt"><b>' + esc(p.handle) + '</b><small>' + esc(p.name || '') + (sbAlias[p.id] && !/^me(_|$)/.test(sbAlias[p.id]) ? ' · 캐릭터' : '') + '</small></span><span class="dm-go">' + fi('chev') + '</span></button>';
+            }).join('') : '<p class="dm-none">' + (l.length ? '없어요' : '디엠은 서로 팔로우가 수락된 사이에서만 보낼 수 있어요.<br>먼저 공용 서버에서 친구를 찾아 팔로우해 보세요') + '</p>';
+            encLoad($('#dmPl'));
+        };
+        draw(); $('#dmQ').oninput = draw;
+        $('#dmPl').onclick = function (e) { var x = e.target.closest('[data-dmp]'); if (x) done(l[+x.dataset.dmp]); };
+    }
+    function dmStartBox() {
+        var chars = dmChars(); if (!chars.length) return toast('서버에 캐릭터 계정이 아직 없어요', 1800);
+        var sel = chars[0];
+        var extra = '<div class="dm-sb">' + (chars.length > 1 ? '<p class="dm-sl">누가 보낼까요</p><div class="dm-chips">' + chars.map(function (c, i) { return '<button type="button" class="' + (i ? '' : 'on') + '" data-dmc="' + i + '">' + esc(c.name || c.handle) + '</button>'; }).join('') + '</div>' : '') +
+            '<p class="dm-sl">무슨 일로 (안 써도 돼요)</p><input id="dmWhy" maxlength="200" placeholder="예: 어제 올린 사진 보고 궁금해서" autocomplete="off"><p class="dm-sl">누구에게</p></div>';
+        dmPick('캐릭터가 먼저 말 걸기', function (p) {
+            var why = ($('#dmWhy') || {}).value || '';
+            $('#sheet').hidden = true;
+            dmAi({ to: p.id, hint: why.trim(), c: dmCharArg(sel.lk) }, sel.name || sel.handle);
+        }, extra);
+        var ch = $('.dm-chips'); if (ch) ch.onclick = function (e) { var x = e.target.closest('[data-dmc]'); if (!x) return; sel = chars[+x.dataset.dmc]; $$('.dm-chips button').forEach(function (b) { b.classList.toggle('on', b === x); }); };
+    }
+    function dmChars() { var m = dmMine(); return Object.keys(m).map(function (id) { return m[id]; }).filter(function (a) { return !dmIsUser(a.lk); }); }
+    async function dmAi(inp, who) {
+        if (dmBusy || !cfgReady()) return;
+        dmBusy = true; if (tab === 'feed') renderFeed();
+        if (inp.to) toast(josa((who || '캐릭터') + '이(가) 디엠 쓰는 중이에요'), 1800);
+        var res; try { res = await Core.runAI('dm', inp); } catch (e) { res = 'error'; fail(e); }
+        dmBusy = false;
+        if (res !== 'success' && res !== 'error') toast('디엠을 못 보냈어요. 잠시 뒤 다시 해 주세요', 2500);
+        sbAt = 0; await sbLoad(true);
+    }
+    function dmAfterLoad() {
+        var b = $('#feedDm'); if (b) { var dt = b.querySelector('.fd-dot'), u = dmUnread(); if (u && !dt) b.insertAdjacentHTML('beforeend', '<i class="fd-dot"></i>'); else if (!u && dt) dt.remove(); }
+        if (dmBusy || !cfgReady()) return;
+        var lim = Date.now() - 2 * 86400000;      // 캐릭터 계정으로 온 디엠 (이틀 안) 에 아직 답이 없으면 → 캐릭터가 답하게
+        var todo = dmThreads().filter(function (t) {
+            if (t.user || t.last.from_acc !== t.to || Date.parse(dmAt(t.last)) < lim) return false;
+            var n = 0; for (var i = t.l.length - 1; i >= 0 && t.l[i].bot; i--) n++; return n < 8;
+        });
+        if (!todo.length) return;
+        var key = todo.map(function (t) { return t.last.id; }).sort().join(','), m = dmStoreGet('dm_ai');
+        if (m.key === key || Date.now() - (m.t || 0) < 180000) return;           // 같은 디엠에 두 번 안 돌림 · 3분에 한 번까지
+        dmStoreSet('dm_ai', { key: key, t: Date.now() });
+        dmAi({});
+    }
+    setInterval(function () { if (tab === 'feed' && feedPage && feedPage.p === 'dmt' && sbOn() && !document.hidden) { sbAt = 0; sbLoad(); } }, 15000);
+    function dmIsUser(lk) { return lk === 'me'; }
+    function dmMeLk() { return 'me'; }
+    function dmCharArg(lk) { return ''; }
     function newShareId() { return Array.from(crypto.getRandomValues(new Uint8Array(6)), function (b) { return b.toString(16).padStart(2, '0'); }).join(''); }
     function feedFriends(keep) {
         var s = shareCfg(), list = friendList();
@@ -3519,6 +3685,7 @@
     function renderFeed() {
         var top = $('#feedTop'), box = $('#feedList'), pg = feedPage;
         if (pg && pg.p === 'post' && !fPost(pg.id)) { feedPage = pg = null; feedStack = []; }
+        if (pg && (pg.p === 'dm' || pg.p === 'dmt')) { dmRender(pg, top, box); return; }
         if (pg && pg.p === 'act') {
             top.innerHTML = '<button type="button" class="fd-hb" data-back="1" aria-label="뒤로">' + fi('back') + '</button><b class="fd-title">알림</b><span class="fd-hb"></span>';
             box.innerHTML = '<div class="fa">' + actHTML() + '</div>';
@@ -3527,7 +3694,7 @@
             return;
         }
         if (!pg) {
-            top.innerHTML = '<b class="fd-logo">피드</b><button type="button" class="fd-hb fd-rf" id="feedRf" aria-label="새로고침">' + fi('refresh') + '</button><button type="button" class="fd-hb fd-actb" id="feedAct" aria-label="알림">' + fi('heart') + (actNew() ? '<i class="fd-dot"></i>' : '') + '</button><button type="button" class="fd-hb" id="feedFr" aria-label="피드 친구">' + fi('addp') + '</button><button type="button" class="fd-hb" id="feedAsk" aria-label="게시물 올려 달라고 하기">' + fi('spark') + '</button>' +
+            top.innerHTML = '<b class="fd-logo">피드</b><button type="button" class="fd-hb fd-rf" id="feedRf" aria-label="새로고침">' + fi('refresh') + '</button><button type="button" class="fd-hb fd-actb" id="feedAct" aria-label="알림">' + fi('heart') + (actNew() ? '<i class="fd-dot"></i>' : '') + '</button>' + (sbOn() ? '<button type="button" class="fd-hb fd-actb" id="feedDm" aria-label="메시지">' + fi('send') + (dmUnread() ? '<i class="fd-dot"></i>' : '') + '</button>' : '') + '<button type="button" class="fd-hb" id="feedFr" aria-label="피드 친구">' + fi('addp') + '</button><button type="button" class="fd-hb" id="feedAsk" aria-label="게시물 올려 달라고 하기">' + fi('spark') + '</button>' +
                 '<button type="button" class="fd-hb" id="feedNew" aria-label="새 게시물">' + fi('plus') + '</button>';
             var posts = feedAll().reverse();
             var html = '<div class="fd-stories">' +
@@ -3558,7 +3725,7 @@
                 (links.length ? '<button type="button" class="fp-link" data-links="' + k + '">' + fi('link') + '<span><b>' + esc(links[0].short) + '</b>' + (links.length > 1 ? ' 외 링크 ' + (links.length - 1) + '개' : '') + '</span></button>' : '') +
                 '<div class="fp-btns">' +
                 (fk ? (fOn(fk.id, fk.a) ? '<button type="button" class="on" data-unf="' + esc(k) + '">팔로잉 ' + fi('down') + '</button>'
-                        : '<button type="button" class="pri" data-fon="' + esc(k) + '">' + (fk.a === 'me' && fIn(fk.id, 'me') ? '맞팔로우 하기' : '팔로우') + '</button>') + '<button type="button" data-ffopen="1">친구</button>'
+                        : '<button type="button" class="pri" data-fon="' + esc(k) + '">' + (fk.a === 'me' && fIn(fk.id, 'me') ? '맞팔로우 하기' : '팔로우') + '</button>') + ((friendOf(fk.id) || {}).sb ? '<button type="button" data-dmto="' + esc(k) + '">메시지</button>' : '<button type="button" data-ffopen="1">친구</button>')
                     : k === 'ai' ? '<button type="button" class="on" data-follow="1">팔로잉 ' + fi('down') + '</button><button type="button" data-dm="1">메시지</button>'
                     : '<button type="button" data-edit="me">프로필 편집</button><button type="button" data-share="me">프로필 공유</button>') +
                 (fk ? '' : '<button type="button" class="sq" data-edit="' + k + '" aria-label="프로필 편집">' + fi('addp') + '</button>') + '</div></div>' +
@@ -3584,6 +3751,7 @@
         var n = $('#feedNew'); if (n) n.onclick = feedNew;
         var rfb = $('#feedRf'); if (rfb) rfb.onclick = feedRefresh;
         var acb = $('#feedAct'); if (acb) acb.onclick = function () { feedGo({ p: 'act' }); };
+        var dmb = $('#feedDm'); if (dmb) dmb.onclick = function () { feedGo({ p: 'dm' }); };
         var ffb = $('#feedFr'); if (ffb) ffb.onclick = function () { feedFriends(); friendsLoad(true); };
         if (!fdInit) { fdInit = true; shareArm(); }
         friendsLoad();
@@ -3826,6 +3994,7 @@
     var feedTap = 0;
     $('#feedTop').addEventListener('click', function (e) {
         if (e.target.closest('[data-back]')) return feedBack();
+        var pf = e.target.closest('.dm-who[data-prof]'); if (pf) return feedGo({ p: 'prof', who: pf.dataset.prof });
         var m = e.target.closest('[data-pmenu]'); if (!m) return;
         var k = m.dataset.pmenu, r = m.getBoundingClientRect();
         if (fParse(k)) {
@@ -3880,6 +4049,8 @@
             menu(ur.left, ur.bottom + 4, [['이 계정 팔로우 취소', function () { accFollow(uk, false); }], ['친구 끊기 (모든 계정)', function () { unfollow(uf.r); }]]);
             return;
         }
+        if ((x = t.closest('[data-dmto]'))) { var aid = sbAccOf(x.dataset.dmto), me0 = dmMeAcc(); if (aid && me0) feedGo({ p: 'dmt', me: me0, to: aid }); else toast('잠시 뒤 다시 해 주세요', 1500); return; }
+        if ((x = t.closest('[data-dmth]'))) { var pr2 = x.dataset.dmth.split(':'); feedGo({ p: 'dmt', me: pr2[0], to: pr2[1] }); return; }
         if ((x = t.closest('[data-ffopen]'))) { feedFriends(); friendsLoad(true); return; }
         if ((x = t.closest('[data-dm]'))) { show('chat'); renderChat(); scrollBottom(); return; }
         if ((x = t.closest('[data-share]'))) { var tx = fName('me') + ' (@' + fHandle('me') + ')' + (FP('me').bio ? '\n' + FP('me').bio : ''); if (navigator.share) navigator.share({ text: tx }).catch(function () {}); else copy(tx); return; }
