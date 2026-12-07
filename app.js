@@ -2608,7 +2608,9 @@
             var acts = (store.feed_acts || []).slice(-300).map(function (a) {
                 return { f: a.f, pid: a.pid, likes: (a.likes || []).filter(has), comments: (a.comments || []).filter(function (c) { return has(c.by); }).map(cm) };
             }).filter(function (a) { return a.likes.length || a.comments.length; });
-            var following = friendList().filter(function (f) { return f.id; }).map(function (f) { return { id: f.id, at: f.at || '' }; });
+            if (friendList().length && !friendAt) await friendsLoad(true);      // 친구 id 를 알아야 '내가 팔로우하는 사람' 목록을 씀
+            var fAt = {}; friendList().forEach(function (f) { if (f.id) fAt[f.id] = f.at || ''; });
+            var following = Object.keys(Object.assign({}, fAt, friendData)).map(function (id) { return { id: id, at: fAt[id] || '' }; });
             var body = JSON.stringify({ v: 1, id: s.id, app: 't', accounts: accounts, posts: posts, acts: acts, following: following, stat: { me: fFollow('me'), ai: fFollow('ai') } });
             if (body !== shareLast) {
                 var out = JSON.parse(body); out.at = stamp();
@@ -2651,7 +2653,7 @@
     }
     function reqOffer(c, why) {     // 팔로우한 친구에게 요청 링크 보내기
         var name = c.handle ? '@' + c.handle : c.r;
-        var html = '<div class="ff"><div class="ff-hero"><span class="ff-hic">' + fi('addp') + '</span><b>' + esc(why || '팔로우했어요') + '</b><p>' + esc(name) + '님에게 요청을 보내면 그쪽 알림에 뜨고, 수락하면 서로 팔로우돼요</p></div>' +
+        var html = '<div class="ff"><div class="ff-hero"><span class="ff-hic">' + fi('addp') + '</span><b>' + esc(why || '팔로우했어요') + '</b><p>' + esc(name) + '님에게 요청 링크를 보내 주세요. 서버가 없어서 링크를 열기 전엔 그쪽은 내가 팔로우한 걸 몰라요 (그쪽 팔로워 수도 그때 올라가요)</p></div>' +
             '<div class="ff-btn2"><button type="button" class="pri" id="rqSend">팔로우 요청 보내기</button><button type="button" id="rqCopy">링크 복사</button></div>' +
             '<p class="ff-note">링크는 카톡 등으로 보내 주세요. 친구가 링크를 열면 자기 앱 알림에 요청이 와요. 서버가 없어서 자동으로 보내지는 못해요.</p></div>';
         sheet('팔로우 요청', html); $('#sheet').classList.add('fd-sheet');
@@ -2687,7 +2689,7 @@
                 l.push({ r: c.r, b: c.b, k: c.k, at: stamp(), handle: p.handle || '', name: p.name || '' }); d.feed_reqs = l.slice(-30);
             });
         } catch (e) { return fail(e); }
-        renderFeed(); toast('팔로우 요청이 왔어요', 1800);
+        shareArm(true); renderFeed(); toast('팔로우 요청이 왔어요', 1800);
     }
     async function ffFollow(c) {    // 코드로 팔로우 (추가 · 요청 수락 같이 씀)
         await cfgSet(function (d) {
@@ -2707,7 +2709,7 @@
     }
     async function ffDecline(r) {
         try { await cfgSet(function (d) { d.feed_reqs = (Array.isArray(d.feed_reqs) ? d.feed_reqs : []).filter(function (x) { return x.r !== r; }); }); } catch (e) { return fail(e); }
-        renderFeed();
+        shareArm(true); renderFeed();
     }
     window.addEventListener('hashchange', function () { if (/^#ffreq=/.test(location.hash) && cfgReady()) ffReqHash(); });
     function newShareId() { return Array.from(crypto.getRandomValues(new Uint8Array(6)), function (b) { return b.toString(16).padStart(2, '0'); }).join(''); }
@@ -3319,7 +3321,7 @@
         var f = fParse(k);
         if (f) { var d = friendData[f.id], x = d && d.stat && d.stat[f.a]; return Array.isArray(x) ? [+x[0] || 0, +x[1] || 0] : null; }
         if (k !== 'me') return [1, 1];
-        var fol = Object.keys(friendData).filter(followsMe).length;
+        var fol = Object.keys(friendData).filter(followsMe).length + ffReqs().length;   // 맞팔 친구 + 요청 보낸 사람 (나를 이미 팔로우한 사람)
         return [1 + fol, 1 + friendList().length];       // 캐릭터 + 나를 팔로우한 친구 / 캐릭터 + 내가 팔로우한 친구
     }
     var feedTabTap = 0;
@@ -4025,6 +4027,7 @@
                 '<div class="grid2" style="margin:6px 0 8px">' +
                 '<div class="fld"><label>키워드</label><input type="text" data-k="' + p + 'keys" data-kind="csv" value="' + esc((e.keys || []).join(', ')) + '" placeholder="쉼표로 구분"></div>' +
                 '<div class="fld"><label>보조 키워드</label><input type="text" data-k="' + p + 'secondary" data-kind="csv" value="' + esc((e.secondary || []).join(', ')) + '" placeholder="있으면 이것도 나와야 함"></div></div>' +
+                '<div class="fld"><label>인스타 아이디 <span class="cnt">이 인물의 인스타 계정 (팔로우한 친구 캐릭터)</span></label><input type="text" data-k="' + p + 'insta" data-kind="text" value="' + esc(e.insta || '') + '" placeholder="예: luna.moon (여러 개면 쉼표로)" autocapitalize="off" spellcheck="false"></div>' +
                 '<div class="fld"><label>내용<span class="cnt">순서 <input type="number" data-k="' + p + 'order" data-kind="num" value="' + esc(e.order || 0) + '" style="width:64px;padding:2px 6px;border:1px solid #c9dfeb;border-radius:8px"></span></label>' +
                 '<textarea data-k="' + p + 'content" data-kind="area">' + esc(e.content || '') + '</textarea></div></div>';
         }).join('') || '<p class="muted">항목이 없어요.</p>';

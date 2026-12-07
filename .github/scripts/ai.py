@@ -393,6 +393,21 @@ def names(cfg, s):
     return fix_josa(s.replace('{ai}', C(cfg, 'ai_name')).replace('{user}', C(cfg, 'user_name')))
 
 
+def lore_handles(e):
+    """로어북 항목의 '인스타 아이디' 칸 (쉼표로 여러 개, @ 없어도 됨)"""
+    v = e.get('insta') or ''
+    v = v if isinstance(v, list) else re.split(r'[,\s]+', str(v))
+    return [x.strip().lstrip('@').lower() for x in v if x.strip().lstrip('@')]
+
+
+def lore_insta(cfg, handle):
+    """인스타 아이디가 같은 로어북 항목 (팔로우한 친구 계정을 로어북 속 인물로 알아봄)"""
+    h = str(handle or '').strip().lstrip('@').lower()
+    if not h:
+        return None
+    return next((e for e in cfg.get('lorebook') or [] if isinstance(e, dict) and e.get('enabled', True) and h in lore_handles(e)), None)
+
+
 def lorebook(cfg, scan):
     """로어북: 항상 켜진 항목 + 최근 대화에 키워드가 나온 항목 (보조 키워드가 있으면 그것도 하나 이상 나와야 함)"""
     low = (scan or '').lower()
@@ -401,7 +416,7 @@ def lorebook(cfg, scan):
     rows = [e for e in cfg.get('lorebook') or [] if isinstance(e, dict) and e.get('enabled', True) and str(e.get('content') or '').strip()]
     for i, e in sorted(enumerate(rows), key=lambda x: (float(x[1].get('order') or 0), x[0])):
         if not e.get('always'):
-            if not hit(e.get('keys')):
+            if not hit(list(e.get('keys') or []) + ['@' + h for h in lore_handles(e)]):
                 continue
             if [k for k in e.get('secondary') or [] if k.strip()] and not hit(e.get('secondary')):
                 continue
@@ -2232,7 +2247,7 @@ SHARE = 'data/share/feed.enc'
 FRIEND_RULE = ('인스타그램에서 {user}의 친구 {friend}이(가) {ai}에게 댓글을 달았어. {ai}로서 답글을 달아.\n'
                'JSON 하나만 출력: {"comments": [{"to": "답할 댓글 id", "text": "답글"}]}\n'
                '- 새로 온 댓글마다 하나씩 답글 (to 에 그 댓글 id).\n'
-               '- {friend}은(는) {user}의 친구야. 캐릭터 성격대로, {user}에게보다는 조금 거리를 둔 말투로. 짧게 (한두 문장), 인스타 댓글 말투로.\n'
+               '- {friend}은(는) {user}의 친구야. 캐릭터 성격대로 (로어북에 둘의 관계가 있으면 그 관계대로, 없으면 {user}에게보다는 조금 거리를 둔 말투로). 짧게 (한두 문장), 인스타 댓글 말투로.\n'
                '- 이미 한 말을 되풀이하지 마.')
 
 
@@ -2276,8 +2291,16 @@ def friends_fetch(cfg):
     return out
 
 
-def fr_name(d, k):
+_KNOWN = {}
+
+
+def fr_name(cfg, d, k):
     a = (d.get('accounts') or {}).get(k) or {}
+    e = lore_insta(cfg, a.get('handle'))
+    if e:
+        nm = str(e.get('name') or a.get('name') or a.get('handle'))[:30]
+        _KNOWN[nm] = names(cfg, str(e.get('content') or '').strip())
+        return f"{nm} (@{a['handle']}, 로어북에 있는 {nm} 본인)"
     return str(a.get('name') or a.get('handle') or '친구')[:30] + (f" (@{a['handle']})" if a.get('handle') else '')
 
 
@@ -2332,20 +2355,23 @@ def make_feed_friends(store, cfg, fdata=None, rec=None, aks=('ai',), as_char=Non
             for g, dd in fdata.items():
                 for a in dd.get('acts') or []:
                     if a.get('f') == share_cfg(cfg0).get('id') and a.get('pid') == p['id']:
-                        cms += [(c, fr_name(dd, c.get('by'))) for c in a.get('comments') or [] if isinstance(c, dict)]
+                        cms += [(c, fr_name(cfg, dd, c.get('by'))) for c in a.get('comments') or [] if isinstance(c, dict)]
             owner = feed_who(cfg, p['by'])
         else:
-            cms = [(c, fr_name(d, c.get('by'))) for c in p.get('comments') or [] if isinstance(c, dict)]
+            cms = [(c, fr_name(cfg, d, c.get('by'))) for c in p.get('comments') or [] if isinstance(c, dict)]
             a = next((x for x in rec.get('feed_acts') or [] if x.get('f') == fid and x.get('pid') == p.get('id')), {}) or {}
             cms += [(c, feed_who(cfg, c['by'])) for c in a.get('comments') or []]
-            owner = fr_name(d, p.get('by'))
+            owner = fr_name(cfg, d, p.get('by'))
         cms.sort(key=lambda x: str(x[0].get('at') or ''))
-        friend = fr_name(d, 'me')
+        friend = fr_name(cfg, d, 'me')
+        known = ''.join(f"[{k}]\n{v}\n\n" for k, v in _KNOWN.items() if v)
+        _KNOWN.clear()
         lines = '\n'.join(f"[{c.get('id')}] {nm}" + (f" (↳ {c['to']}에 답글)" if c.get('to') else '') + f": {clip(str(c.get('text') or ''), 300)}" for c, nm in cms[-30:])
         ph = f"(사진: {p['photo']})" if p.get('photo') else ('(사진)' if p.get('img') else '(사진 없음)')
         rule = names(cfg, FRIEND_RULE).replace('{friend}', friend)
         prompt = (fix_josa(f"# 지금\n{date_label(t.strftime('%Y-%m-%d'))} {t.strftime('%H:%M')}\n\n") +
-                  f"# 기억\n{memory(store)}\n\n"
+                  f"# 기억\n{memory(store)}\n\n" +
+                  (f"# 아는 사람 (로어북: 이 인스타 계정이 바로 이 인물이야. 설정대로 알아보고 대해)\n{known}" if known else '') +
                   f"# 게시물 (올린 사람: {owner}, {str(p.get('at') or '')[:16].replace('T', ' ')})\n글: {clip(str(p.get('text') or '(글 없음)'), 600)}\n사진: {ph}\n\n"
                   f"# 댓글 (오래된 것부터, [id] 이름: 내용)\n{lines or '(없음)'}\n\n# 새로 온 것 (여기에 답글)\n" +
                   '\n'.join(f"- [{c['id']}] {friend}: {clip(str(c.get('text') or ''), 300)}" for c in new) + '\n\n'
