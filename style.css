@@ -1793,3 +1793,15 @@ b.fd-tag { cursor: pointer; }
 .dm-chips button { border: 1px solid var(--fd-line); background: #fff; border-radius: 18px; padding: 7px 14px; font: inherit; font-size: 14px; color: #0c1014; cursor: pointer; }
 .dm-chips button.on { background: #0c1014; color: #fff; border-color: #0c1014; }
 .dm-sb + .dm-pick, .dm-sb ~ .dm-pick .dm-q { margin-top: 0; }
+
+/* 공용 서버 로그인: 이메일 */
+.sb-why { margin: 0 4px 8px; }
+.sb-sent { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px 4px; }
+.sb-sent p { margin: 0; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.sb-sent b { font-size: 14px; word-break: break-all; }
+.sb-sent small { font-size: 12px; color: var(--fd-sub); line-height: 1.45; }
+#sbMailBox .ff-add { margin: 6px 14px; }
+#sbMailBox .ff-note { margin: 2px 14px 10px; }
+.sb-lnk { border: 0; background: none; padding: 0; font: inherit; font-size: 12px; color: #3797f0; cursor: pointer; }
+#sbMailBox .ff-add { border: 1px solid #dbdbdb; }
+.ff-li > span.ff-sic, .sb-sent > .ff-sic { flex: 0 0 36px; }

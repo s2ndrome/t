@@ -3030,13 +3030,50 @@
     function sbSave(s) { try { if (s) localStorage.setItem(sbSessKey(), JSON.stringify(s)); else localStorage.removeItem(sbSessKey()); } catch (e) {} }
     function sbOn() { return !!sbSess(); }
     function sbE(code, st) { var e = new Error('feed server ' + code); e.code = code; e.status = st; return e; }
-    function sbLogin() { location.href = SB_URL + '/auth/v1/authorize?provider=github&redirect_to=' + encodeURIComponent(location.origin + location.pathname); }
+    function sbBack() { return location.origin + location.pathname; }
+    function sbLogin(pv) { location.href = SB_URL + '/auth/v1/authorize?provider=' + (pv || 'github') + '&redirect_to=' + encodeURIComponent(sbBack()); }
+    function sbSetTok(j) { sbSave({ at: j.access_token, rt: j.refresh_token, exp: Date.now() + (+j.expires_in || 3600) * 1000 }); }
+    async function sbAuth(path, body) {        // 이메일 로그인: 메일 보내기 (/otp) · 받은 코드 확인 (/verify)
+        var r = await fetch(SB_URL + '/auth/v1/' + path, { method: 'POST', headers: { apikey: SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+        var t = await r.text(), j = null; try { j = t ? JSON.parse(t) : null; } catch (e) {}
+        if (!r.ok) throw sbE(r.status === 429 ? 'many' : 'auth', r.status);
+        return j;
+    }
+    var sbMail = '';
+    function sbMailBox() {               // 이메일 → 링크(또는 코드)가 담긴 메일
+        var b = $('#sbMailBox'); if (!b) return;
+        var mailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+        if (!sbMail) {
+            b.innerHTML = '<div class="ff-add"><input id="sbEm" type="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="이메일 주소"><button type="button" class="ff-paste" id="sbEmGo">보내기</button></div>' +
+                '<p class="ff-note">로그인 링크가 담긴 메일이 와요. 메일이 안 보이면 스팸함도 봐 주세요.</p>';
+            $('#sbEmGo').onclick = async function () {
+                var v = $('#sbEm').value.trim().toLowerCase(); if (!mailOk.test(v)) return toast('이메일 주소를 확인해 주세요', 1600);
+                this.disabled = true;
+                try { await sbAuth('otp?redirect_to=' + encodeURIComponent(sbBack()), { email: v, create_user: true }); sbMail = v; sbMailBox(); }
+                catch (e) { this.disabled = false; toast(e.code === 'many' ? '메일을 너무 자주 보냈어요. 조금 뒤에 다시 해 주세요' : '메일을 못 보냈어요. 잠시 뒤 다시 해 주세요', 2600); }
+            };
+            return;
+        }
+        b.innerHTML = '<div class="sb-sent"><span class="ff-sic">' + fi('mail') + '</span><p><b>' + esc(sbMail) + '</b><small>메일의 링크를 이 브라우저에서 열면 로그인돼요. 홈 화면 앱이라 링크가 다른 브라우저로 열리면, 메일에 적힌 숫자 코드를 아래에 넣어 주세요.</small></p></div>' +
+            '<div class="ff-add"><input id="sbCode" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="메일에 온 숫자 코드"><button type="button" class="ff-paste" id="sbCodeGo">확인</button></div>' +
+            '<p class="ff-note"><button type="button" class="sb-lnk" id="sbEmRe">다른 주소로 / 다시 보내기</button></p>';
+        $('#sbCodeGo').onclick = async function () {
+            var c = $('#sbCode').value.replace(/\D/g, ''); if (c.length < 6) return toast('메일에 온 숫자 코드를 넣어 주세요', 1600);
+            this.disabled = true;
+            try {
+                var j = await sbAuth('verify', { type: 'email', email: sbMail, token: c });
+                if (!j || !j.access_token) throw sbE('auth');
+                sbSetTok(j); sbMail = ''; toast('공용 서버에 로그인했어요', 1800); feedFriends(true); sbLoad(true);
+            } catch (e) { this.disabled = false; toast(e.code === 'many' ? '너무 여러 번 했어요. 조금 뒤에 다시 해 주세요' : '코드가 맞지 않거나 시간이 지났어요', 2400); }
+        };
+        $('#sbEmRe').onclick = function () { sbMail = ''; sbMailBox(); };
+    }
     (function sbHash() {          // 로그인하고 돌아옴: #access_token=…&refresh_token=… (주소창에서 바로 지움)
         var h = location.hash || ''; if (!/access_token=|error_description=/.test(h)) return;
         var q = new URLSearchParams(h.slice(1));
         try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
         if (q.get('access_token') && q.get('refresh_token')) {
-            sbSave({ at: q.get('access_token'), rt: q.get('refresh_token'), exp: Date.now() + (+q.get('expires_in') || 3600) * 1000 });
+            sbSetTok({ access_token: q.get('access_token'), refresh_token: q.get('refresh_token'), expires_in: q.get('expires_in') });
             setTimeout(function () { toast('공용 서버에 로그인했어요', 1800); sbLoad(true); }, 2500);
         } else setTimeout(function () { toast('로그인을 못 했어요. 다시 해 주세요', 2600); }, 1500);
     })();
@@ -3243,13 +3280,18 @@
     function sbAccOf(k) { var p = fParse(k), d = p && sbData[p.id]; return d && d.accounts[p.a] ? d.accounts[p.a].aid : ''; }
     function sbFidAids(fid) { var d = sbData[fid]; return d ? Object.keys(d.accounts).map(function (k) { return d.accounts[k].aid; }) : []; }
     function sbBox() {              // 피드 친구 창 맨 위: 로그인 · 아이디로 찾기
-        if (!sbOn()) return '<p class="ff-h">공용 서버</p><div class="ff-grp"><button type="button" class="ff-li ff-cs" id="sbIn"><span class="ff-sic">' + fi('addp') + '</span><span><b>GitHub 로 로그인</b><small>로그인하면 아이디로 친구를 찾아 팔로우하고, 친구 캐릭터와 디엠도 해요</small></span><i class="ff-chev">›</i></button></div>';
+        if (!sbOn()) return '<p class="ff-h">공용 서버</p><p class="ff-note sb-why">로그인하면 아이디로 친구를 찾아 팔로우하고, 친구 · 친구 캐릭터와 디엠도 해요. 셋 중 아무거나 하나로 (방법마다 서버 계정은 따로예요)</p><div class="ff-grp">' +
+            '<button type="button" class="ff-li ff-cs" data-sbin="kakao"><span class="ff-sic">' + fi('comment') + '</span><span><b>카카오로 로그인</b></span><i class="ff-chev">›</i></button>' +
+            '<button type="button" class="ff-li ff-cs" id="sbEmail"><span class="ff-sic">' + fi('mail') + '</span><span><b>이메일로 로그인</b><small>메일로 온 링크나 코드로</small></span><i class="ff-chev">›</i></button>' +
+            '<div id="sbMailBox"' + (sbMail ? '' : ' hidden') + '></div>' +
+            '<button type="button" class="ff-li ff-cs" data-sbin="github" id="sbIn"><span class="ff-sic">' + fi('addp') + '</span><span><b>GitHub로 로그인</b></span><i class="ff-chev">›</i></button></div>';
         var accs = (sbSt && sbSt.accounts || []).filter(function (a) { return sbLk(a.ckey); }).map(function (a) { return '@' + a.handle; }).join(' · ');
         return '<p class="ff-h">공용 서버</p><div class="ff-grp"><div class="ff-li"><span><b>로그인됨</b><small>' + esc(sbErr ? '연결이 안 돼요. 잠시 뒤 다시 해 볼게요' : accs || '계정 만드는 중…') + '</small></span><button type="button" class="ff-rm" id="sbOut">로그아웃</button></div></div>' +
             '<div class="ff-add"><input id="sbQ" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="아이디나 이름으로 찾기"><button type="button" class="ff-paste" id="sbFind">찾기</button></div><div class="ff-grp" id="sbRes" hidden></div>';
     }
     function sbBoxWire() {
-        var b = $('#sbIn'); if (b) b.onclick = sbLogin;
+        $$('[data-sbin]').forEach(function (x) { x.onclick = function () { sbLogin(x.dataset.sbin); }; });
+        var em = $('#sbEmail'); if (em) { em.onclick = function () { var m = $('#sbMailBox'); m.hidden = !m.hidden; if (!m.hidden) { sbMailBox(); var i = $('#sbEm'); if (i) i.focus(); } }; if (sbMail) sbMailBox(); }
         var o = $('#sbOut'); if (o) o.onclick = function () { confirmBox('공용 서버에서 로그아웃할까요? 서버 친구 게시물이 안 보여요. (내 게시물은 서버에 그대로 있어요)', '로그아웃', true).then(function (ok) { if (!ok) return; sbSave(null); sbSt = null; sbData = {}; sbFr = []; sbRq = []; sbOutL = []; fdMerge(); feedFriends(true); if (tab === 'feed') renderFeed(); }); };
         var f = $('#sbFind'); if (!f) return;
         var run = async function () {
@@ -3586,6 +3628,7 @@
         chev: '<path d="m9.5 5.5 6.5 6.5-6.5 6.5"/>',
         x: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
         up: '<path d="M7.2 17.5H6.8a4.3 4.3 0 0 1-.6-8.6 6 6 0 0 1 11.6 0 4.3 4.3 0 0 1-.6 8.6h-.4"/><path d="M12 11v8.5M9 13.8l3-3 3 3"/>',
+        mail: '<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="m3.8 7 8.2 6.2L20.2 7"/>',
         addp: '<circle cx="10" cy="8.2" r="3.6"/><path d="M3.8 19.5a6.3 6.3 0 0 1 12.4 0M18.5 7.5v6M15.5 10.5h6"/>',
         refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.8 4.6v4.2h-4.2"/>',
         tag: '<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><circle cx="12" cy="10" r="3"/><path d="M6.8 20.4a5.6 5.6 0 0 1 10.4 0"/>'
