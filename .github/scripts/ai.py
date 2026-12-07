@@ -2277,12 +2277,15 @@ def friends_fetch(cfg):
     """팔로우한 친구들 공유 파일 (공개 저장소 raw). {친구 id: 내용}"""
     out = {}
     my = share_cfg(cfg).get('id')
+    t0 = time.time()
     for fr in (cfg.get('feed_friends') or [])[:30]:
+        if time.time() - t0 > 60:                 # 5분 안에 끝나야 하는 확인 작업이라 1분 넘으면 그만
+            break
         try:
             if not re.fullmatch(r'[\w.-]+/[\w.-]+', str(fr.get('r') or '')):
                 continue
             url = f"https://raw.githubusercontent.com/{fr['r']}/{urllib.parse.quote(str(fr.get('b') or 'main'))}/{SHARE}?t={int(time.time())}"
-            with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'feed-client'}), timeout=15) as res:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={'User-Agent': 'feed-client'}), timeout=10) as res:
                 d = json.loads(unseal_with(fr['k'], res.read().decode()).decode())
             if isinstance(d, dict) and re.fullmatch(r'[a-z0-9]+', str(d.get('id') or ''), re.I) and d['id'] != my and not d.get('off'):
                 out[d['id']] = d
@@ -2321,7 +2324,7 @@ def friend_pending(store, cfg, fdata, rec=None, aks=('ai',)):
                 if a.get('f') != my or a.get('pid') != p['id']:
                     continue
                 for c in a.get('comments') or []:
-                    ak = ok(c) and (ai_by.get(c.get('to')) or (p['by'] if p.get('by') in aks else None))
+                    ak = ok(c) and (ai_by.get(c.get('to')) or (p['by'] if p.get('by') in aks and not c.get('to') else None))
                     if ak:
                         out.setdefault(('mine', fid, p['id'], ak), (p, []))[1].append(c)
     acts = rec.get('feed_acts') or []
@@ -2412,7 +2415,7 @@ def make_feed_friends(store, cfg, fdata=None, rec=None, aks=('ai',), as_char=Non
             res.append({'kind': kind, 'f': fid, 'pid': p['id'], 'comments': cm, 'ak': ak})
             done += [c['id'] for c in new]
     if not res:
-        return {'feed_try': stamp()}
+        return {'feed_ftry': stamp()}
     return {'feed_fr': res, 'feed_fdone': done}
 
 
@@ -2435,6 +2438,8 @@ def apply_feed_friends(store, patch, rec=None):
             ids = {c['id'] for c in a.get('comments') or []}
             a.setdefault('comments', []).extend(c for c in x['comments'] if c['id'] not in ids)
             rec['feed_acts'] = acts[-500:]
+    if patch.get('feed_ftry'):
+        rec['feed_ftry'] = patch['feed_ftry']
     if patch.get('feed_fdone'):
         rec['feed_fdone'] = ((rec.get('feed_fdone') or []) + patch['feed_fdone'])[-500:]
 
@@ -2444,7 +2449,7 @@ def friend_due(store, cfg, rec=None, aks=('ai',)):
     rec = rec if rec is not None else store
     if not cfg.get('feed_friends') or not share_cfg(cfg).get('on'):
         return False
-    if (rec.get('feed_try') or '') > stamp(now() - timedelta(minutes=20)):
+    if (rec.get('feed_ftry') or '') > stamp(now() - timedelta(minutes=20)):
         return False
     return bool(friend_pending(store, cfg, friends_fetch(cfg), rec, aks))
 

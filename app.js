@@ -3230,6 +3230,12 @@
         try { if (v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v); } catch (e) {}
         return '';
     }
+    function fbSeen(g) {        // 맞팔한 시각을 모를 때(예전 버전 친구): 처음 알아챈 시각을 이 기기에 기억 (안 그러면 친구가 글 올릴 때마다 새 알림이 됨)
+        var k = 'fd_fb:' + Core.repo(), m = {};
+        try { m = JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch (e) { return ''; }
+        if (!m[g]) { m[g] = new Date().toISOString(); try { localStorage.setItem(k, JSON.stringify(m)); } catch (e) {} }
+        return m[g];
+    }
     function feedEvents() {
         var ev = [];
         feedAll().forEach(function (p) {
@@ -3247,7 +3253,7 @@
         Object.keys(friendData).forEach(function (g) {
             var my = shareCfg().id, x = my && (friendData[g].following || []).filter(function (y) { return y.id === my; })[0], a = friendData[g].accounts || {};
             var acc = a.me ? 'me' : Object.keys(a)[0];
-            if (x && acc) ev.push({ t: 'follow', who: ['f.' + g + '.' + acc], at: x.at || friendData[g].at });
+            if (x && acc) ev.push({ t: 'follow', who: ['f.' + g + '.' + acc], at: x.at || fbSeen(g) });
         });
         ffReqs().forEach(function (q) { ev.push({ t: 'req', who: [], at: q.at, q: q }); });
         return ev.filter(function (e) { return e.at; }).sort(function (a, b) { return a.at < b.at ? 1 : a.at > b.at ? -1 : 0; }).slice(0, 100);
