@@ -3680,7 +3680,8 @@
             '<div class="use-tbl"><table>' + cur.html + '</table></div>';
         if (months.length > 1) h += '<p class="use-h">지난달들</p><div class="use-tbl"><table>' + months.slice(1, 13).map(function (k) { var m = mon(k); return '<tr><td><b>' + esc(k) + '</b></td><td colspan="2"></td><td>' + money(m.tot, pl) + '</td></tr>'; }).join('') + '</table></div>';
         var log = (d.log || []).slice(-60).reverse();
-        h += '<p class="use-h">최근 기록 <small>(최근 300번까지 보관)</small></p><div class="use-log">' + log.map(function (x) {
+        h += '<p class="use-h">최근 기록 <small>(최근 300번까지 보관 · 빨간 줄 = 그 모델이 실패해서 다음 모델로 넘어감)</small></p><div class="use-log">' + log.map(function (x) {
+            if (x.fail) return '<div class="use-fail"><span>' + esc(String(x.at || '').slice(5, 16).replace('T', ' ')) + '</span><span>' + esc(USE_MODE[x.mode] || x.mode || '') + '</span><span>' + esc(x.model) + '</span><span>실패: ' + esc(x.fail) + '</span><span></span></div>';
             var c = costOf(x.model, x, pl);
             return '<div><span>' + esc(String(x.at || '').slice(5, 16).replace('T', ' ')) + '</span><span>' + esc(USE_MODE[x.mode] || x.mode || '') + (x.c ? ' · ' + esc((charMetaName(x.c)) || x.c) : '') + '</span><span>' + esc(x.model) + (x.img ? ' 🖼' : '') + '</span><span>' + tok(x.in) + '→' + tok((x.out || 0) + (x.think || 0)) + '</span><span>' + (c == null ? '?' : '$' + c.toFixed(4)) + '</span></div>';
         }).join('') + '</div>' + useOver();

@@ -628,6 +628,14 @@ def use_note(model, um=None, img=0, **kw):
                   'cache': int(kw.get('c', um.get('cachedContentTokenCount')) or 0), 'img': int(img)})
 
 
+def use_fail(model_list, errors):
+    """성공하기 전에 실패한 모델들: 모델 이름 + 오류 종류만 (내용 없음)"""
+    for e in errors:
+        m = re.match(r'모델(\d+) · ([^:]+): (.*)', e)
+        if m and 0 < int(m.group(1)) <= len(model_list):
+            USAGE.append({'model': str(model_list[int(m.group(1)) - 1])[:60], 'fail': (m.group(2) + ' · ' + m.group(3))[:60]})
+
+
 def usage_add(u):
     """저장 단계: 이번 실행의 사용량을 data/usage.json 에 더함 (달마다 모델별 합계 + 최근 300번)"""
     calls = [c for c in (u or {}).get('calls') or [] if isinstance(c, dict)]
@@ -636,6 +644,8 @@ def usage_add(u):
     d = load(USAGEF, None) or {}
     mon = d.setdefault('months', {}).setdefault(str(u.get('at') or stamp())[:7], {})
     for c in calls:
+        if c.get('fail'):            # 실패 기록은 합계에서 빼고 최근 기록에만
+            continue
         m = mon.setdefault(c.get('model') or '?', {'n': 0, 'in': 0, 'out': 0, 'think': 0, 'cache': 0, 'img': 0})
         m['n'] += 1
         for k in ('in', 'out', 'think', 'cache', 'img'):
@@ -687,6 +697,7 @@ def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_
                     text, why = claude(key, model, system, prompt, images, max_tokens, think_level, turns)
                     if text:
                         log(f'[모델] {model} · {name}')
+                        use_fail(model_list, errors)
                         return text, model
                     errors.append(f'{label(model, name)}: 빈 응답 ({why})')
                 except (anthropic.NotFoundError, anthropic.RateLimitError, anthropic.AuthenticationError,
@@ -710,6 +721,7 @@ def gemini(model_list, system, prompt, max_tokens=4096, temperature=0.95, think_
                     text = ''.join(p.get('text', '') for p in (cand.get('content') or {}).get('parts') or [] if not p.get('thought')).strip()
                     if text:
                         log(f'[모델] {model} · {name}')
+                        use_fail(model_list, errors)
                         return text, model
                     why = cand.get("finishReason") or (data.get("promptFeedback") or {}).get("blockReason") or "?"
                     if why in ('SAFETY', 'PROHIBITED_CONTENT', 'BLOCKLIST', 'SPII', 'OTHER'):
@@ -2631,7 +2643,7 @@ def make_reply(store, cfg, day):
               f"# 네 편지\n{lt['body']}\n\n# 답장\n{thread}\n\n"
               f"# 쓰는 법\n{names(cfg, P(cfg, 'reply', '짧은 추신. 2~5문장.'))}\n- 본문만.\n{REPLY_RULE}" + note(cfg))
     sp = system_prompt(cfg, lt['body'] + '\n' + thread)
-    text, model = talk(lambda more: gemini(models(cfg, 'light'), sp, prompt + more, think_level=think(cfg, 'letter'), **gen(cfg, 'chat')))
+    text, model = talk(lambda more: gemini(models(cfg, 'main'), sp, prompt + more, think_level=think(cfg, 'letter'), **gen(cfg, 'chat')))
     text = regex(cfg, re.sub(r'\*[^*\n]+\*', '', text)).strip()
     return {'reply': {'date': day, 'item': {'id': new_id('r'), 'from': 'ai', 'text': text, 'at': stamp(), 'model': model}}}
 
