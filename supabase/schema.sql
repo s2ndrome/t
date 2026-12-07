@@ -234,7 +234,7 @@ begin
     where acc_owner(f.follower) = any(r || o) or acc_owner(f.followee) = any(r || o)
     order by f.created_at desc limit 1500),
   dm as (
-    select d.id, d.from_acc, d.to_acc, d.text, d.image, d.bot, d.lid, d.owner = o as mine, d.created_at from dms d
+    select d.id, d.from_acc, d.to_acc, d.text, d.tr, d.image, d.bot, d.lid, d.owner = o as mine, d.created_at from dms d
     where d.from_acc = any(acc_ids) or d.to_acc = any(acc_ids)
     order by d.created_at desc limit 400),
   ps as (
@@ -254,9 +254,9 @@ begin
                   'see', can_see(o, a.owner), 'seesme', can_see(a.owner, o))), '[]') from ppl a),
     'follows', (select coalesce(jsonb_agg(to_jsonb(f)), '[]') from fol f),
     'posts', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'fid', hexid(p.owner), 'mine', p.owner = o, 'lid', p.lid, 'account', p.account,
-                  'text', p.text, 'photo', p.photo, 'photo_desc', p.photo_desc, 'at', p.created_at,
+                  'text', p.text, 'tr', p.tr, 'photo', p.photo, 'photo_desc', p.photo_desc, 'at', p.created_at,
                   'comments', (select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'lid', c.lid, 'fid', hexid(c.owner), 'mine', c.owner = o, 'account', c.account,
-                                 'reply_to', c.reply_to, 'text', c.text, 'at', c.created_at) order by c.created_at), '[]') from comments c where c.post = p.id),
+                                 'reply_to', c.reply_to, 'text', c.text, 'tr', c.tr, 'at', c.created_at) order by c.created_at), '[]') from comments c where c.post = p.id),
                   'likes', (select coalesce(jsonb_agg(jsonb_build_object('account', l.account, 'fid', hexid(l.owner), 'mine', l.owner = o)), '[]') from likes l where l.post = p.id))
                   order by p.created_at), '[]') from ps p),
     'my', jsonb_build_object(
@@ -296,6 +296,11 @@ begin
   insert into images (owner, data, public) values (o, data, pub) returning id into v; return v;
 end $$;
 
+-- 번역: 외국어로 쓴 글 · 댓글 · 디엠 밑에 보일 한국어 (없으면 빈칸)
+alter table public.posts add column if not exists tr text not null default '';
+alter table public.comments add column if not exists tr text not null default '';
+alter table public.dms add column if not exists tr text not null default '';
+
 -- 하는 일 목록: [{t, ckey, ...}] → 결과 목록 (id 또는 오류 글자)
 create or replace function public._act(o uuid, acts jsonb, bot boolean) returns jsonb
 language plpgsql security definer set search_path = public as $$
@@ -333,8 +338,8 @@ begin
         select id into nid from posts where owner = o and lid = a->>'lid';
         if nid is null then
           img := _img(o, a->>'image', false);
-          insert into posts (owner, account, text, photo, photo_desc, created_at, lid)
-          values (o, acc, coalesce(a->>'text', ''), img, left(coalesce(a->>'photo_desc', ''), 300), _ts(a->>'at'), a->>'lid') returning id into nid;
+          insert into posts (owner, account, text, photo, photo_desc, created_at, lid, tr)
+          values (o, acc, coalesce(a->>'text', ''), img, left(coalesce(a->>'photo_desc', ''), 300), _ts(a->>'at'), a->>'lid', left(coalesce(a->>'tr', ''), 3000)) returning id into nid;
         end if;
       elsif t = 'post_img' then      -- 사진 없이 올라간 내 게시물에 사진 붙이기 (이미 있으면 그대로)
         select id into nid from posts where owner = o and lid = a->>'lid' and photo is null;
@@ -343,7 +348,7 @@ begin
           update posts set photo = img where id = nid;
         end if;
       elsif t = 'edit' then
-        update posts set text = coalesce(a->>'text', '') where owner = o and (lid = a->>'lid' or id::text = a->>'lid') returning id into nid;
+        update posts set text = coalesce(a->>'text', ''), tr = left(coalesce(a->>'tr', ''), 3000) where owner = o and (lid = a->>'lid' or id::text = a->>'lid') returning id into nid;
       elsif t = 'del_post' then
         delete from posts where owner = o and (lid = a->>'lid' or id::text = a->>'lid') returning id into nid;
       elsif t in ('comment', 'like', 'unlike') then
@@ -352,8 +357,8 @@ begin
         if t = 'comment' then
           select id into nid from comments where owner = o and lid = a->>'lid';
           if nid is null then
-            insert into comments (post, account, owner, reply_to, text, created_at, lid)
-            values (pid, acc, o, _cm_id(o, a->>'reply_to'), left(a->>'text', 1000), _ts(a->>'at'), a->>'lid') returning id into nid;
+            insert into comments (post, account, owner, reply_to, text, created_at, lid, tr)
+            values (pid, acc, o, _cm_id(o, a->>'reply_to'), left(a->>'text', 1000), _ts(a->>'at'), a->>'lid', left(coalesce(a->>'tr', ''), 3000)) returning id into nid;
           end if;
         elsif t = 'like' then
           insert into likes (post, account, owner, created_at) values (pid, acc, o, _ts(a->>'at')) on conflict do nothing; nid := pid;
@@ -387,8 +392,8 @@ begin
         select id into nid from dms where owner = o and lid = a->>'lid';
         if nid is null then
           img := _img(o, a->>'image', false);
-          insert into dms (owner, from_acc, to_acc, text, image, bot, lid, created_at)
-          values (o, acc, tgt, left(coalesce(a->>'text', ''), 2000), img, bot, a->>'lid', _ts(a->>'at')) returning id into nid;
+          insert into dms (owner, from_acc, to_acc, text, image, bot, lid, created_at, tr)
+          values (o, acc, tgt, left(coalesce(a->>'text', ''), 2000), img, bot, a->>'lid', _ts(a->>'at'), left(coalesce(a->>'tr', ''), 3000)) returning id into nid;
         end if;
       elsif t = 'del_dm' then
         delete from dms where owner = o and (id::text = a->>'lid' or lid = a->>'lid') returning id into nid;
@@ -495,6 +500,7 @@ alter table public.zu_chars enable row level security;
 alter table public.zu_chars add column if not exists use_world boolean not null default false;
 alter table public.zu_chars add column if not exists world_id bigint references public.zu_worlds(id) on delete set null;
 update public.zu_chars set world_id = (select min(id) from public.zu_worlds) where use_world and world_id is null;
+alter table public.zu_chars add column if not exists lang text not null default 'ko' check (char_length(lang) <= 8);   -- 캐릭터가 쓰는 말 (ko 가 아니면 한국어 번역도 같이)
 create table if not exists public.zu_usage (
   owner uuid not null references auth.users(id) on delete cascade,
   day date not null,
@@ -513,7 +519,7 @@ create or replace function public._zu_day() returns date language sql stable as 
 create or replace function public.zu_char_get() returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('account', a.id, 'persona', coalesce(c.persona, ''), 'auto_post', coalesce(c.auto_post, true),
-    'auto_reply', coalesce(c.auto_reply, true), 'auto_img', coalesce(c.auto_img, false), 'world_id', c.world_id,
+    'auto_reply', coalesce(c.auto_reply, true), 'auto_img', coalesce(c.auto_img, false), 'world_id', c.world_id, 'lang', coalesce(c.lang, 'ko'),
     'worlds', (select coalesce(jsonb_agg(jsonb_build_object('id', w.id, 'name', w.name) order by w.id), '[]') from zu_worlds w),
     'usage', (select coalesce(jsonb_object_agg(u.kind, u.n), '{}') from zu_usage u where u.owner = auth.uid() and u.day = _zu_day()),
     'limits', (select coalesce(jsonb_object_agg(l.kind, l.n), '{}') from zu_limits l))
@@ -526,12 +532,12 @@ declare a uuid;
 begin
   select id into a from accounts where owner = auth.uid() and ckey = 'zu-ai';
   if a is null then raise exception 'no char'; end if;
-  insert into zu_chars (account, owner, persona, auto_post, auto_reply, auto_img, world_id)
+  insert into zu_chars (account, owner, persona, auto_post, auto_reply, auto_img, world_id, lang)
   values (a, auth.uid(), left(coalesce(v->>'persona', ''), 4000), coalesce((v->>'auto_post')::boolean, true),
           coalesce((v->>'auto_reply')::boolean, true), coalesce((v->>'auto_img')::boolean, false),
-          (select id from zu_worlds where id::text = v->>'world_id'))
+          (select id from zu_worlds where id::text = v->>'world_id'), left(coalesce(nullif(v->>'lang', ''), 'ko'), 8))
   on conflict (account) do update set persona = excluded.persona, auto_post = excluded.auto_post,
-    auto_reply = excluded.auto_reply, auto_img = excluded.auto_img, world_id = excluded.world_id, updated_at = now();
+    auto_reply = excluded.auto_reply, auto_img = excluded.auto_img, world_id = excluded.world_id, lang = excluded.lang, updated_at = now();
 end $$;
 
 -- 일꾼용 (service_role 만)
@@ -539,7 +545,7 @@ create or replace function public.zu_work_list() returns jsonb
 language sql stable security definer set search_path = public as $$
   select coalesce(jsonb_agg(jsonb_build_object('account', a.id, 'owner', a.owner, 'handle', a.handle, 'name', a.name, 'bio', a.bio,
     'persona', coalesce(c.persona, ''), 'auto_post', coalesce(c.auto_post, true), 'auto_reply', coalesce(c.auto_reply, true),
-    'auto_img', coalesce(c.auto_img, false), 'world_id', c.world_id, 'last_post', c.last_post, 'seen', coalesce(c.seen, a.created_at))), '[]')
+    'auto_img', coalesce(c.auto_img, false), 'world_id', c.world_id, 'lang', coalesce(c.lang, 'ko'), 'last_post', c.last_post, 'seen', coalesce(c.seen, a.created_at))), '[]')
   from accounts a left join zu_chars c on c.account = a.id where a.ckey = 'zu-ai'
 $$;
 create or replace function public.zu_work_state(o uuid, since timestamptz) returns jsonb

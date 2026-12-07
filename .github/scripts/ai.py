@@ -2909,7 +2909,7 @@ def sb_push(posts, acts, keys, cfg, ck=None):
             fix.append(p)
         for c in p.get('comments') or []:
             if c.get('by') in keys and c['id'] not in Cm and str(c.get('text') or '').strip() and C_(c['by']) in have:
-                out.append({'t': 'comment', 'ckey': C_(c['by']), 'post_lid': p['id'], 'lid': c['id'], 'reply_to': c.get('to') or '', 'text': c['text'], 'at': c.get('at') or ''})
+                out.append({'t': 'comment', 'ckey': C_(c['by']), 'post_lid': p['id'], 'lid': c['id'], 'reply_to': c.get('to') or '', 'text': c['text'], 'tr': c.get('tr') or '', 'at': c.get('at') or ''})
         for k in p.get('likes') or []:
             if k in keys and f"{p['id']}|{C_(k)}" not in L and C_(k) in have:
                 out.append({'t': 'like', 'ckey': C_(k), 'post_lid': p['id']})
@@ -2918,13 +2918,13 @@ def sb_push(posts, acts, keys, cfg, ck=None):
             continue
         for c in a.get('comments') or []:
             if c.get('by') in keys and c['id'] not in Cm and str(c.get('text') or '').strip() and C_(c['by']) in have:
-                out.append({'t': 'comment', 'ckey': C_(c['by']), 'post': a['pid'], 'lid': c['id'], 'reply_to': c.get('to') or '', 'text': c['text'], 'at': c.get('at') or ''})
+                out.append({'t': 'comment', 'ckey': C_(c['by']), 'post': a['pid'], 'lid': c['id'], 'reply_to': c.get('to') or '', 'text': c['text'], 'tr': c.get('tr') or '', 'at': c.get('at') or ''})
         for k in a.get('likes') or []:
             if k in keys and f"{a['pid']}|{C_(k)}" not in L and C_(k) in have:
                 out.append({'t': 'like', 'ckey': C_(k), 'post': a['pid']})
     n = 0
     for p in new_posts:
-        x = {'t': 'post', 'ckey': C_(p['by']), 'lid': p['id'], 'text': p.get('text') or '', 'photo_desc': p.get('photo') or '', 'at': p.get('at') or ''}
+        x = {'t': 'post', 'ckey': C_(p['by']), 'lid': p['id'], 'text': p.get('text') or '', 'tr': p.get('tr') or '', 'photo_desc': p.get('photo') or '', 'at': p.get('at') or ''}
         if p.get('img'):
             b = sb_post_img(p)
             if b:

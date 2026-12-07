@@ -3228,7 +3228,7 @@
         };
         Object.keys(byFid).forEach(D);
         (st.posts || []).forEach(function (p) { (p.comments || []).forEach(function (c) { cmap[c.id] = loc(c) && c.lid ? c.lid : c.id; }); });
-        var cm = function (c) { return { id: cmap[c.id], by: alias[c.account], text: c.text, at: c.at, to: c.reply_to ? (cmap[c.reply_to] || c.reply_to) : '' }; };
+        var cm = function (c) { return { id: cmap[c.id], by: alias[c.account], text: c.text, tr: c.tr || '', at: c.at, to: c.reply_to ? (cmap[c.reply_to] || c.reply_to) : '' }; };
         var act = function (g, f, pid) { var d = D(g), x = d.acts.filter(function (y) { return y.f === f && y.pid === pid; })[0]; if (!x) { x = { f: f, pid: pid, likes: [], comments: [] }; d.acts.push(x); } return x; };
         (st.posts || []).forEach(function (p) {
             if (loc(p)) {                                  // 내 게시물에 남이 단 댓글 · 마음
@@ -3238,7 +3238,7 @@
                 return;
             }
             if (!alias[p.account]) return;
-            var q = { id: p.id, by: alias[p.account], at: p.at, text: p.text || '', photo: p.photo_desc || '', img: p.photo ? 'sb:' + p.photo : '', likes: [], comments: [] };
+            var q = { id: p.id, by: alias[p.account], at: p.at, text: p.text || '', tr: p.tr || '', photo: p.photo_desc || '', img: p.photo ? 'sb:' + p.photo : '', likes: [], comments: [] };
             (p.comments || []).forEach(function (c) { if (loc(c) || !alias[c.account]) return; if (c.fid === p.fid) q.comments.push(cm(c)); else act(c.fid, p.fid, p.id).comments.push(cm(c)); });
             (p.likes || []).forEach(function (l) { if (loc(l) || !alias[l.account]) return; if (l.fid === p.fid) q.likes.push(alias[l.account]); else act(l.fid, p.fid, p.id).likes.push(alias[l.account]); });
             D(p.fid).posts.push(q);
