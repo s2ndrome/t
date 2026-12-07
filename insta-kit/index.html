@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>insta-kit 예제</title>
+<link rel="stylesheet" href="insta-kit.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #f2f2f2; }
+  /* 피드가 들어갈 자리: 높이만 정해 주면 돼요 */
+  #feed { height: 100dvh; max-width: 480px; margin: 0 auto; box-shadow: 0 0 0 .5px #dbdbdb; }
+</style>
+</head>
+<body>
+<div id="feed"></div>
+<script src="insta-kit.js"></script>
+<script>
+  // 이 예제는 이 브라우저(localStorage)에만 저장해요. 토큰 · 서버 없음.
+  var feed = InstaKit.mount(document.getElementById('feed'), {
+    me: 'me',
+    accounts: {
+      me:   { name: '나', handle: 'my.account', bio: '안녕하세요 👋' },
+      luna: { name: '루나', handle: 'luna.moon', bio: '달 보는 걸 좋아해 🌙', category: '캐릭터', followers: 128, following: 42 }
+    },
+    storage: InstaKit.localStore('insta-kit-demo'),
+    // ↓ AI 반응 자리. 여기선 흉내만 내요. 실제로는 내 서버에 요청해서 답을 받아 오기 (README 참고)
+    ai: {
+      onPost: async function (post, kit) {
+        await new Promise(function (r) { setTimeout(r, 1200); });
+        await kit.like(post.id, 'luna');
+        await kit.addComment(post.id, { by: 'luna', text: '오 좋다 ✨' });
+      },
+      onComment: async function (post, comment, kit) {
+        if (post.by !== 'luna' && !(comment.to)) return;
+        await new Promise(function (r) { setTimeout(r, 1200); });
+        await kit.addComment(post.id, { by: 'luna', text: 'ㅋㅋ 그치?', to: comment.id });
+      },
+      onAskPost: async function (kit) {
+        await new Promise(function (r) { setTimeout(r, 1500); });
+        await kit.addPost({ by: 'luna', text: '오늘 달 진짜 예쁘다 🌕\n다들 하늘 봤어?' });
+      },
+      askLabel: '루나에게 게시물 부탁하기'
+    }
+  });
+</script>
+</body>
+</html>
