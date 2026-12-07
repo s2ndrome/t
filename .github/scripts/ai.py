@@ -1996,6 +1996,7 @@ def horde_prompt(cfg, desc, person, who, look):
 
 
 _HORDE_LIST = []
+IMG_ERR = []                                       # 마지막 이미지 실패 이유 (모델 · 오류 종류만)
 
 
 def horde_resolve(want):
@@ -2185,6 +2186,14 @@ def gemini_image(cfg, desc, ref=None, person=True, who=None, look=None):
             except Exception as e:
                 errors.append(f'{model} {name}: {type(e).__name__}')
     print('[이미지 못 만듦] ' + ' / '.join(errors[-6:]))      # 오류 종류만 (내용 아님)
+    for e in errors[-8:]:                                       # 사용량 화면의 빨간 줄로도 (모델 · 오류 종류만)
+        m, _, why = e.partition(': ')
+        if m.startswith('horde['):
+            USAGE.append({'model': m[6:-1][:60] or 'AI Horde', 'fail': ('Horde · ' + why)[:60]})
+        else:
+            mn, _, key = m.partition(' ')
+            USAGE.append({'model': mn[:60], 'fail': ('사진 · ' + (key.replace('VERTEX@', '버텍스(') + ')' if key.startswith('VERTEX@') else key) + ' · ' + why)[:60]})
+    IMG_ERR[:] = errors[-3:]
     return None, ''
 
 
@@ -2199,6 +2208,7 @@ def make_myimg(cfg, desc, action, rid):
     img, im = gemini_image(cfg, desc, None, person=me, who=C(cfg, 'user_name'), look=str(C(cfg, 'user_look') or '') if me else '')
     if not img:
         rec['fail'] = 1
+        rec['why'] = ' / '.join(IMG_ERR)[:240]
         return {'img_mine': rec}
     p = 'data/images/feed/' + os.urandom(10).hex() + '.enc'
     rec.update(path=p, model=im)

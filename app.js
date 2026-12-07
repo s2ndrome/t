@@ -1027,7 +1027,7 @@
             var r = (store.img_mine || []).filter(function (x) { return x.id === rid; })[0];
             aimBusy = false;
             if (r && r.path) { aimLast = { desc: desc, me: me, path: r.path }; if (document.body.contains(b)) show(aimLast); else toast('AI 사진이 다 됐어요. 다시 열면 보여요', 2600); }
-            else if (res !== 'error') toast(r && r.fail ? '사진을 못 만들었어요. 설명을 바꾸거나 사용량 화면에서 이유를 봐 주세요' : '사진을 못 받았어요. 잠시 뒤 다시 해 주세요', 3200);
+            else if (res !== 'error') toast(r && r.fail ? '사진을 못 만들었어요' + (r.why ? ': ' + r.why : '') + ' — 자세한 이유는 설정 → 사용량 · 비용' : '사진을 못 받았어요 (시간 안에 끝나지 않음). 잠시 뒤 다시 해 주세요', 6000);
             if (document.body.contains(b)) { b.disabled = false; b.textContent = aimLast && aimLast.path ? '다시 만들기' : '만들기'; }
         };
     }
@@ -3614,6 +3614,15 @@
     }
     function failWhy(t) {          // 사용량 기록의 실패 이유를 쉬운 말로
         t = String(t || ''); var m = /HTTP (\d{3})/.exec(t), c = m ? +m[1] : 0, vx = /버텍스/.test(t);
+        if (/Horde/.test(t)) {
+            if (c === 401 || c === 403) return 'Horde 키 문제: Secret AI_HORDE_KEY 가 틀렸거나 없음 (없으면 익명이라 큰 그림 · 많은 단계는 거절될 수 있음)';
+            if (c === 400) return 'Horde 가 요청을 거부: 이 키로는 크기 · 단계가 너무 크거나 모델 이름 · 설정이 안 맞음';
+            if (c === 429) return 'Horde 요청이 너무 잦음 → 잠시 뒤 다시';
+            if (/처리할 서버 없음/.test(t)) return '이 모델을 돌리는 Horde 서버가 지금 없음 (NSFW 를 받는 서버가 없을 때도) → 다른 Horde 모델도 켜 두기';
+            if (/검열/.test(t)) return '검열됨: 설정에서 AI Horde 성인 이미지 허용을 켜고 저장했는지 확인';
+            if (/시간 초과|줄이 김/.test(t)) return '줄이 길어서 4분 안에 못 받음 (무료 서버가 붐빔) → 잠시 뒤 다시 · 키가 있으면 덜 기다림';
+            if (/접수 안 됨/.test(t)) return 'Horde 가 요청을 받지 않음 → 잠시 뒤 다시';
+        }
         if (/RESOURCE_EXHAUSTED/.test(t) && c === 402) return '잔액 부족: AI 스튜디오(또는 결제 계정)에 충전한 돈이 다 떨어짐 → Billing 에서 충전';
         if (c === 402) return '결제 필요: 크레딧 · 잔액이 바닥남 → 결제 계정 확인';
         if (c === 429) return vx ? '한도 초과: 이 프로젝트 · 지역에서 이 모델을 쓸 수 있는 양을 넘었거나 (할당량 0 포함) 구글 쪽이 붐빔 → 잠시 뒤 다시 · 할당량 페이지에서 확인 · 늘리기' : '한도 초과: 이 키의 분당 · 하루 사용량을 넘음 → 잠시 뒤 다시 · AI 스튜디오 Usage 에서 확인';
