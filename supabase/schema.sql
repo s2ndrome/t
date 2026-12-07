@@ -457,6 +457,91 @@ revoke all on function public.bot_state(text, timestamptz), public.bot_act(text,
 grant execute on function public.bot_state(text, timestamptz), public.bot_act(text, jsonb), public.bot_img(text, uuid[]) to anon, authenticated;
 revoke all on function public.set_bot_key(text, text) from public, anon;
 grant execute on function public.set_bot_key(text, text) to authenticated;
+-- ---------------------------------------------------------------- zzunsta 캐릭터 AI
+-- 운영자 키(GitHub Secret)로 도는 일꾼이 사람마다 하루 한도 안에서 답장 · 댓글 답글 · 게시물을 함
+create table if not exists public.zu_chars (
+  account uuid primary key references public.accounts(id) on delete cascade,
+  owner uuid not null references auth.users(id) on delete cascade,
+  persona text not null default '' check (char_length(persona) <= 4000),
+  auto_post boolean not null default true,
+  auto_reply boolean not null default true,
+  auto_img boolean not null default false,
+  last_post timestamptz,
+  seen timestamptz not null default now(),          -- 여기까지 온 디엠 · 댓글은 봤음
+  updated_at timestamptz not null default now()
+);
+alter table public.zu_chars enable row level security;
+create table if not exists public.zu_usage (
+  owner uuid not null references auth.users(id) on delete cascade,
+  day date not null,
+  kind text not null,
+  n int not null default 0,
+  primary key (owner, day, kind)
+);
+alter table public.zu_usage enable row level security;
+create table if not exists public.zu_limits (kind text primary key, n int not null);
+alter table public.zu_limits enable row level security;
+insert into public.zu_limits values ('reply', 30), ('comment', 20), ('post', 2), ('img', 1) on conflict do nothing;
+
+create or replace function public._zu_day() returns date language sql stable as $$ select (now() at time zone 'Asia/Seoul')::date $$;
+
+-- 내 캐릭터(zu-ai) 설정 보기 · 바꾸기 (로그인한 사람)
+create or replace function public.zu_char_get() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('account', a.id, 'persona', coalesce(c.persona, ''), 'auto_post', coalesce(c.auto_post, true),
+    'auto_reply', coalesce(c.auto_reply, true), 'auto_img', coalesce(c.auto_img, false),
+    'usage', (select coalesce(jsonb_object_agg(u.kind, u.n), '{}') from zu_usage u where u.owner = auth.uid() and u.day = _zu_day()),
+    'limits', (select coalesce(jsonb_object_agg(l.kind, l.n), '{}') from zu_limits l))
+  from accounts a left join zu_chars c on c.account = a.id
+  where a.owner = auth.uid() and a.ckey = 'zu-ai'
+$$;
+create or replace function public.zu_char_set(v jsonb) returns void
+language plpgsql security definer set search_path = public as $$
+declare a uuid;
+begin
+  select id into a from accounts where owner = auth.uid() and ckey = 'zu-ai';
+  if a is null then raise exception 'no char'; end if;
+  insert into zu_chars (account, owner, persona, auto_post, auto_reply, auto_img)
+  values (a, auth.uid(), left(coalesce(v->>'persona', ''), 4000), coalesce((v->>'auto_post')::boolean, true),
+          coalesce((v->>'auto_reply')::boolean, true), coalesce((v->>'auto_img')::boolean, false))
+  on conflict (account) do update set persona = excluded.persona, auto_post = excluded.auto_post,
+    auto_reply = excluded.auto_reply, auto_img = excluded.auto_img, updated_at = now();
+end $$;
+
+-- 일꾼용 (service_role 만)
+create or replace function public.zu_work_list() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object('account', a.id, 'owner', a.owner, 'handle', a.handle, 'name', a.name, 'bio', a.bio,
+    'persona', coalesce(c.persona, ''), 'auto_post', coalesce(c.auto_post, true), 'auto_reply', coalesce(c.auto_reply, true),
+    'auto_img', coalesce(c.auto_img, false), 'last_post', c.last_post, 'seen', coalesce(c.seen, a.created_at))), '[]')
+  from accounts a left join zu_chars c on c.account = a.id where a.ckey = 'zu-ai'
+$$;
+create or replace function public.zu_work_state(o uuid, since timestamptz) returns jsonb
+language sql stable security definer set search_path = public as $$ select _state(o, since) $$;
+create or replace function public.zu_work_act(o uuid, acts jsonb) returns jsonb
+language sql security definer set search_path = public as $$ select _act(o, acts, true) $$;
+create or replace function public.zu_use(o uuid, k text) returns boolean      -- 한도 안이면 1 늘리고 true
+language plpgsql security definer set search_path = public as $$
+declare lim int; cur int;
+begin
+  select n into lim from zu_limits where kind = k; if lim is null then return false; end if;
+  insert into zu_usage (owner, day, kind, n) values (o, _zu_day(), k, 0) on conflict do nothing;
+  update zu_usage set n = n + 1 where owner = o and day = _zu_day() and kind = k and n < lim returning n into cur;
+  return cur is not null;
+end $$;
+create or replace function public.zu_work_done(acc uuid, seen timestamptz, posted boolean) returns void
+language sql security definer set search_path = public as $$
+  insert into zu_chars (account, owner, seen, last_post) select a.id, a.owner, seen, case when posted then now() end from accounts a where a.id = acc
+  on conflict (account) do update set seen = greatest(zu_chars.seen, excluded.seen),
+    last_post = case when posted then now() else zu_chars.last_post end
+$$;
+revoke all on function public._zu_day(), public.zu_work_list(), public.zu_work_state(uuid, timestamptz), public.zu_work_act(uuid, jsonb),
+  public.zu_use(uuid, text), public.zu_work_done(uuid, timestamptz, boolean) from public, anon, authenticated;
+grant execute on function public.zu_work_list(), public.zu_work_state(uuid, timestamptz), public.zu_work_act(uuid, jsonb),
+  public.zu_use(uuid, text), public.zu_work_done(uuid, timestamptz, boolean) to service_role;
+revoke all on function public.zu_char_get(), public.zu_char_set(jsonb) from public, anon;
+grant execute on function public.zu_char_get(), public.zu_char_set(jsonb) to authenticated;
+
 -- ---------------------------------------------------------------- 실시간 (알림 바로 오게)
 do $$ begin
   alter publication supabase_realtime add table public.follows, public.comments, public.likes, public.posts;
