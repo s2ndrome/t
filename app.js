@@ -3121,16 +3121,20 @@
             var ch = !a.id || ['handle', 'name', 'bio', 'category', 'links', 'site'].some(function (f) { return (a[f] || '') !== want[f]; });
             var phk = 'sb_ph:' + Core.repo() + ':' + ck, old = ''; try { old = localStorage.getItem(phk) || ''; } catch (e) {}
             if (ph && (ph !== old || !a.photo)) { try { want.photo_data = await sbB64(ph); if (!want.photo_data) delete want.photo_data; } catch (e) {} ch = true; }
-            if (ch && !sbBad['acc:' + ck + ':' + JSON.stringify(want).length]) todo.push({ a: want, phk: phk, ph: ph });
+            if (ch && !sbBad['acc:' + ck + ':' + JSON.stringify(want).length]) todo.push({ a: want, phk: phk, ph: ph, k: k });
         }
         if (!todo.length) return false;
         var res = await sbRpc('zz_act', { acts: todo.map(function (x) { return x.a; }) });
         for (var j = 0; j < todo.length; j++) {
             var x = todo[j], r = res[j];
             if (r && r.error === 'handle taken') {
+                var h0 = x.a.handle;
                 x.a.handle = x.a.handle.slice(0, 25) + '_' + Math.floor(1000 + Math.random() * 9000);
                 r = (await sbRpc('zz_act', { acts: [x.a] }))[0];
-                if (!(r && r.error)) toast('아이디가 이미 있어서 @' + x.a.handle + ' 로 만들었어요. 프로필 편집에서 바꿀 수 있어요', 4000);
+                if (!(r && r.error)) {
+                    toast('@' + h0 + ' 는 이미 다른 사람이 쓰고 있어서 @' + x.a.handle + ' 로 바꿨어요. 프로필 편집에서 바꿀 수 있어요', 4500);
+                    (function (k, hd) { feedSave(function (d) { d.feed_prof = d.feed_prof || {}; d.feed_prof[k] = Object.assign({}, d.feed_prof[k] || {}, { handle: hd }); }, '프로필'); })(x.k, x.a.handle);
+                }
             }
             if (r && r.error) sbBad['acc:' + x.a.ckey + ':' + JSON.stringify(x.a).length] = 1;
             else if (x.ph) try { localStorage.setItem(x.phk, x.ph); } catch (e) {}
@@ -3327,6 +3331,13 @@
         if (sbLastQ) { $('#sbQ').value = sbLastQ; run(); }        // 팔로우한 뒤 창이 새로 그려져도 찾던 결과 그대로
     }
     var sbLastQ = '';
+    function sbHandleNorm(v) { return String(v || '').trim().replace(/^@/, '').toLowerCase().replace(/\s+/g, ''); }
+    async function sbHandleFree(h, k) {        // 공용 서버 안에서 아이디는 한 사람(계정)만
+        if (myKeys().some(function (k2) { return k2 !== k && sbHandleNorm(fHandle(k2)) === h; })) return 'mine';
+        if (!sbOn()) return '';
+        var l = await sbRpc('zz_search', { q: h }) || [];
+        return l.some(function (a) { return a.handle === h && !(a.mine && sbLk(a.ckey) === shareKey(k)); }) ? 'taken' : '';
+    }
     function sbKeys() { return myKeys(); }
     function sbMe() { return 'me'; }
     function sbCfg() { var c = C('feed_sb'); return c && typeof c === 'object' ? c : {}; }
@@ -4001,15 +4012,22 @@
         var clr = $('#feAvClr'); if (clr) clr.onclick = function () { photo = ''; file = null; $('#feAvBox').innerHTML = k === 'ai' ? '<img class="fd-av huge" src="' + esc(avURL) + '" alt="">' : '<span class="fd-av me huge">' + esc(fInit(k)) + '</span>'; };
         var ai = $('#feAi'); if (ai) ai.onclick = function () { $('#sheet').hidden = true; feedRun('feedprof'); };
         $('#feSave').onclick = async function () {
-            var b = this; b.disabled = true;
+            var b = this, nh = sbHandleNorm($('#feHandle').value);
+            if (nh && !/^[a-z0-9._가-힣]{1,30}$/.test(nh)) return toast('사용자 이름은 영어 소문자 · 숫자 · 한글 · 점(.) · 밑줄(_)만 쓸 수 있어요', 2600);
+            b.disabled = true;
+            if (nh && nh !== sbHandleNorm(pr.handle)) {
+                var why = ''; try { why = await sbHandleFree(nh, k); } catch (e) { b.disabled = false; return toast('아이디를 확인하지 못했어요. 잠시 뒤 다시 해 주세요', 2200); }
+                if (why) { b.disabled = false; $('#feHandle').focus(); return toast(why === 'mine' ? '@' + nh + ' 는 내 다른 계정이 쓰고 있어요' : '@' + nh + ' 는 이미 다른 사람이 쓰고 있어요. 다른 아이디로 해 주세요', 2600); }
+            }
             if (file) { try { var up = await Core.uploadImage(file, 'feed'); photo = up.path; feedImgs[up.path] = up.url; } catch (e) { b.disabled = false; return fail(e); } }
             var v = {
-                name: $('#feName').value.trim().slice(0, 30), handle: $('#feHandle').value.trim().replace(/\s+/g, '').slice(0, 30), bio: $('#feBio').value.trim().slice(0, 150),
+                name: $('#feName').value.trim().slice(0, 30), handle: nh.slice(0, 30), bio: $('#feBio').value.trim().slice(0, 150),
                 category: $('#feCat').value.trim().slice(0, 30), links: $('#feLinks').value.trim().slice(0, 400), link: '', photo: photo
             };
             $('#sheet').hidden = true;
             feedSave(function (d) { d.feed_prof = d.feed_prof || {}; d.feed_prof[k] = Object.assign({}, d.feed_prof[k] || {}, v); }, '프로필');
             toast('프로필을 바꿨어요', 1500);
+            if (sbOn()) setTimeout(function () { sbLoad(true); }, 1500);      // 공용 서버 프로필도 바로
         };
     }
     function feedComment(pid, v) {
