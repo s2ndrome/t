@@ -1508,12 +1508,19 @@ span.rw-av { display: grid; place-items: center; background: #dfe9f1; color: #5d
 .fa-no { background: #efefef; color: #0c1014; }
 .fa-mut { background: #efefef; color: #0c1014; border-radius: 8px; padding: 7px 12px; font-size: 13px; font-weight: 600; }
 .ff-rq { color: #0095f6 !important; }
-.fp-accs { margin: 14px 0 4px; }
-.fp-accs > p { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: #737373; }
-.fp-acc { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
-.fp-acc > span:nth-child(2) { flex: 1; min-width: 0; cursor: pointer; }
-.fp-acc b, .fp-acc small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fp-acc b { font-size: 14px; font-weight: 600; } .fp-acc small { font-size: 12px; color: #737373; }
-.fp-acc button { flex: none; border: 0; border-radius: 8px; padding: 6px 16px; font-size: 13px; font-weight: 600; background: #efefef; color: #0c1014; cursor: pointer; }
+.fp-accs { padding: 2px 0 16px; }
+.fp-accs > p { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 0; padding: 0 16px 10px; }
+.fp-accs > p b { font-size: 14px; font-weight: 600; color: #0c1014; }
+.fp-accs > p small { font-size: 12px; color: #737373; }
+.fp-accrow { display: flex; gap: 8px; overflow-x: auto; padding: 0 16px; scroll-snap-type: x mandatory; scroll-padding: 0 16px; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.fp-accrow::-webkit-scrollbar { display: none; }
+.fp-acc { flex: none; width: 140px; scroll-snap-align: start; display: flex; flex-direction: column; align-items: center; text-align: center; padding: 16px 10px 12px; border: .5px solid var(--fd-line, #dbdbdb); border-radius: 14px; background: #fff; box-sizing: border-box; }
+.fp-acc-av { cursor: pointer; margin-bottom: 8px; }
+.fd-av.acc { width: 64px; height: 64px; font-size: 24px; }
+.fp-acc b, .fp-acc small { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fp-acc b { font-size: 13px; font-weight: 600; color: #0c1014; cursor: pointer; }
+.fp-acc small { font-size: 12px; color: #737373; margin-top: 1px; min-height: 15px; }
+.fp-acc button { width: 100%; margin-top: 10px; border: 0; border-radius: 8px; height: 30px; font-size: 13px; font-weight: 600; background: #efefef; color: #0c1014; cursor: pointer; }
+.fp-acc button:active { filter: brightness(.92); }
 .fp-acc button.pri, .fp-btns button.pri { background: #0095f6; color: #fff; }
 .use-log .use-fail { color: #e5484d; }

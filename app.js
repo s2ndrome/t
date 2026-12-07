@@ -2516,7 +2516,10 @@
     var fidRepo = {};
     function friendOf(fid) { return friendList().filter(function (f) { return f.id === fid || (fidRepo[fid] && f.r === fidRepo[fid]); })[0]; }
     // 계정마다 따로 팔로우: 친구 본인 · 친구 캐릭터 각각. 끈 계정은 친구 항목의 off 에 (예전에 추가한 친구는 전부 팔로우)
-    function fOn(fid, a) { var fr = friendOf(fid); return !(fr && Array.isArray(fr.off) && fr.off.indexOf(a) >= 0); }
+    function fOn(fid, a) {
+        var fr = friendOf(fid); if (!fr) return false;
+        return a === 'me' ? !(Array.isArray(fr.off) && fr.off.indexOf('me') >= 0) : Array.isArray(fr.on) && fr.on.indexOf(a) >= 0;
+    }
     function fOnK(k) { var p = fParse(k); return !p || fOn(p.id, p.a); }
     function shareKey(k) { return k; }      // 공유 파일에서 쓰는 내 계정 이름
     function myKeys() { return ['me', 'ai']; }
@@ -2530,9 +2533,11 @@
             await cfgSet(function (d) {
                 (Array.isArray(d.feed_friends) ? d.feed_friends : []).forEach(function (x) {
                     if (x.r !== fr.r) return;
-                    var off = (Array.isArray(x.off) ? x.off : []).filter(function (a) { return a !== p.a; });
-                    if (!on) off.push(p.a);
-                    x.off = off;
+                    var off = (Array.isArray(x.off) ? x.off : []).filter(function (a) { return a !== p.a; }),
+                        ons = (Array.isArray(x.on) ? x.on : []).filter(function (a) { return a !== p.a; });
+                    if (p.a === 'me') { if (!on) off.push('me'); }
+                    else if (on) ons.push(p.a);
+                    x.off = off; x.on = ons;
                 });
             });
         } catch (e) { return fail(e); }
@@ -2635,7 +2640,7 @@
             }).filter(function (a) { return a.likes.length || a.comments.length; });
             if (friendList().length && !friendAt) await friendsLoad(true);      // 친구 id 를 알아야 '내가 팔로우하는 사람' 목록을 씀
             var fAt = {}; friendList().forEach(function (f) { if (f.id) fAt[f.id] = f.at || ''; });
-            var following = Object.keys(Object.assign({}, fAt, friendData)).map(function (id) { var fr = friendOf(id); return { id: id, at: fAt[id] || (fr && fr.at) || '', off: (fr && fr.off) || [] }; });
+            var following = Object.keys(Object.assign({}, fAt, friendData)).map(function (id) { var fr = friendOf(id); return { id: id, at: fAt[id] || (fr && fr.at) || '', off: Object.keys((friendData[id] || {}).accounts || { me: 1 }).filter(function (a) { return !fOn(id, a); }) }; });
             var body = JSON.stringify({ v: 1, id: s.id, app: 't', accounts: accounts, posts: posts, acts: acts, following: following, stat: { me: fFollow('me'), ai: fFollow('ai') } });
             if (body !== shareLast) {
                 var out = JSON.parse(body); out.at = stamp();
@@ -2948,11 +2953,11 @@
                     : k === 'ai' ? '<button type="button" class="on" data-follow="1">팔로잉 ' + fi('down') + '</button><button type="button" data-dm="1">메시지</button>'
                     : '<button type="button" data-edit="me">프로필 편집</button><button type="button" data-share="me">프로필 공유</button>') +
                 (fk ? '' : '<button type="button" class="sq" data-edit="' + k + '" aria-label="프로필 편집">' + fi('addp') + '</button>') + '</div></div>' +
-                (fk && fAll.length > 1 ? '<div class="fp-accs"><p>이 친구의 다른 계정</p>' + fAll.filter(function (x) { return x !== k; }).map(function (x) {
+                (fk && fAll.length > 1 ? '<div class="fp-accs"><p><b>이 친구의 다른 계정</b><small>계정마다 따로 팔로우해요</small></p><div class="fp-accrow">' + fAll.filter(function (x) { return x !== k; }).map(function (x) {
                     var on = fOnK(x);
-                    return '<div class="fp-acc"><span data-prof="' + esc(x) + '">' + fAv(x, 'sm') + '</span><span data-prof="' + esc(x) + '"><b>' + esc(fHandle(x)) + '</b><small>' + esc(fName(x)) + '</small></span>' +
+                    return '<div class="fp-acc"><span class="fp-acc-av" data-prof="' + esc(x) + '">' + fAv(x, 'acc') + '</span><b data-prof="' + esc(x) + '">' + esc(fHandle(x)) + '</b><small>' + esc(fName(x)) + '</small>' +
                         (on ? '<button type="button" class="on" data-unf="' + esc(x) + '">팔로잉</button>' : '<button type="button" class="pri" data-fon="' + esc(x) + '">팔로우</button>') + '</div>';
-                }).join('') + '</div>' : '') +
+                }).join('') + '</div></div>' : '') +
                 '<div class="fp-tabs"><button type="button" data-ptab="grid" class="' + (ptab === 'grid' ? 'on' : '') + '" aria-label="게시물">' + fi('grid') + '</button>' +
                 '<button type="button" data-ptab="tag" class="' + (ptab === 'tag' ? 'on' : '') + '" aria-label="함께 나온 게시물">' + fi('tag') + '</button></div>';
             if (k === 'ai' && feedBusy) html2 += feedBusyLine();
