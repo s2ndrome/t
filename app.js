@@ -3212,7 +3212,7 @@
         var kids = function (id) { return cm.filter(function (c) { return c.id !== id && root(c).id === id; }); };
         var one = function (c, sub) {
             return '<div class="fc' + (sub ? ' sub' : '') + '" data-cid="' + esc(c.id) + '">' + fAv(c.by, 'sm') + '<div class="fc-b"><p class="fc-h"><b>' + esc(fHandle(c.by)) + '</b><span>' + fWhen(c.at) + '</span></p>' +
-                '<p class="fc-t">' + (sub && c.to && byId[c.to] && byId[c.to].by !== c.by ? '<em class="fc-at">@' + esc(fHandle(byId[c.to].by)) + '</em> ' : '') + fTags(esc(c.text)) + '</p><button type="button" data-rep="' + esc(c.id) + '">답글 달기</button></div></div>';
+                '<p class="fc-t">' + (sub && c.to && byId[c.to] && byId[c.to].by !== c.by && String(c.text || '').trim().toLowerCase().indexOf('@' + String(fHandle(byId[c.to].by)).toLowerCase()) !== 0 ? '<em class="fc-at">@' + esc(fHandle(byId[c.to].by)) + '</em> ' : '') + fTags(esc(String(c.text || '').replace(/(@[\w.가-힣]+)(\s+\1)+(?![\w.가-힣])/g, '$1'))) + '</p><button type="button" data-rep="' + esc(c.id) + '">답글 달기</button></div></div>';
         };
         var list = [];
         if (p.text && (p.img || p.fimg || p.photo)) list.push('<div class="fc cap">' + fAv(p.by, 'sm') + '<div class="fc-b"><p class="fc-h"><b>' + esc(fHandle(p.by)) + '</b><span>' + fWhen(p.at) + '</span></p><p class="fc-t">' + fTags(esc(p.text)) + '</p></div></div>');

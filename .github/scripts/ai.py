@@ -2486,7 +2486,7 @@ def make_feed_own(store, cfg):
         ids = {c['id'] for c in p.get('comments') or []}
         cm = []
         for c in (d.get('comments') if isinstance(d.get('comments'), list) else [])[:4]:
-            txt = clip(re.sub(r'\s+', ' ', str((c or {}).get('text') or '')).strip(), 300) if isinstance(c, dict) else ''
+            txt = clip(re.sub(r'(@[\w.가-힣]+)(\s+\1)+(?![\w.가-힣])', r'\1', re.sub(r'\s+', ' ', str((c or {}).get('text') or ''))).strip(), 300) if isinstance(c, dict) else ''
             if txt:
                 to = str(c.get('to') or '').strip().strip('[]')
                 cm.append({'id': new_id('c'), 'by': 'ai', 'text': txt, 'at': stamp(), **({'to': to} if to in ids else {'to': new_c[-1]['id']} if new_c and not (p.get('by') == 'me' and not p.get('ai_at')) else {})})
@@ -2599,7 +2599,7 @@ def friend_pending(store, cfg, fdata, rec=None, aks=('ai',)):
                 for c in a.get('comments') or []:
                     if not ok(c):
                         continue
-                    ak = ai_by.get(c.get('to')) or (p['by'] if p.get('by') in aks and not c.get('to') else None)
+                    ak = ai_by.get(c.get('to')) or (p['by'] if p.get('by') in aks else None)   # 캐릭터 게시물이면 누구 댓글에 단 답글이든 그 캐릭터가
                     if ak:
                         out.setdefault(('mine', fid, p['id'], ak), (p, []))[1].append(c)
                     elif pc_ak:
@@ -2686,7 +2686,7 @@ def make_feed_friends(store, cfg, fdata=None, rec=None, aks=('ai',), as_char=Non
         ids = {c['id'] for c in new}
         cm = []
         for c in (out.get('comments') if isinstance(out.get('comments'), list) else [])[:4]:
-            txt = clip(re.sub(r'\s+', ' ', str((c or {}).get('text') or '')).strip(), 300) if isinstance(c, dict) else ''
+            txt = clip(re.sub(r'(@[\w.가-힣]+)(\s+\1)+(?![\w.가-힣])', r'\1', re.sub(r'\s+', ' ', str((c or {}).get('text') or ''))).strip(), 300) if isinstance(c, dict) else ''
             if txt:
                 to = str(c.get('to') or '').strip().strip('[]')
                 cm.append({'id': new_id('c'), 'by': ak, 'text': txt, 'at': stamp(), 'to': to if to in ids else new[-1]['id']})
