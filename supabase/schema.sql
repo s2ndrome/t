@@ -500,6 +500,33 @@ alter table public.zu_chars enable row level security;
 alter table public.zu_chars add column if not exists use_world boolean not null default false;
 alter table public.zu_chars add column if not exists world_id bigint references public.zu_worlds(id) on delete set null;
 alter table public.zu_chars add column if not exists look text not null default '' check (char_length(look) <= 2000);   -- AI 사진용 고정 외형
+alter table public.zu_chars add column if not exists relations text not null default '' check (char_length(relations) <= 3000);   -- 다른 계정과의 관계 (@아이디)
+alter table public.zu_chars add column if not exists model text not null default '' check (char_length(model) <= 80);           -- 내 키로 쓸 글 모델
+alter table public.zu_chars add column if not exists img_model text not null default '' check (char_length(img_model) <= 80);   -- 내 키로 쓸 사진 모델
+
+-- 내 Google AI 키: 저장만 되고 브라우저로는 절대 다시 안 나감 (일꾼만 읽음)
+create table if not exists public.zu_keys (
+  owner uuid primary key references auth.users(id) on delete cascade,
+  key text not null check (char_length(key) between 20 and 200),
+  updated_at timestamptz not null default now()
+);
+alter table public.zu_keys enable row level security;
+revoke all on public.zu_keys from anon, authenticated;
+create or replace function public.zu_key_set(k text) returns boolean
+language plpgsql security definer set search_path = public as $$
+begin
+  if auth.uid() is null then raise exception 'login'; end if;
+  if coalesce(k, '') = '' then delete from zu_keys where owner = auth.uid(); return false; end if;
+  if k !~ '^[A-Za-z0-9_-]{20,200}$' then raise exception 'bad key'; end if;
+  insert into zu_keys (owner, key) values (auth.uid(), k) on conflict (owner) do update set key = excluded.key, updated_at = now();
+  return true;
+end $$;
+revoke all on function public.zu_key_set(text) from public, anon;
+grant execute on function public.zu_key_set(text) to authenticated;
+create or replace function public.zu_work_key(o uuid) returns text
+language sql stable security definer set search_path = public as $$ select key from zu_keys where owner = o $$;
+revoke all on function public.zu_work_key(uuid) from public, anon, authenticated;
+grant execute on function public.zu_work_key(uuid) to service_role;
 update public.zu_chars set world_id = (select min(id) from public.zu_worlds) where use_world and world_id is null;
 alter table public.zu_chars add column if not exists lang text not null default 'ko' check (char_length(lang) <= 8);   -- 캐릭터가 쓰는 말 (ko 가 아니면 한국어 번역도 같이)
 create table if not exists public.zu_usage (
@@ -522,6 +549,8 @@ create or replace function public.zu_char_get() returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('account', a.id, 'persona', coalesce(c.persona, ''), 'auto_post', coalesce(c.auto_post, true),
     'auto_reply', coalesce(c.auto_reply, true), 'auto_img', coalesce(c.auto_img, false), 'world_id', c.world_id, 'lang', coalesce(c.lang, 'ko'), 'look', coalesce(c.look, ''),
+    'relations', coalesce(c.relations, ''), 'model', coalesce(c.model, ''), 'img_model', coalesce(c.img_model, ''),
+    'has_key', exists(select 1 from zu_keys k where k.owner = auth.uid()),
     'worlds', (select coalesce(jsonb_agg(jsonb_build_object('id', w.id, 'name', w.name) order by w.id), '[]') from zu_worlds w),
     'usage', (select coalesce(jsonb_object_agg(x.kind, x.n), '{}') from (select split_part(u.kind, ':', 1) kind, sum(u.n)::int n from zu_usage u
                where u.owner = auth.uid() and u.day = _zu_day() group by 1) x),
@@ -535,12 +564,14 @@ declare a uuid;
 begin
   select id into a from accounts where owner = auth.uid() and ckey = 'zu-ai';
   if a is null then raise exception 'no char'; end if;
-  insert into zu_chars (account, owner, persona, auto_post, auto_reply, auto_img, world_id, lang, look)
+  insert into zu_chars (account, owner, persona, auto_post, auto_reply, auto_img, world_id, lang, look, relations, model, img_model)
   values (a, auth.uid(), left(coalesce(v->>'persona', ''), 4000), coalesce((v->>'auto_post')::boolean, true),
           coalesce((v->>'auto_reply')::boolean, true), coalesce((v->>'auto_img')::boolean, false),
-          (select id from zu_worlds where id::text = v->>'world_id'), left(coalesce(nullif(v->>'lang', ''), 'ko'), 8), left(coalesce(v->>'look', ''), 2000))
+          (select id from zu_worlds where id::text = v->>'world_id'), left(coalesce(nullif(v->>'lang', ''), 'ko'), 8), left(coalesce(v->>'look', ''), 2000),
+          left(coalesce(v->>'relations', ''), 3000), left(coalesce(v->>'model', ''), 80), left(coalesce(v->>'img_model', ''), 80))
   on conflict (account) do update set persona = excluded.persona, auto_post = excluded.auto_post,
-    auto_reply = excluded.auto_reply, auto_img = excluded.auto_img, world_id = excluded.world_id, lang = excluded.lang, look = excluded.look, updated_at = now();
+    auto_reply = excluded.auto_reply, auto_img = excluded.auto_img, world_id = excluded.world_id, lang = excluded.lang, look = excluded.look,
+    relations = excluded.relations, model = excluded.model, img_model = excluded.img_model, updated_at = now();
 end $$;
 
 -- 일꾼용 (service_role 만)
@@ -548,7 +579,8 @@ create or replace function public.zu_work_list() returns jsonb
 language sql stable security definer set search_path = public as $$
   select coalesce(jsonb_agg(jsonb_build_object('account', a.id, 'owner', a.owner, 'handle', a.handle, 'name', a.name, 'bio', a.bio,
     'persona', coalesce(c.persona, ''), 'auto_post', coalesce(c.auto_post, true), 'auto_reply', coalesce(c.auto_reply, true),
-    'auto_img', coalesce(c.auto_img, false), 'world_id', c.world_id, 'lang', coalesce(c.lang, 'ko'), 'look', coalesce(c.look, ''), 'last_post', c.last_post, 'seen', coalesce(c.seen, a.created_at))), '[]')
+    'auto_img', coalesce(c.auto_img, false), 'world_id', c.world_id, 'lang', coalesce(c.lang, 'ko'), 'look', coalesce(c.look, ''), 'relations', coalesce(c.relations, ''), 'model', coalesce(c.model, ''), 'img_model', coalesce(c.img_model, ''),
+    'has_key', exists(select 1 from zu_keys k where k.owner = a.owner), 'last_post', c.last_post, 'seen', coalesce(c.seen, a.created_at))), '[]')
   from accounts a left join zu_chars c on c.account = a.id where a.ckey = 'zu-ai'
 $$;
 create or replace function public.zu_work_state(o uuid, since timestamptz) returns jsonb
@@ -560,6 +592,7 @@ language plpgsql security definer set search_path = public as $$
 declare lim int; cur int;
 begin
   select n into lim from zu_limits where kind = split_part(k, ':', 1); if lim is null then return false; end if;
+  if split_part(k, ':', 1) <> 'reply' and exists(select 1 from zu_keys where owner = o) then lim := 1000000; end if;
   insert into zu_usage (owner, day, kind, n) values (o, _zu_day(), k, 0) on conflict do nothing;
   update zu_usage set n = n + 1 where owner = o and day = _zu_day() and kind = k and n < lim returning n into cur;
   return cur is not null;
