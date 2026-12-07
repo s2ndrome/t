@@ -3202,7 +3202,15 @@
     function sbBuild() {
         var st = sbSt || {}, my = shareCfg().id, mine = {}, acc = {}, byFid = {}, alias = {}, cmap = {}, nd = {};
         (st.accounts || []).forEach(function (a) { var lk = sbLk(a.ckey); if (lk) mine[a.id] = lk; });
+        var SELF = 'self' + String(st.me || 'x').replace(/[^a-z0-9]/gi, '');          // 내 다른 사이트 계정 묶음 (친구 하나처럼 보여 줌)
+        (st.accounts || []).forEach(function (a) { if (!mine[a.id]) { var p = Object.assign({}, a, { fid: SELF, see: true, seesme: true, own: 1 }); acc[p.id] = p; (byFid[SELF] = byFid[SELF] || []).push(p); } });
         (st.people || []).forEach(function (p) { acc[p.id] = p; (byFid[p.fid] = byFid[p.fid] || []).push(p); });
+        var loc = function (x) { return x.mine && mine[x.account]; };         // 이 앱의 내 계정이 쓴 것
+        (st.posts || []).forEach(function (p) {
+            if (p.mine && !mine[p.account]) p.fid = SELF;
+            (p.comments || []).forEach(function (c) { if (c.mine && !mine[c.account]) c.fid = SELF; });
+            (p.likes || []).forEach(function (l) { if (l.mine && !mine[l.account]) l.fid = SELF; });
+        });
         Object.keys(byFid).forEach(function (g) {          // 계정 이름: 사이트 이름 떼고 (같은 이름이 겹치면 그대로)
             var used = {};
             byFid[g].slice().sort(function (a, b) { return a.ckey < b.ckey ? -1 : 1; }).forEach(function (p) {
@@ -3219,26 +3227,27 @@
             return nd[g];
         };
         Object.keys(byFid).forEach(D);
-        (st.posts || []).forEach(function (p) { (p.comments || []).forEach(function (c) { cmap[c.id] = c.mine && c.lid ? c.lid : c.id; }); });
+        (st.posts || []).forEach(function (p) { (p.comments || []).forEach(function (c) { cmap[c.id] = loc(c) && c.lid ? c.lid : c.id; }); });
         var cm = function (c) { return { id: cmap[c.id], by: alias[c.account], text: c.text, at: c.at, to: c.reply_to ? (cmap[c.reply_to] || c.reply_to) : '' }; };
         var act = function (g, f, pid) { var d = D(g), x = d.acts.filter(function (y) { return y.f === f && y.pid === pid; })[0]; if (!x) { x = { f: f, pid: pid, likes: [], comments: [] }; d.acts.push(x); } return x; };
         (st.posts || []).forEach(function (p) {
-            if (p.mine) {                                  // 내 게시물에 남이 단 댓글 · 마음
+            if (loc(p)) {                                  // 내 게시물에 남이 단 댓글 · 마음
                 var pid = p.lid || p.id;
-                (p.comments || []).forEach(function (c) { if (!c.mine && alias[c.account]) act(c.fid, my, pid).comments.push(cm(c)); });
-                (p.likes || []).forEach(function (l) { if (!l.mine && alias[l.account]) act(l.fid, my, pid).likes.push(alias[l.account]); });
+                (p.comments || []).forEach(function (c) { if (!loc(c) && alias[c.account]) act(c.fid, my, pid).comments.push(cm(c)); });
+                (p.likes || []).forEach(function (l) { if (!loc(l) && alias[l.account]) act(l.fid, my, pid).likes.push(alias[l.account]); });
                 return;
             }
             if (!alias[p.account]) return;
             var q = { id: p.id, by: alias[p.account], at: p.at, text: p.text || '', photo: p.photo_desc || '', img: p.photo ? 'sb:' + p.photo : '', likes: [], comments: [] };
-            (p.comments || []).forEach(function (c) { if (c.mine || !alias[c.account]) return; if (c.fid === p.fid) q.comments.push(cm(c)); else act(c.fid, p.fid, p.id).comments.push(cm(c)); });
-            (p.likes || []).forEach(function (l) { if (l.mine || !alias[l.account]) return; if (l.fid === p.fid) q.likes.push(alias[l.account]); else act(l.fid, p.fid, p.id).likes.push(alias[l.account]); });
+            (p.comments || []).forEach(function (c) { if (loc(c) || !alias[c.account]) return; if (c.fid === p.fid) q.comments.push(cm(c)); else act(c.fid, p.fid, p.id).comments.push(cm(c)); });
+            (p.likes || []).forEach(function (l) { if (loc(l) || !alias[l.account]) return; if (l.fid === p.fid) q.likes.push(alias[l.account]); else act(l.fid, p.fid, p.id).likes.push(alias[l.account]); });
             D(p.fid).posts.push(q);
         });
         var fr = {}, rq = [], out = [], pp = {}, cnt = {}, allMine = {};
         (st.accounts || []).forEach(function (a) { allMine[a.id] = 1; });     // 다른 사이트(t · cotalk · zzunsta) 내 계정으로 한 팔로우도 '팔로잉'
         var who = function (x) { return mine[x.id] ? { id: my } : { sb: 1, id: x.fid, aid: x.id, r: 'sb:' + x.id, name: x.name || '', handle: x.handle || '' }; };
         (st.follows || []).forEach(function (f) {
+            if (allMine[f.follower] && allMine[f.followee]) return;
             var a = acc[f.follower], b = acc[f.followee], ma = mine[f.follower] || allMine[f.follower], mb = mine[f.followee];
             if (ma && b && !allMine[f.followee]) {
                 if (f.status === 'ok') { var x = fr[b.fid] = fr[b.fid] || { sb: 1, id: b.fid, r: 'sb:' + b.fid, b: '', at: f.created_at, acc: {} }; x.acc[alias[b.id]] = 1; }
@@ -3267,6 +3276,10 @@
                 .concat(Object.keys(d.accounts).filter(function (k) { return k !== 'me'; }).map(function (k) { return { own: 1, a: k, ing: 1, fol: 1 }; }));
         });
         sbFr = Object.keys(fr).map(function (g) { var x = fr[g], ks = Object.keys(x.acc); x.on = ks.filter(function (k) { return k !== 'me'; }); x.off = x.acc.me || !(nd[g] && nd[g].accounts.me) ? [] : ['me']; return x; });
+        if (nd[SELF]) {                                   // 내 다른 사이트 계정은 늘 팔로우한 것처럼 (피드에 보임)
+            var sk = Object.keys(nd[SELF].accounts);
+            sbFr = sbFr.filter(function (x) { return x.id !== SELF; }).concat([{ sb: 1, own: 1, id: SELF, r: 'sb:' + SELF, b: '', at: '', acc: {}, on: sk.filter(function (k) { return k !== 'me'; }), off: [] }]);
+        }
         sbRq = rq; sbOutL = out; sbData = nd;
     }
     function sbArm() { if (!sbOn() || !sbSt) return; clearTimeout(sbPushT); sbPushT = setTimeout(sbPush, 2500); }
@@ -4992,6 +5005,15 @@
             fld('song_auto', '오늘의 노래', '아침마다 캐릭터가 실제로 있는 곡을 하나 골라요 (검색해서 확인). 위젯에서 누르면 스포티파이로 열려요. 위젯 편집 → Parameter 에 노래 라고 쓰면 노래만 크게 보여요', 'chk') +
             ((store.song || {}).title ? '<div class="st-state"><b>' + esc(store.song.title + ' — ' + store.song.artist) + '</b><small>' + esc(store.song.say || '') + (store.song.url ? ' · <a href="' + esc(store.song.url) + '" target="_blank" rel="noopener">스포티파이</a>' : '') + '</small></div>' : '') +
             ((store.now || {}).doing ? '<div class="st-state"><b>' + esc(store.now.doing + (store.now.place ? ' · ' + store.now.place : '')) + '</b><small>' + esc(store.now.think || '') + '</small></div>' : '') + '</details>');
+        // 오류 · 버그 제보 (공용 서버로 · 서버 관리자에게 알림)
+        h.push('<details class="card"><summary>오류 · 버그 제보</summary>' +
+            '<p class="desc">어디서 무엇을 했을 때 어떻게 됐는지 적어 주세요. 대화 내용 · 열쇠 · 비밀번호는 적지 마세요.</p>' +
+            '<div class="fld"><textarea id="bugT" rows="5" maxlength="2000" placeholder="예: 인스타에서 디엠을 보냈는데 답장이 안 와요"></textarea></div>' +
+            '<div class="btns"><button class="btn small primary" id="bugGo">보내기</button></div></details>');
+        // 관리자 (서버 주인): 로그인 단위라 어느 프로필 · 어느 앱(t · cotalk · zzunsta)에서도 똑같음
+        var admC = admCache();
+        if (admC && (admC.admin || admC.none)) h.push('<details class="card"><summary>관리자</summary>' +
+            '<p class="desc">서버 관리자 메뉴예요. 제보함과 공용 세계관을 여기서 관리해요.</p><div id="admBox"><p class="desc">확인 중…</p></div></details>');
         // 10. 이 기기
         h.push('<details class="card"><summary>이 기기</summary>' +
             '<p class="desc">저장소: <b>' + esc(Core.repo()) + '</b> · <a href="https://github.com/' + esc(Core.repo()) + '/actions" target="_blank" rel="noopener">Actions 기록 열기</a></p>' +
@@ -5014,6 +5036,7 @@
         setAvatar();
         helpify($('#setBody'));
         iosSettings();
+        bindBugAdm();
         if (window.Theme) Theme.bind(toast);
         if (window.Deco) Deco.bind(toast);
         if (window.Stk) Stk.bind();
@@ -5088,6 +5111,79 @@
                 b.classList.toggle('on', open);
             });
         });
+    }
+    // ---------------------------------------------------------------- 오류 제보 · 관리자 (공용 서버)
+    function admKey() { return 'sb_adm:' + Core.repo(); }
+    function admCache() { try { return JSON.parse(localStorage.getItem(admKey()) || 'null'); } catch (e) { return null; } }
+    function bindBugAdm() {
+        if ($('#bugGo')) $('#bugGo').onclick = async function () {
+            var t = $('#bugT').value.trim(); if (!t) return toast('내용을 적어 주세요');
+            var info = ['t', (document.querySelector('meta[name=build]') || {}).content || '', (navigator.userAgent.match(/(iPhone|iPad|Android|Mac OS X|Windows NT)[^;)]*/) || [''])[0], innerWidth + 'x' + innerHeight].join(' · ');
+            var b = this; b.disabled = true;
+            try {
+                var body = { t: t, site: 't', info: info.slice(0, 300) };
+                if (sbOn()) await sbRpc('report_bug', body);
+                else { var r = await fetch(SB_URL + '/rest/v1/rpc/report_bug', { method: 'POST', headers: { apikey: SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); if (!r.ok) throw new Error('http'); }
+                $('#bugT').value = ''; toast('보냈어요. 고마워요', 2000);
+            } catch (e) { toast('못 보냈어요. 잠시 뒤 다시 해 주세요', 2200); }
+            b.disabled = false;
+        };
+        if (!sbOn()) return;
+        var had = admCache();
+        sbRpc('zu_admin', {}).then(function (r) {
+            if (!r) return;
+            try { localStorage.setItem(admKey(), JSON.stringify(r)); } catch (e) {}
+            var show = !!(r.admin || r.none), was = !!(had && (had.admin || had.none));
+            if (show !== was) { if (!setPage && !$('#settings').hidden) renderSettings(); return; }
+            admFill(r);
+        }).catch(function () { if (had) admFill(had); });
+    }
+    var admReps = null, admWorlds = null;
+    function admFill(r) {
+        var box = $('#admBox'); if (!box) return;
+        var ZU = 'https://s2ndrome.github.io/zzunsta/';
+        if (!r.admin) {
+            box.innerHTML = '<p class="desc">아직 관리자가 없어요. 서버 주인이면 등록하세요 (처음 한 사람만 돼요).</p><div class="btns"><button class="btn small primary" id="admClaim">관리자로 등록</button></div>';
+            $('#admClaim').onclick = async function () {
+                if (!confirm('이 로그인을 서버 관리자로 등록할까요? 한 번 정하면 바꿀 수 없어요')) return;
+                try { var ok = await sbRpc('zu_admin_claim', {}); toast(ok ? '관리자로 등록했어요' : '이미 다른 관리자가 있어요', 2200); localStorage.removeItem(admKey()); bindBugAdm(); } catch (e) { toast('못 했어요', 2000); }
+            };
+            return;
+        }
+        var draw = function () {
+            var l = admReps || [], open = l.filter(function (x) { return !x.done; }).length;
+            box.innerHTML = '<div class="fld"><div class="lbl">제보함 <span class="cnt">' + (admReps ? '새 제보 ' + open + '개' : '불러오는 중…') + '</span></div>' +
+                l.slice(0, 40).map(function (x) {
+                    return '<div class="st-state"' + (x.done ? ' style="opacity:.5"' : '') + '><b>' + esc((x.site || '?') + (x.who ? ' · @' + x.who : '') + ' · ' + new Date(x.at).toLocaleString()) + '</b>' +
+                        '<small style="white-space:pre-wrap">' + esc(x.text) + (x.info ? '\n' + esc(x.info) : '') + '</small>' +
+                        '<div class="btns"><button class="btn small' + (x.done ? '' : ' primary') + '" data-admdone="' + x.id + '">' + (x.done ? '다시 열기' : '처리함') + '</button></div></div>';
+                }).join('') + '</div>' +
+                '<div class="fld"><div class="lbl">공용 세계관 <span class="cnt">' + (admWorlds ? admWorlds.length + '개' : '불러오는 중…') + '</span></div><p class="desc">여러 개 만들 수 있어요. 캐릭터 주인이 zzunsta 캐릭터 설정에서 하나를 고르면 그 세계관 안에서 움직여요.</p>' +
+                (admWorlds || []).map(function (w) {
+                    return '<details class="st-state" data-wid="' + w.id + '"><summary><b>' + esc(w.name) + '</b> <small>캐릭터 ' + (w.used || 0) + '명</small></summary>' +
+                        '<input class="wN" maxlength="40" value="' + esc(w.name) + '"><textarea class="wT" rows="8" maxlength="20000">' + esc(w.text || '') + '</textarea>' +
+                        '<div class="btns"><button class="btn small primary" data-wsave="' + w.id + '">저장</button><button class="btn small danger" data-wdel="' + w.id + '">지우기</button></div></details>';
+                }).join('') +
+                '<details class="st-state" data-wid=""><summary><b>＋ 새 세계관</b></summary><input class="wN" maxlength="40" placeholder="이름 (예: 마법 학교)"><textarea class="wT" rows="8" maxlength="20000" placeholder="세계 · 장소 · 규칙 · 인물 관계 등"></textarea>' +
+                '<div class="btns"><button class="btn small primary" data-wsave="">만들기</button></div></details></div>';
+            $$('[data-wsave]', box).forEach(function (b) { b.onclick = async function () {
+                var d = b.closest('[data-wid]'), n = $('.wN', d).value.trim(); if (!n) return toast('이름을 적어 주세요');
+                b.disabled = true;
+                try { await sbRpc('zu_world_save', { wid: b.dataset.wsave ? Number(b.dataset.wsave) : null, nm: n, t: $('.wT', d).value }); toast('저장했어요'); loadW(); }
+                catch (e) { b.disabled = false; toast('저장을 못 했어요', 2000); }
+            }; });
+            $$('[data-wdel]', box).forEach(function (b) { b.onclick = async function () {
+                if (!confirm('이 세계관을 지울까요? 고른 캐릭터들은 \'안 씀\'이 돼요')) return;
+                try { await sbRpc('zu_world_del', { wid: Number(b.dataset.wdel) }); toast('지웠어요'); loadW(); } catch (e) { toast('못 지웠어요', 2000); }
+            }; });
+            $$('[data-admdone]', box).forEach(function (b) { b.onclick = async function () {
+                var x = (admReps || []).filter(function (y) { return String(y.id) === b.dataset.admdone; })[0]; if (!x) return;
+                try { await sbRpc('zu_report_done', { rid: x.id, v: !x.done }); x.done = !x.done; draw(); } catch (e) { toast('못 바꿨어요'); }
+            }; });
+        };
+        var loadW = function () { sbRpc('zu_worlds_get', {}).then(function (l) { admWorlds = l || []; draw(); }).catch(function () { admWorlds = admWorlds || []; draw(); }); };
+        draw(); loadW();
+        sbRpc('zu_reports', {}).then(function (l) { admReps = l || []; draw(); }).catch(function () { admReps = admReps || []; draw(); });
     }
     // ---------------------------------------------------------------- 아이폰 설정처럼: 목록 → 눌러서 들어가기
     var setPage = null;    // 지금 들어가 있는 항목 이름 (null = 목록)

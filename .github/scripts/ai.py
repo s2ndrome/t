@@ -482,7 +482,8 @@ def lang_rule(cfg):
     n = LANGS[lang]
     return fix_josa(names(cfg, f"언어 (가장 중요)\n- {{ai}}은(는) 메시지 · 편지 · 답글 · 장면을 전부 {n}로만 써. {{user}}이(가) 한국어로 말해도 {n}로 답해.\n"
                       f"- 이 지시문이나 예시가 한국어여도 출력은 {n}. 한국어 단답 예시(응 / ㅇㅇ / ㅋㅋ 같은 것)는 {n}의 자연스러운 채팅 표현으로 바꿔 써.\n"
-                      f"- 사진 표시 (사진: …) 와 [보이스톡] 같은 형식 표시는 그대로 두고, 그 안의 설명만 {n}로 써도 돼."))
+                      f"- 사진 표시 (사진: …) 와 [보이스톡] 같은 형식 표시는 그대로 두고, 그 안의 설명만 {n}로 써도 돼.\n"
+                      f"- 한국어 번역은 앱이 말풍선 밑에 따로 붙여 줘. 그러니 번역을 직접 쓰지 마. 같은 말을 {n}와 한국어로 두 번 쓰거나, 한 줄에 섞지 마."))
 
 
 def system_prompt(cfg, scan=''):
@@ -1313,8 +1314,41 @@ def tr_batch(cfg, texts, how):
     return out
 
 
+HANGUL = re.compile(r'[가-힣ㄱ-ㅎㅏ-ㅣ]')
+FOREIGN = re.compile(r'[A-Za-z\u00c0-\u024f\u3040-\u30ff\u4e00-\u9fff]')
+
+
+def strip_self_tr(cfg, rows):
+    """외국어 캐릭터가 번역을 직접 써 버린 것 정리: 외국어 말풍선 바로 뒤의 한국어 말풍선은 버리고,
+    한 말풍선에 외국어 · 한국어가 섞였으면 한국어 부분을 뺌 (번역은 add_translation 이 따로 붙임)"""
+    if str(cfg.get('lang') or 'ko') == 'ko':
+        return rows
+    special = lambda t: any(x.fullmatch(t) for x in (PHOTO, CALL, STK, SONG_TAG, GIFT)) or TODO_ADD_RE.match(t) or TODO_DONE_RE.match(t)
+    out, prev_fo = [], False
+    for r in rows:
+        t = r.get('text') or ''
+        if not t or special(t) or r.get('img') or r.get('audio') or r.get('video'):
+            out.append(r); prev_fo = False; continue
+        ko, fo = len(HANGUL.findall(t)), len(FOREIGN.findall(t))
+        if ko and fo >= 8 and ko >= 4:                 # 섞임 → 낱말 단위로 한국어 낱말 빼기
+            toks = t.split()
+            cls = ['k' if HANGUL.search(w) else 'f' if FOREIGN.search(w) else '' for w in toks]
+            for i in range(len(cls)):                  # 숫자 · 기호만 있는 낱말은 뒤(없으면 앞) 낱말을 따라감
+                if not cls[i]:
+                    cls[i] = next((c for c in cls[i + 1:] if c), next((c for c in reversed(cls[:i]) if c), 'f'))
+            keep = ' '.join(w for w, c in zip(toks, cls) if c == 'f').strip()
+            if len(FOREIGN.findall(keep)) >= 3:
+                r = dict(r, text=keep)
+            out.append(r); prev_fo = True; continue
+        if ko > fo and prev_fo:                        # 바로 앞 외국어 말풍선의 번역 → 버림
+            continue
+        out.append(r); prev_fo = fo > ko
+    return out
+
+
 def add_translation(cfg, rows):
     """외국어 말풍선에 한국어 번역(r['tr'])을 붙임. 실패해도 답장은 그대로 (번역만 빠짐)"""
+    rows[:] = strip_self_tr(cfg, rows)
     if not cfg.get('translate'):
         return rows
     todo = [r for r in rows if r.get('text') and not PHOTO.fullmatch(r['text']) and not CALL.fullmatch(r['text']) and not STK.fullmatch(r['text']) and not SONG_TAG.fullmatch(r['text']) and not GIFT.fullmatch(r['text']) and not TODO_ADD_RE.match(r['text']) and not TODO_DONE_RE.match(r['text'])

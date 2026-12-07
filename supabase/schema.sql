@@ -469,6 +469,15 @@ create table if not exists public.zu_world (
   updated_at timestamptz not null default now()
 );
 alter table public.zu_world enable row level security;
+create table if not exists public.zu_worlds (            -- 공용 세계관 여러 개 (관리자만 만들고 고침)
+  id bigserial primary key,
+  name text not null check (char_length(name) between 1 and 40),
+  text text not null default '' check (char_length(text) <= 20000),
+  updated_at timestamptz not null default now()
+);
+alter table public.zu_worlds enable row level security;
+insert into public.zu_worlds (name, text) select '기본 세계관', w.text from public.zu_world w
+  where length(w.text) > 0 and not exists (select 1 from public.zu_worlds);
 
 create table if not exists public.zu_chars (
   account uuid primary key references public.accounts(id) on delete cascade,
@@ -484,6 +493,8 @@ create table if not exists public.zu_chars (
 );
 alter table public.zu_chars enable row level security;
 alter table public.zu_chars add column if not exists use_world boolean not null default false;
+alter table public.zu_chars add column if not exists world_id bigint references public.zu_worlds(id) on delete set null;
+update public.zu_chars set world_id = (select min(id) from public.zu_worlds) where use_world and world_id is null;
 create table if not exists public.zu_usage (
   owner uuid not null references auth.users(id) on delete cascade,
   day date not null,
@@ -502,8 +513,8 @@ create or replace function public._zu_day() returns date language sql stable as 
 create or replace function public.zu_char_get() returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('account', a.id, 'persona', coalesce(c.persona, ''), 'auto_post', coalesce(c.auto_post, true),
-    'auto_reply', coalesce(c.auto_reply, true), 'auto_img', coalesce(c.auto_img, false), 'use_world', coalesce(c.use_world, false),
-    'world', exists (select 1 from zu_world w where length(w.text) > 0),
+    'auto_reply', coalesce(c.auto_reply, true), 'auto_img', coalesce(c.auto_img, false), 'world_id', c.world_id,
+    'worlds', (select coalesce(jsonb_agg(jsonb_build_object('id', w.id, 'name', w.name) order by w.id), '[]') from zu_worlds w),
     'usage', (select coalesce(jsonb_object_agg(u.kind, u.n), '{}') from zu_usage u where u.owner = auth.uid() and u.day = _zu_day()),
     'limits', (select coalesce(jsonb_object_agg(l.kind, l.n), '{}') from zu_limits l))
   from accounts a left join zu_chars c on c.account = a.id
@@ -515,11 +526,12 @@ declare a uuid;
 begin
   select id into a from accounts where owner = auth.uid() and ckey = 'zu-ai';
   if a is null then raise exception 'no char'; end if;
-  insert into zu_chars (account, owner, persona, auto_post, auto_reply, auto_img, use_world)
+  insert into zu_chars (account, owner, persona, auto_post, auto_reply, auto_img, world_id)
   values (a, auth.uid(), left(coalesce(v->>'persona', ''), 4000), coalesce((v->>'auto_post')::boolean, true),
-          coalesce((v->>'auto_reply')::boolean, true), coalesce((v->>'auto_img')::boolean, false), coalesce((v->>'use_world')::boolean, false))
+          coalesce((v->>'auto_reply')::boolean, true), coalesce((v->>'auto_img')::boolean, false),
+          (select id from zu_worlds where id::text = v->>'world_id'))
   on conflict (account) do update set persona = excluded.persona, auto_post = excluded.auto_post,
-    auto_reply = excluded.auto_reply, auto_img = excluded.auto_img, use_world = excluded.use_world, updated_at = now();
+    auto_reply = excluded.auto_reply, auto_img = excluded.auto_img, world_id = excluded.world_id, updated_at = now();
 end $$;
 
 -- 일꾼용 (service_role 만)
@@ -527,7 +539,7 @@ create or replace function public.zu_work_list() returns jsonb
 language sql stable security definer set search_path = public as $$
   select coalesce(jsonb_agg(jsonb_build_object('account', a.id, 'owner', a.owner, 'handle', a.handle, 'name', a.name, 'bio', a.bio,
     'persona', coalesce(c.persona, ''), 'auto_post', coalesce(c.auto_post, true), 'auto_reply', coalesce(c.auto_reply, true),
-    'auto_img', coalesce(c.auto_img, false), 'use_world', coalesce(c.use_world, false), 'last_post', c.last_post, 'seen', coalesce(c.seen, a.created_at))), '[]')
+    'auto_img', coalesce(c.auto_img, false), 'world_id', c.world_id, 'last_post', c.last_post, 'seen', coalesce(c.seen, a.created_at))), '[]')
   from accounts a left join zu_chars c on c.account = a.id where a.ckey = 'zu-ai'
 $$;
 create or replace function public.zu_work_state(o uuid, since timestamptz) returns jsonb
@@ -611,27 +623,44 @@ create or replace function public.zu_reports_notify() returns int      -- 알림
 language sql security definer set search_path = public as $$
   with x as (update reports set notified = true where not notified returning 1) select count(*)::int from x
 $$;
-create or replace function public.zu_world_get() returns jsonb
+drop function if exists public.zu_world_get();
+drop function if exists public.zu_world_set(text);
+drop function if exists public.zu_work_world();
+create or replace function public.zu_worlds_get() returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 begin
   if not _is_admin(auth.uid()) then raise exception 'not admin'; end if;
-  return (select jsonb_build_object('text', coalesce(max(text), ''), 'at', max(updated_at)) from zu_world);
+  return (select coalesce(jsonb_agg(jsonb_build_object('id', w.id, 'name', w.name, 'text', w.text, 'at', w.updated_at,
+    'used', (select count(*) from zu_chars c where c.world_id = w.id)) order by w.id), '[]') from zu_worlds w);
 end $$;
-create or replace function public.zu_world_set(t text) returns void
+create or replace function public.zu_world_save(wid bigint, nm text, t text) returns bigint
+language plpgsql security definer set search_path = public as $$
+declare r bigint;
+begin
+  if not _is_admin(auth.uid()) then raise exception 'not admin'; end if;
+  if wid is null then
+    insert into zu_worlds (name, text) values (left(trim(nm), 40), left(coalesce(t, ''), 20000)) returning id into r;
+  else
+    update zu_worlds set name = left(trim(nm), 40), text = left(coalesce(t, ''), 20000), updated_at = now() where id = wid returning id into r;
+  end if;
+  return r;
+end $$;
+create or replace function public.zu_world_del(wid bigint) returns void
 language plpgsql security definer set search_path = public as $$
 begin
   if not _is_admin(auth.uid()) then raise exception 'not admin'; end if;
-  insert into zu_world (id, text, updated_at) values (1, left(coalesce(t, ''), 20000), now())
-  on conflict (id) do update set text = excluded.text, updated_at = now();
+  delete from zu_worlds where id = wid;
 end $$;
-create or replace function public.zu_work_world() returns text
-language sql stable security definer set search_path = public as $$ select coalesce((select text from zu_world where id = 1), '') $$;
-revoke all on function public._is_admin(uuid), public.zu_reports_notify(), public.zu_work_world() from public, anon, authenticated;
-grant execute on function public.zu_reports_notify(), public.zu_work_world() to service_role;
+create or replace function public.zu_work_worlds() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_object_agg(id::text, jsonb_build_object('name', name, 'text', text)), '{}') from zu_worlds
+$$;
+revoke all on function public._is_admin(uuid), public.zu_reports_notify(), public.zu_work_worlds() from public, anon, authenticated;
+grant execute on function public.zu_reports_notify(), public.zu_work_worlds() to service_role;
 revoke all on function public.zu_admin(), public.zu_admin_claim(), public.zu_reports(), public.zu_report_done(bigint, boolean),
-  public.zu_world_get(), public.zu_world_set(text) from public, anon;
+  public.zu_worlds_get(), public.zu_world_save(bigint, text, text), public.zu_world_del(bigint) from public, anon;
 grant execute on function public.zu_admin(), public.zu_admin_claim(), public.zu_reports(), public.zu_report_done(bigint, boolean),
-  public.zu_world_get(), public.zu_world_set(text) to authenticated;
+  public.zu_worlds_get(), public.zu_world_save(bigint, text, text), public.zu_world_del(bigint) to authenticated;
 revoke all on function public.report_bug(text, text, text) from public;
 grant execute on function public.report_bug(text, text, text) to anon, authenticated;
 
