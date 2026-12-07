@@ -1528,3 +1528,81 @@ span.rw-av { display: grid; place-items: center; background: #dfe9f1; color: #5d
 
 /* iOS 키보드: 화면이 밀려 올라가도 시트(댓글 · 설정 창)가 보이는 영역에 맞게 */
 .sheet { top: var(--app-top, 0px); }
+
+/* ================================================================ PC 화면 (body.pc) */
+body.pc { background: #e9eef3; }
+body.pc #app { max-width: none; width: 100%; flex-direction: row; box-shadow: none; transform: none; height: 100vh; }
+body.pc #app > .view { min-width: 0; order: 1; }
+body.pc #tabs { order: -1; flex: none; width: 200px; flex-direction: column; border-top: 0; border-right: 1px solid var(--line); padding: 14px 10px; gap: 2px; background: rgba(247, 248, 250, .96); transition: width .2s; }
+body.pc #tabs[hidden] { display: none; }
+body.pc #tabs button { flex: none; flex-direction: row; justify-content: flex-start; gap: 10px; padding: 7px 10px; border-radius: 10px; font-size: 14px; color: var(--text); white-space: nowrap; overflow: hidden; }
+body.pc #tabs button span { font-size: 14px; }
+body.pc #tabs button.on { background: #fff; box-shadow: 0 0 0 1px var(--line); font-weight: 600; }
+body.pc #tabs button:hover:not(.on) { background: rgba(0, 0, 0, .04); }
+body.pc #tabs i { width: 28px; height: 28px; flex: none; }
+body.pc #tabs .badge { position: static; margin-left: 4px; }
+body.pc .pc-kb { margin-left: auto; font: 11px system-ui, sans-serif; color: #98a2ad; }
+body.pc .pc-me { display: flex; align-items: center; gap: 8px; padding: 4px 8px 14px; white-space: nowrap; overflow: hidden; }
+body.pc .pc-meav { flex: none; width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center; background: linear-gradient(135deg, #bfe0f2, #8fbfdd); color: #fff; font-size: 13px; font-weight: 700; }
+body.pc .pc-me b { font-size: 14px; }
+body.pc #tabs .pc-slim { margin-top: auto; color: #6b7785; }
+.pc-ham { width: 28px; height: 28px; flex: none; background: linear-gradient(currentColor, currentColor) center 9px / 16px 1.6px no-repeat, linear-gradient(currentColor, currentColor) center 14px / 16px 1.6px no-repeat, linear-gradient(currentColor, currentColor) center 19px / 16px 1.6px no-repeat; }
+body.pc.pc-slim #tabs { width: 64px; }
+body.pc.pc-slim #tabs button span, body.pc.pc-slim .pc-kb, body.pc.pc-slim .pc-me b { display: none; }
+body:not(.pc) .pc-meet, body:not(.pc) .pc-rpb, body:not(.pc) .pc-div, body:not(.pc) .pc-panel, body:not(.pc) .pc-punfold, body:not(.pc) .pc-me, body:not(.pc) #tabs .pc-slim, body:not(.pc) .pc-kb { display: none !important; }
+/* 카톡 */
+body.pc #roomBack { display: none; }
+body.pc #chat { order: 1; flex: 1; border-right: 1px solid var(--line); }
+body.pc .pc-meet { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 5px 11px; font-size: 13px; color: var(--text); white-space: nowrap; align-self: center; }
+body.pc .pc-meet:hover { background: #fff8e6; }
+body.pc .pc-meet.on { background: #6b4f2a; border-color: #6b4f2a; color: #fff; }
+/* 만나는 중: 카톡 | 행동 */
+.pc-div { display: none; }
+body.pc.pc-split .pc-div { display: block; order: 2; flex: none; width: 7px; margin: 0 -3px; z-index: 3; cursor: col-resize; position: relative; }
+body.pc.pc-split .pc-div::after { content: ""; position: absolute; left: 1px; top: 50%; width: 5px; height: 38px; margin-top: -19px; border-radius: 3px; background: #c9d2db; }
+body.pc.pc-split .pc-div:hover::after, body.pc-drag .pc-div::after { background: #8fa3b6; }
+body.pc-drag { cursor: col-resize; user-select: none; }
+body.pc.pc-split #chat { flex: var(--pc-ratio, .5) 1 0; }
+body.pc.pc-split #rp { order: 3; flex: calc(1 - var(--pc-ratio, .5)) 1 0; border-left: 3px solid #d9c6a7; }
+body.pc.pc-split.pc-wide #chat { flex: 0 0 340px; }
+body.pc.pc-split.pc-wide #rp { flex: 1 1 0; }
+body.pc .pc-rpb { display: none; margin-left: auto; gap: 6px; }
+body.pc.pc-split .pc-rpb { display: flex; }
+body.pc .pc-rpb button { border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 5px 11px; font-size: 13px; color: var(--text); }
+body.pc.pc-split .rp-top #rpMenu { margin-left: 6px; }
+body.pc #rp .rp-list { font-size: 15.5px; }
+/* 오른쪽 캐릭터 패널 */
+.pc-panel, .pc-punfold { display: none; }
+body.pc.pc-chat:not(.pc-split):not(.pc-fold) .pc-panel { display: flex; order: 5; flex: none; width: 300px; flex-direction: column; background: #fff; min-height: 0; }
+body.pc.pc-chat.pc-fold:not(.pc-split) .pc-punfold { display: block; order: 5; flex: none; width: 34px; border: 0; border-left: 1px solid var(--line); background: #fff; color: #6b7785; font-size: 15px; padding-top: 14px; align-self: stretch; text-align: center; vertical-align: top; }
+.pc-ptabs { display: flex; border-bottom: 1px solid var(--line); flex: none; }
+.pc-ptabs button { flex: 1; border: 0; background: none; padding: 13px 0 11px; font-size: 13.5px; color: #8a96a3; border-bottom: 2px solid transparent; }
+.pc-ptabs button.on { color: var(--text); font-weight: 600; border-bottom-color: var(--text); }
+.pc-ptabs .pc-pfold { flex: none; width: 40px; font-size: 14px; }
+.pc-pbody { flex: 1; overflow-y: auto; padding: 18px 18px 24px; display: flex; flex-direction: column; gap: 14px; font-size: 13.5px; color: var(--text); }
+.pc-who { text-align: center; }
+.pc-av { width: 76px; height: 76px; border-radius: 26px; object-fit: cover; display: block; margin: 0 auto 8px; }
+.pc-who b { display: block; font-size: 16px; }
+.pc-who small { color: #8a96a3; font-size: 12px; }
+.pc-pbody small { display: block; color: #8a96a3; font-size: 12px; margin-bottom: 5px; }
+.pc-card { background: #f2f8fc; border: 1px solid #dbe8f1; border-radius: 12px; padding: 12px 14px; }
+.pc-card b { display: block; font-size: 15px; margin-bottom: 4px; }
+.pc-card p { margin: 0; line-height: 1.55; color: #3d4752; }
+.pc-card em { display: inline-block; margin-top: 8px; font-style: normal; font-size: 12px; background: #fff; border: 1px solid #dbe8f1; border-radius: 99px; padding: 2px 9px; }
+.pc-mem { white-space: pre-wrap; font-size: 13px; }
+.pc-miss i { display: block; height: 6px; border-radius: 3px; background: #eef1f4; overflow: hidden; }
+.pc-miss i b { display: block; height: 100%; background: #ff7aa0; border-radius: 3px; }
+.pc-song a, .pc-song > div { display: block; text-decoration: none; color: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; }
+.pc-song a:hover { background: #f7fafc; }
+.pc-song b { display: block; font-size: 14px; }
+.pc-song span { font-size: 12px; color: #8a96a3; }
+.pc-song p, .pc-st p { margin: 6px 0 0; color: #4b5563; line-height: 1.5; }
+/* 다른 화면은 가운데 너무 넓지 않게 */
+body.pc #letters, body.pc #letterView, body.pc #todo, body.pc #feed, body.pc #settings { align-items: stretch; }
+body.pc #feed > *, body.pc #settings > *, body.pc #letters > *, body.pc #letterView > *, body.pc #todo > * { width: 100%; max-width: 640px; margin-left: auto; margin-right: auto; }
+body.pc #chat .top.room { grid-template-columns: auto 1fr auto; padding: 10px 16px 6px; }
+body.pc #chat .top.room .title-wrap { grid-column: 1; justify-self: start; }
+body.pc #chat .top.room .acts { grid-column: 3; }
+body.pc .top.room .title { max-width: 30vw; }
+body.pc #tabs .pc-ham { background: none; display: grid; place-items: center; font-style: normal; font-size: 17px; }
+body.pc #tabs .pc-ham::before { content: "☰"; }

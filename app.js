@@ -256,6 +256,7 @@
         if (name === 'todo') renderTodo();
         if (name === 'feed') renderFeed();
         if (name === 'settings') { setPage = restorePage || null; restorePage = null; renderSettings(); }
+        pcAfter(name);
         saveView();
     }
     $$('#tabs button').forEach(function (b) {
@@ -4469,6 +4470,107 @@
         catch (e) { Core.token(''); Core.keyText(''); return; }
         ['chat_fs', 'seen_at', 'push_preview'].forEach(function (k) { try { var v = localStorage.getItem(k); if (v && !Core.ls(k)) Core.ls(k, v); } catch (e) {} });
     }
+
+    // ---------------------------------------------------------------- PC 화면 (넓은 창 + 마우스): 왼쪽 메뉴 · 가운데 카톡 · 오른쪽 캐릭터 패널, 만나기 = 카톡 | 행동 나란히
+    var PCQ = matchMedia('(min-width: 1100px) and (pointer: fine)');
+    var pcOpt = (function () { try { return JSON.parse(localStorage.getItem('pc_opt') || '{}') || {}; } catch (e) { return {}; } })();
+    function pcSave() { try { localStorage.setItem('pc_opt', JSON.stringify(pcOpt)); } catch (e) {} }
+    function pcOn() { return document.body.classList.contains('pc'); }
+    function pcBuild() {
+        if ($('#pcPanel')) return;
+        var nav = $('#tabs'), keys = { chat: 1, rp: 2, letters: 3, feed: 4, settings: ',' };
+        $$('#tabs button').forEach(function (b) { var k = keys[b.dataset.tab]; if (k != null && !b.querySelector('.pc-kb')) b.insertAdjacentHTML('beforeend', '<kbd class="pc-kb">' + (navigator.platform.indexOf('Mac') >= 0 ? '⌘' : 'Ctrl ') + k + '</kbd>'); });
+        nav.insertAdjacentHTML('afterbegin', '<div class="pc-me" id="pcMe"></div>');
+        nav.insertAdjacentHTML('beforeend', '<button type="button" class="pc-slim" id="pcSlim"><i class="pc-ham"></i><span>메뉴 접기</span></button>');
+        $('#pcSlim').onclick = function () { pcOpt.slim = !pcOpt.slim; pcSave(); pcApply(); };
+        // 카톡 머리: 만나기
+        var acts = $('#chat .top.room .acts');
+        acts.insertAdjacentHTML('afterbegin', '<button type="button" class="pc-meet" id="pcMeet">만나기</button>');
+        $('#pcMeet').onclick = function () { pcMeet(!pcOpt.split); };
+        // 행동 머리: 크게 · 헤어지기
+        $('#rp .rp-top').insertAdjacentHTML('beforeend', '<span class="pc-rpb"><button type="button" id="pcWide">크게</button><button type="button" id="pcLeave">헤어지기</button></span>');
+        $('#pcWide').onclick = function () { pcOpt.wide = !pcOpt.wide; pcSave(); pcApply(); };
+        $('#pcLeave').onclick = function () { pcMeet(false); };
+        // 경계선 · 패널
+        $('#rp').insertAdjacentHTML('beforebegin', '<div class="pc-div" id="pcDiv" title="끌어서 비율 바꾸기 · 두 번 누르면 반반"></div>');
+        $('#app').insertAdjacentHTML('beforeend', '<aside class="pc-panel" id="pcPanel"><nav class="pc-ptabs"><button type="button" data-pt="now">지금</button><button type="button" data-pt="mem">기억</button>' +
+            '<button type="button" class="pc-pfold" id="pcFold" title="패널 접기">⇥</button></nav><div class="pc-pbody" id="pcPBody"></div></aside>' +
+            '<button type="button" class="pc-punfold" id="pcUnfold" title="패널 펴기">⇤</button>');
+        $('#pcFold').onclick = function () { pcOpt.fold = true; pcSave(); pcApply(); };
+        $('#pcUnfold').onclick = function () { pcOpt.fold = false; pcSave(); pcApply(); };
+        $$('#pcPanel [data-pt]').forEach(function (b) { b.onclick = function () { pcOpt.pt = b.dataset.pt; pcSave(); pcPanel(); }; });
+        var dv = $('#pcDiv');
+        dv.addEventListener('pointerdown', function (e) {
+            e.preventDefault(); dv.setPointerCapture(e.pointerId); document.body.classList.add('pc-drag');
+            var box = $('#app').getBoundingClientRect(), left = $('#chat').getBoundingClientRect().left, right = $('#rp').getBoundingClientRect().right;
+            var mv = function (ev) { var r = (ev.clientX - left) / (right - left); pcOpt.ratio = Math.min(.75, Math.max(.25, r)); pcOpt.wide = false; pcApply(); };
+            var up = function () { dv.removeEventListener('pointermove', mv); dv.removeEventListener('pointerup', up); document.body.classList.remove('pc-drag'); pcSave(); };
+            dv.addEventListener('pointermove', mv); dv.addEventListener('pointerup', up);
+        });
+        dv.addEventListener('dblclick', function () { pcOpt.ratio = .5; pcOpt.wide = false; pcSave(); pcApply(); });
+        document.addEventListener('keydown', function (e) {
+            if (!pcOn() || !(e.metaKey || e.ctrlKey) || e.altKey) return;
+            var m = { '1': 'chat', '2': 'rp', '3': 'letters', '4': 'feed', ',': 'settings' }[e.key];
+            if (m) { e.preventDefault(); var b = $('#tabs [data-tab=' + m + ']'); if (b) b.click(); return; }
+            if (e.key === 'm' || e.key === 'M') { e.preventDefault(); pcMeet(!pcOpt.split); }
+        });
+    }
+    function pcMeet(on) {
+        pcOpt.split = !!on; pcSave();
+        if (on) { show('chat'); rpBottom(); setTimeout(function () { $('#rpIn').focus(); }, 50); } else if (tab === 'rp') show('chat'); else pcApply();
+    }
+    function pcApply() {
+        var b = document.body, pc = PCQ.matches && tab !== 'setup';
+        b.classList.toggle('pc', pc);
+        if (!pc) { b.classList.remove('pc-split', 'pc-slim', 'pc-fold', 'pc-wide'); return; }
+        pcBuild();
+        var two = pcOpt.split && (tab === 'chat' || tab === 'rp');
+        b.classList.toggle('pc-split', two);
+        b.classList.toggle('pc-slim', !!pcOpt.slim);
+        b.classList.toggle('pc-fold', !!pcOpt.fold);
+        b.classList.toggle('pc-wide', two && !!pcOpt.wide);
+        b.classList.toggle('pc-chat', tab === 'chat' || two);
+        $('#app').style.setProperty('--pc-ratio', String(pcOpt.ratio || .5));
+        $('#tabs').hidden = tab === 'setup';
+        $('#pcMeet').classList.toggle('on', !!pcOpt.split); $('#pcMeet').textContent = pcOpt.split ? '만나는 중' : '만나기';
+        $('#pcWide').textContent = pcOpt.wide ? '반반' : '크게';
+        $('#pcSlim span').textContent = pcOpt.slim ? '메뉴 펴기' : '메뉴 접기';
+        $$('#tabs button[data-tab]').forEach(function (x) { x.classList.toggle('on', x.dataset.tab === (two ? 'chat' : tab === 'rooms' ? 'chat' : tab === 'letterView' || tab === 'todo' ? 'letters' : tab)); });
+        if (two) { $('#chat').hidden = false; $('#rp').hidden = false; $('#rooms').hidden = true; }
+        else { if (tab !== 'rp') $('#rp').hidden = true; if (tab !== 'chat') $('#chat').hidden = true; }
+        $('#pcMe').innerHTML = '<span class="pc-meav">' + esc(String(C('user_name') || '나').trim()[0] || '나') + '</span><b>' + esc(C('user_name') || '나') + '</b>';
+        pcPanel();
+    }
+    function pcAfter(name) {
+        if (!PCQ.matches) return;
+        if (name === 'rooms') { show('chat'); return; }        // PC 는 방 목록 없이 바로 카톡
+        if (pcOpt.split && name === 'rp') { tab = 'rp'; $('#chat').hidden = false; renderChat(); scrollBottom(); }
+        if (pcOpt.split && name === 'chat') { $('#rp').hidden = false; renderRp(); rpBottom(); }
+        pcApply();
+    }
+    function pcPanel() {
+        var el = $('#pcPBody'); if (!el || !pcOn()) return;
+        var pt = pcOpt.pt || 'now', n = store.now || {}, sg = store.song || {}, nm = C('ai_name') || 'AI';
+        $$('#pcPanel [data-pt]').forEach(function (b) { b.classList.toggle('on', b.dataset.pt === pt); });
+        var since = String(C('anniv') || '').trim() || (store.chat && store.chat[0] ? store.chat[0].at.slice(0, 10) : ''), dd = 0;
+        if (since) { dd = Math.floor((Date.now() - new Date(since + 'T00:00:00').getTime()) / 864e5) + 1; }
+        var last = (store.chat || []).filter(function (m) { return m.role !== 'user'; }).slice(-1)[0];
+        var h = '<div class="pc-who"><img class="pc-av" src="' + esc(avURL || 'theme/profile.png') + '" alt=""><b>' + esc(nm) + '</b><small>' +
+            [dd > 0 ? 'D+' + dd : '', last ? '마지막 대화 ' + whenLabel(last.at) : ''].filter(Boolean).map(esc).join(' · ') + '</small></div>';
+        if (pt === 'mem') {
+            var mem = ((store.memory || {}).summary || '').trim();
+            h += '<div class="pc-card"><small>' + esc(nm) + '이(가) 기억하는 것</small><p class="pc-mem">' + (mem ? esc(mem) : '아직 정리된 기억이 없어요') + '</p></div>';
+        } else {
+            h += n.doing ? '<div class="pc-card pc-now"><small>지금 ' + esc(nm) + '은(는)</small><b>' + esc(n.doing + (n.place ? ' · ' + n.place : '')) + '</b>' + (n.think ? '<p>“' + esc(n.think) + '”</p>' : '') + (n.mood ? '<em>' + esc(n.mood) + '</em>' : '') + '</div>'
+                : '<div class="pc-card"><small>지금</small><p>' + esc(statusText() || '아직 정해진 “지금”이 없어요 (설정 → 위젯에서 켜기)') + '</p></div>';
+            if (n.miss != null) h += '<div class="pc-miss"><small>보고 싶은 정도</small><i><b style="width:' + Math.max(0, Math.min(100, +n.miss || 0)) + '%"></b></i></div>';
+            if (sg.title) h += '<div class="pc-song"><small>오늘의 노래</small>' + (sg.url ? '<a href="' + esc(sg.url) + '" target="_blank" rel="noopener">' : '<div>') +
+                '<b>' + esc(sg.title) + '</b><span>' + esc(sg.artist || '') + (sg.url ? ' · 눌러서 스포티파이' : '') + '</span>' + (sg.url ? '</a>' : '</div>') + (sg.say ? '<p>“' + esc(sg.say) + '”</p>' : '') + '</div>';
+            if (statusText() && n.doing) h += '<div class="pc-st"><small>상태메시지</small><p>' + esc(statusText()) + '</p></div>';
+        }
+        el.innerHTML = h;
+    }
+    PCQ.addEventListener('change', function () { pcApply(); if (!PCQ.matches) show(tab); });
     Core.restoreAuth().then(migrateOld).then(function () {
         if (!Core.token() || !Core.keyText()) startSetup(); else enter();
     });
