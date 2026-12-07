@@ -3086,7 +3086,7 @@
         var s = sbSess(); if (!s) return null;
         if (Date.now() < s.exp - 60000) return s.at;
         var r = await fetch(SB_URL + '/auth/v1/token?grant_type=refresh_token', { method: 'POST', headers: { apikey: SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: s.rt }) });
-        if (r.status === 400 || r.status === 401) { sbSave(null); sbErr = 'login'; return null; }      // 로그인이 풀림 → 다시 로그인
+        if (r.status === 400 || r.status === 401) { sbSave(null); sbErr = 'login'; toast('공용 서버 로그인이 풀렸어요. 다시 로그인해 주세요', 3500); return null; }      // 로그인이 풀림 → 다시 로그인
         if (!r.ok) throw sbE('net', r.status);
         var j = await r.json(); sbSave({ at: j.access_token, rt: j.refresh_token, exp: Date.now() + (+j.expires_in || 3600) * 1000 });
         return j.access_token;
