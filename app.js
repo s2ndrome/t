@@ -25,7 +25,7 @@
         max_bubbles: 4, one_sentence: false, max_chat_replies_per_day: 60, max_letter_replies: 5,
         memory_every: 40, memory_chars: 600, history: 30, history_days: 3, lore_scan: 8, lore_budget: 4000,
         provider: 'vertex', vertex_location: 'global', youtube: true, youtube_minutes: 10,
-        feed_auto: true, feed_img: false, feed_img_models: '', feed_look: '', feed_refs: [], chat_img: false,
+        feed_auto: true, feed_img: false, feed_img_models: '', feed_look: '', feed_refs: [], chat_img: false, img_note: '', user_look: '',
         nudge: false, nudge_hours: 6, nudge_quiet: '0-8', nudge_max: 2, nudge_mode: 'gap', nudge_per_day: 3, short_style: 'some', status_auto: true,
         short_every: 10, short_count: 12, short_chars: 150, web_search: false, safety: 'off',
         call_model: 'gemini-3.8-live', call_voice: 'Charon', call_ai: 'some', call_note: '', call_captions: true, call_provider: 'auto', call_location: 'us-central1', eleven_agent: '', eleven_voice: '', call_face: 'same',
@@ -740,7 +740,7 @@
     });
     $('#btnPhoto').onclick = function () {
         var r = this.getBoundingClientRect();
-        menu(r.left, r.top - (payOn() ? 284 : 240), [['사진', function () { $('#photoIn').click(); }, 'image'], ['동영상', function () { $('#videoIn').click(); }, 'video'], ['음성 파일', function () { $('#audioIn').click(); }, 'mic'], ['노래', songSend, 'music']].concat([['선물하기', giftSend, 'gift']]).concat(payOn() ? [['송금', paySend, 'won']] : []));
+        menu(r.left, r.top - (payOn() ? 328 : 284), [['사진', function () { $('#photoIn').click(); }, 'image'], ['AI로 사진 만들기', aiPhotoSend, 'image'], ['동영상', function () { $('#videoIn').click(); }, 'video'], ['음성 파일', function () { $('#audioIn').click(); }, 'mic'], ['노래', songSend, 'music']].concat([['선물하기', giftSend, 'gift']]).concat(payOn() ? [['송금', paySend, 'won']] : []));
     };
     $('#audioIn').onchange = function () { var f = this.files[0]; this.value = ''; if (f) sendAudio(f); };
     $('#photoIn').onchange = function () { var f = this.files[0]; this.value = ''; if (f) sendPhoto(f); };
@@ -953,6 +953,44 @@
         } catch (e) { toast('재생하지 못했어요'); }
     }
 
+    // 내 사진을 AI로 (나노바나나) — 채팅 보내기 · 게시물 올리기에서. 설정의 내 외형 · 사진 주의사항 · 세계관을 같이 써요
+    var aimLast = null, aimBusy = false;
+    function aiPhotoBox(box, use) {
+        box.innerHTML = '<div class="aim"><textarea id="aimDesc" rows="3" maxlength="600" placeholder="어떤 사진? 예: 퇴근길 버스 창밖으로 보이는 노을"></textarea>' +
+            '<label class="aim-me"><input type="checkbox" id="aimMe"> 나도 사진에 나와요 (셀카 · 누가 찍어 준 사진)</label>' +
+            '<div class="aim-out" id="aimOut" hidden></div>' +
+            '<div class="aim-btns"><button type="button" class="btn small" id="aimGo">만들기</button><button type="button" class="btn small primary" id="aimUse" hidden>이 사진 쓰기</button></div>' +
+            '<p class="desc">1분쯤 걸려요. 설정의 ‘AI 사진 주의사항’ · ‘내 외형’ · 메인 프롬프트 · 세계관에 맞게 만들어요.</p></div>';
+        var show = function (r) {
+            var o = $('#aimOut', box); o.hidden = false; o.innerHTML = '<img alt="">';
+            Core.imageURL(r.path).then(function (u) { $('img', o).src = u; r.url = u; }).catch(function () {});
+            $('#aimUse', box).hidden = false; $('#aimGo', box).textContent = '다시 만들기';
+        };
+        if (aimLast) { $('#aimDesc', box).value = aimLast.desc; $('#aimMe', box).checked = aimLast.me; if (aimLast.path) show(aimLast); }
+        if (aimBusy) { $('#aimGo', box).disabled = true; $('#aimGo', box).textContent = '만드는 중…'; }
+        $('#aimUse', box).onclick = function () { if (aimLast && aimLast.path) { var r = aimLast; aimLast = null; use(r.path, r.url); } };
+        $('#aimGo', box).onclick = async function () {
+            var desc = $('#aimDesc', box).value.trim(), me = $('#aimMe', box).checked, b = this;
+            if (!desc) { toast('어떤 사진인지 적어 주세요'); return; }
+            if (aimBusy) return;
+            aimBusy = true; b.disabled = true; b.textContent = '만드는 중…'; $('#aimUse', box).hidden = true;
+            var rid = uid('im'), old = store.updated_at, res;
+            aimLast = { desc: desc, me: me };
+            try { res = await Core.runAI('img', { hint: desc, action: me ? 'me' : 'scene', rid: rid }); } catch (e) { res = 'error'; fail(e); }
+            if (res === 'success') { try { setStore(await Core.reloadUntilChanged(CHAT, STORE0(), old)); } catch (e) {} }
+            var r = (store.img_mine || []).filter(function (x) { return x.id === rid; })[0];
+            aimBusy = false;
+            if (r && r.path) { aimLast = { desc: desc, me: me, path: r.path }; if (document.body.contains(b)) show(aimLast); else toast('AI 사진이 다 됐어요. 다시 열면 보여요', 2600); }
+            else if (res !== 'error') toast(r && r.fail ? '사진을 못 만들었어요. 설명을 바꾸거나 사용량 화면에서 이유를 봐 주세요' : '사진을 못 받았어요. 잠시 뒤 다시 해 주세요', 3200);
+            if (document.body.contains(b)) { b.disabled = false; b.textContent = aimLast && aimLast.path ? '다시 만들기' : '만들기'; }
+        };
+    }
+    function aiPhotoSend() {
+        aiPhotoBox(sheet('AI로 사진 만들기', '<div id="aimBox"></div>'), function (p, u) {
+            $('#sheet').hidden = true;
+            save({ id: uid('m'), from: 'me', text: '', img: p, land: false, _url: u, at: stamp() });
+        });
+    }
     async function sendPhoto(file) {
         var url = URL.createObjectURL(file);
         var m = { id: uid('m'), from: 'me', text: '', img: 'uploading', _url: url, at: stamp() };
@@ -3122,18 +3160,28 @@
         var file = null;
         sheet('새 게시물', '<div class="fd-new"><div class="fd-newcap">' + fAv('me', 'sm') + '<textarea id="fdCap" rows="3" maxlength="2200" placeholder="문구를 작성하세요…"></textarea></div>' +
             '<button type="button" class="fd-pick" id="fdPick">' + fi('cam') + '<span>사진 고르기 (없어도 돼요)</span></button><input type="file" id="fdFile" accept="image/*" hidden>' +
+            '<button type="button" class="fd-aibtn" id="fdAi">✨ AI로 사진 만들기</button><div id="fdAim" hidden></div>' +
             '<button class="fd-share" id="fdGo">공유</button></div>');
         $('#sheet').classList.add('fd-sheet'); encLoad($('#sheetBody'));
         $('#fdPick').onclick = function () { $('#fdFile').click(); };
+        var aiPath = '';
+        $('#fdAi').onclick = function () {
+            var bx = $('#fdAim'); bx.hidden = !bx.hidden; if (bx.hidden) return;
+            aiPhotoBox(bx, function (p, u) {
+                file = null; aiPath = p; bx.hidden = true;
+                $('#fdPick').innerHTML = '<img ' + (u ? 'src="' + u + '"' : 'data-enc="' + esc(p) + '"') + ' alt="">'; $('#fdPick').classList.add('has'); encLoad($('#fdPick'));
+            });
+        };
         $('#fdCap').onfocus = function () { var ta = this; setTimeout(function () { ta.scrollIntoView({ block: 'nearest' }); }, 300); };
         $('#fdFile').onchange = function () {
-            file = this.files[0] || null; if (!file) return;
+            file = this.files[0] || null; if (!file) return; aiPath = '';
             $('#fdPick').innerHTML = '<img src="' + URL.createObjectURL(file) + '" alt="">'; $('#fdPick').classList.add('has');
         };
         $('#fdGo').onclick = async function () {
-            var cap = $('#fdCap').value.trim(); if (!cap && !file) { toast('사진이나 글을 넣어 주세요'); return; }
+            var cap = $('#fdCap').value.trim(); if (!cap && !file && !aiPath) { toast('사진이나 글을 넣어 주세요'); return; }
             var b = this; b.disabled = true; b.textContent = file ? '사진 올리는 중…' : '올리는 중…';
             var post = { id: uid('p'), by: 'me', at: stamp(), text: cap.slice(0, 2200), likes: [], comments: [] };
+            if (aiPath) post.img = aiPath;
             if (file) {
                 try { var up = await Core.uploadImage(file, 'feed'); post.img = up.path; feedImgs[up.path] = up.url; }
                 catch (e) { b.disabled = false; b.textContent = '공유'; return fail(e); }
@@ -3882,6 +3930,8 @@
             '이미지 모델은 무료 한도가 없거나 아주 적을 수 있어요 (AI Studio 결제 · 버텍스 필요). 실패하면 사진 카드로 올라가요.</p>' +
             fld('chat_img', '카톡에서 보내는 사진도 AI로 진짜 만들기', '{ai}이(가) 채팅에서 사진을 보낼 때 사진 카드 대신 실제 사진을 만들어 보내요. 답장이 10~30초쯤 늦어질 수 있고, 실패하면 사진 카드로 와요. 아래 이미지 모델 · 외형 · 참고 사진을 같이 써요.', 'chk') +
             fld('feed_img_models', '이미지 모델', '한 줄에 하나, 위에서부터 시도. 비우면 기본 순서: 나노바나나 2.1 → 2 → Pro → 2 Lite → 처음 나노바나나', 'area', { ph: 'gemini-nano-banana-2.1\ngemini-3.1-flash-image\ngemini-3-pro-image\ngemini-3.1-flash-lite-image\ngemini-2.5-flash-image' }) +
+            fld('img_note', 'AI 사진 주의사항', 'AI로 사진을 만들 때마다 꼭 지키게 해요 (캐릭터 사진 · 내 사진 모두). 메인 프롬프트 · 캐릭터 · 세계관 · 로어북도 같이 보내서 그 세계에 맞는 사진으로 만들어요.', 'area', { ph: '예: 현대 서울 배경. 분장실 · 촬영장 · 무대 · 스튜디오 사진 금지, 늘 평범한 일상 사진. 교복 금지. 담배 안 나오게.' }) +
+            fld('user_look', '{user}의 외형 (내 사진 만들 때)', '사진 보내기 · 게시물 올리기에서 “AI로 만들기”로 {user}이(가) 나오는 사진을 만들 때 이 모습으로 그려요.', 'area', { ph: '예: 20대 초반 한국인 여자, 긴 갈색 생머리, 앞머리, 160cm, 주로 니트 · 청바지' }) +
             fld('prompt.post', '게시물 쓰는 법', '비우면 기본 (일상 · SNS 말투 · 해시태그 0~3개)', 'area', { ph: '예: 사진은 주로 카페 · 하늘 · 고양이. 해시태그는 안 씀.' }) +
             fld('prompt.feed', '댓글 쓰는 법', '비우면 기본', 'area', { ph: '예: 댓글엔 이모지를 자주 씀.' }) +
             fld('feed_look', '{ai}의 고정 외형', 'AI 사진에 {ai}이(가) 나올 때 늘 이 모습으로 그려요. 게시물 사진 설명에도 써요.', 'area', { ph: '예: 20대 중반 한국인 남자, 키 180cm, 검은 단발 웨이브 머리, 쌍꺼풀 없는 눈, 왼쪽 눈 밑 점, 마른 체형, 주로 오버핏 니트 · 검은 슬랙스, 은색 반지' }) +

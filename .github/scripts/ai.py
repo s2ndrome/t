@@ -312,7 +312,7 @@ DEFAULTS = {
     'nudge': False,
     'feed_auto': True,
     'feed_img': False,
-    'feed_img_models': '', 'feed_look': '', 'feed_refs': [], 'chat_img': False,
+    'feed_img_models': '', 'feed_look': '', 'feed_refs': [], 'chat_img': False, 'img_note': '', 'user_look': '',
     'nudge_hours': 6,
     'nudge_quiet': '0-8',
     'nudge_max': 2,
@@ -1966,14 +1966,39 @@ def img_models(cfg):
     return list(dict.fromkeys(out or IMG_MODELS))
 
 
-def gemini_image(cfg, desc, ref=None, person=True):
+def img_world(cfg, desc):
+    """사진도 메인 프롬프트 · 캐릭터 · 세계관 · (사진 설명에 나온) 로어북에 맞게. 앞부분만 짧게"""
+    pr, out = cfg.get('prompt') or {}, []
+    for k, lb in (('main', 'Main prompt'), ('character', 'Character'), ('scenario', 'World / situation')):
+        v = names(cfg, str(pr.get(k) or '').strip())
+        if v:
+            out.append(f'[{lb}]\n{clip(v, 900)}')
+    try:
+        lb = lorebook(cfg, desc)
+    except Exception:
+        lb = ''
+    if lb:
+        out.append('[Lorebook]\n' + clip(lb, 1200))
+    if not out:
+        return ''
+    return ('STORY CONTEXT (for consistency only, do not draw this text): the photo happens inside this story world. '
+            'Era, country, place, culture, jobs, clothing, props and mood must fit it. Never put people in a photoshoot set, dressing room, '
+            'backstage, makeup room, studio, stage or costume unless the scene itself says so; show ordinary real life in this world.\n' + '\n\n'.join(out))
+
+
+def img_notes(cfg):
+    v = names(cfg, str(C(cfg, 'img_note') or '').strip())
+    return f'MUST FOLLOW these notes from the user (they override anything above): {clip(v, 800)}' if v else ''
+
+
+def gemini_image(cfg, desc, ref=None, person=True, who=None, look=None):
     """나노바나나 등 Gemini 이미지 모델로 사진 한 장 → (bytes, 모델) | (None, '')
     ref: 캐릭터 프로필 사진 (사진에 캐릭터가 나올 때 같은 사람으로 보이게)"""
     if os.environ.get('AI_MOCK'):
         return (base64.b64decode(os.environ['AI_MOCK_IMG']), 'mock') if os.environ.get('AI_MOCK_IMG') else (None, '')
-    name = C(cfg, 'ai_name')
-    look = str(C(cfg, 'feed_look') or '').strip()
-    parts = [{'text': IMG_RULE.replace('{desc}', desc)}]
+    name = who or C(cfg, 'ai_name')
+    look = str(C(cfg, 'feed_look') if look is None else look or '').strip()
+    parts = [{'text': IMG_RULE.replace('{desc}', desc)}] + [{'text': x} for x in [img_notes(cfg)] if x]
     if not person:                  # 후면 카메라 사진: 찍는 사람은 안 나옴, 외형 · 참고 사진도 안 씀
         parts = [{'text': 'Shot with the phone\'s REAR camera by the person posting. The photographer does not appear in the photo (at most a hand). '
                           'Do not add any person unless the scene explicitly describes one.'}] + parts
@@ -1986,6 +2011,9 @@ def gemini_image(cfg, desc, ref=None, person=True):
                 [{'text': f"The person in {'these reference images' if len(refs) > 1 else 'this reference image'} is {name}. If {name} appears in the photo, keep the same face and look. "
                           "If a reference is a drawing, anime or illustration, do NOT copy its art style: show them as a real human in a real photo with the same hair, features and vibe. "
                           "If the scene does not show them, ignore the references."}] + parts
+    wd = img_world(cfg, desc)
+    if wd:
+        parts = [{'text': wd}] + parts
     body = {'contents': [{'role': 'user', 'parts': parts}],
             'generationConfig': {'responseModalities': ['TEXT', 'IMAGE'], 'imageConfig': {'aspectRatio': '4:5'}},
             'safetySettings': SAFETY}
@@ -2013,6 +2041,24 @@ def gemini_image(cfg, desc, ref=None, person=True):
                 errors.append(f'{model} {name}: {type(e).__name__}')
     print('[이미지 못 만듦] ' + ' / '.join(errors[-6:]))      # 오류 종류만 (내용 아님)
     return None, ''
+
+
+def make_myimg(cfg, desc, action, rid):
+    """내가 카톡으로 보낼 사진 · 게시물에 올릴 사진을 나노바나나로 (설정의 내 외형 · 사진 주의사항 · 세계관).
+    결과는 store['img_mine'] 에 {id, path} — 사이트가 찾아서 미리 보여 주고, 쓰면 그 경로를 그대로 씀"""
+    desc, rid = clip(str(desc or '').strip(), 600), re.sub(r'[^A-Za-z0-9_-]', '', str(rid or ''))[:40]
+    if not desc or not rid:
+        sys.exit('어떤 사진인지 적어 주세요.')
+    me = action == 'me'
+    rec = {'id': rid, 'at': stamp()}
+    img, im = gemini_image(cfg, desc, None, person=me, who=C(cfg, 'user_name'), look=str(C(cfg, 'user_look') or '') if me else '')
+    if not img:
+        rec['fail'] = 1
+        return {'img_mine': rec}
+    p = 'data/images/feed/' + os.urandom(10).hex() + '.enc'
+    rec.update(path=p, model=im)
+    log('[내 사진 만듦]')
+    return {'img_mine': rec, 'files': {p: seal(img)}}
 
 
 def profile_ref(cfg):
@@ -2981,6 +3027,8 @@ def apply(store, patch):
         if y:
             y.update(done=True, done_at=stamp(), done_by='ai')
     apply_feed(store, patch)
+    if patch.get('img_mine'):                    # 내 사진 (AI로 만든 것): 사이트가 id 로 찾아감. 최근 10개만
+        store['img_mine'] = [x for x in store.get('img_mine') or [] if x.get('id') != patch['img_mine'].get('id')][-9:] + [patch['img_mine']]
     archive(store['chat'])                       # 지난달까지 대화는 월별 기록으로 (지워지기 전에)
     cut = (now() - timedelta(days=KEEP_DAYS)).strftime('%Y-%m-%d')
     store['chat'] = sorted((r for r in store['chat'] if r['at'][:10] >= cut), key=lambda r: r['at'])
@@ -2993,7 +3041,7 @@ def apply(store, patch):
 def main():
     global TZ
     ap = argparse.ArgumentParser()
-    ap.add_argument('mode', choices=['run', 'chat', 'letter', 'reply', 'memory', 'nudge', 'ping', 'rp', 'call', 'tick', 'apply', 'notify', 'status', 'widget', 'now', 'song', 'feed', 'post', 'feedprof'])
+    ap.add_argument('mode', choices=['run', 'chat', 'letter', 'reply', 'memory', 'nudge', 'ping', 'rp', 'call', 'tick', 'apply', 'notify', 'status', 'widget', 'now', 'song', 'feed', 'post', 'feedprof', 'img'])
     ap.add_argument('--action', default='reply')
     ap.add_argument('patch', nargs='?')
     ap.add_argument('--date', default='')
@@ -3011,9 +3059,10 @@ def main():
             q = json.loads(unseal(os.environ.get('Q') or ''))
         except Exception:
             sys.exit('요청을 풀지 못했어요. 사이트의 열쇠와 Secret VAULT_KEY 가 같은지 확인해 주세요.')
-        a.mode = q.get('mode') if q.get('mode') in ('chat', 'letter', 'reply', 'memory', 'ping', 'rp', 'call', 'status', 'now', 'song', 'feed', 'post', 'feedprof') else 'chat'
+        a.mode = q.get('mode') if q.get('mode') in ('chat', 'letter', 'reply', 'memory', 'ping', 'rp', 'call', 'status', 'now', 'song', 'feed', 'post', 'feedprof', 'img') else 'chat'
         a.action = str(q.get('action') or 'reply')
-        a.hint = str(q.get('hint') or '')[:400]
+        a.hint = str(q.get('hint') or '')[:600 if a.mode == 'img' else 400]
+        a.rid = str(q.get('rid') or '')
         a.date = str(q.get('date') or '')
         a.force = str(q.get('force')).lower() == 'true'
         PAY_ON[0] = not q.get('nopay')
@@ -3122,6 +3171,8 @@ def run_mode(a, store, cfg, decided):
         patch = make_post(store, cfg)
     elif a.mode == 'feedprof':
         patch = make_feedprof(store, cfg)
+    elif a.mode == 'img':
+        patch = make_myimg(cfg, getattr(a, 'hint', ''), a.action, getattr(a, 'rid', ''))
     elif a.mode == 'rp':
         patch = make_rp(store, cfg, a.action, getattr(a, 'hint', ''))
     elif a.mode == 'call':
