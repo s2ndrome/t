@@ -1995,19 +1995,45 @@ def horde_prompt(cfg, desc, person, who, look):
     return desc, ''
 
 
-def horde_image(cfg, desc, person, who, look, model):
-    """AI Horde 로 한 장. model: 'horde' (아무 모델) | 'horde:모델 이름'. → (bytes, 이름) | (None, 오류)"""
+_HORDE_LIST = []
+
+
+def horde_resolve(want):
+    """'Juggernaut XL' 처럼 대충 쓴 이름 → 지금 Horde 서버에 있는 정확한 이름 (단어가 다 들어 있는 것 중 서버가 가장 많은 것). 목록을 못 받으면 그대로"""
+    if not _HORDE_LIST:
+        try:
+            req = urllib.request.Request(HORDE + '/status/models?type=image', headers={'Client-Agent': 'ai-messenger:1.0:anon'})
+            with urllib.request.urlopen(req, timeout=30) as r:
+                _HORDE_LIST.extend(x for x in json.loads(r.read()) if isinstance(x, dict) and x.get('name'))
+        except Exception as e:
+            print(f'[호드 모델 목록 못 받음] {type(e).__name__}')
+    out = []
+    for w in want:
+        lw = w.lower()
+        hit = next((x['name'] for x in _HORDE_LIST if x['name'].lower() == lw), None)
+        if not hit:
+            toks = [t for t in re.split(r'[^a-z0-9]+', lw) if t]
+            cand = [x for x in _HORDE_LIST if all(t in x['name'].lower() for t in toks)]
+            cand.sort(key=lambda x: (-(x.get('count') or 0), len(x['name'])))
+            hit = cand[0]['name'] if cand else w
+        if hit not in out:
+            out.append(hit)
+    return out
+
+
+def horde_image(cfg, pos, neg, models):
+    """AI Horde 로 한 장. models: [] = 아무 모델, [이름, ...] = 이 중 하나를 돌리는 서버가 그림. → (bytes, 이름) | (None, 오류)"""
     key = (os.environ.get('AI_HORDE_KEY') or '').strip() or '0000000000'      # 키 없으면 익명 (느림)
     head = {'apikey': key, 'Client-Agent': 'ai-messenger:1.0:anon', 'Content-Type': 'application/json'}
-    name = model.split(':', 1)[1].strip() if ':' in model else ''
-    pos, neg = horde_prompt(cfg, desc, person, who, look)
     adult = bool(C(cfg, 'img_nsfw'))               # 성인 이미지 허용 (설정). 미성년 관련은 늘 막음
     neg = ', '.join(x for x in [neg, 'anime, cartoon, illustration, painting, 3d render, cgi, deformed, extra fingers, text, watermark',
                                 'child, minor, underage, teen, loli, shota' if adult else ''] if x)
-    body = {'prompt': f'{pos} ### {neg}', 'nsfw': adult, 'censor_nsfw': not adult, 'replacement_filter': True, 'r2': True, 'shared': False,
-            'params': {'width': 832, 'height': 1024, 'steps': 28, 'cfg_scale': 6, 'sampler_name': 'k_dpmpp_2m', 'karras': True, 'n': 1}}
-    if name:
-        body['models'] = [name]
+    flux = bool(models) and all('flux' in m.lower() for m in models)
+    params = ({'width': 832, 'height': 1024, 'steps': 4, 'cfg_scale': 1, 'sampler_name': 'k_euler', 'karras': False, 'n': 1} if flux else
+              {'width': 832, 'height': 1024, 'steps': 28, 'cfg_scale': 6, 'sampler_name': 'k_dpmpp_2m', 'karras': True, 'n': 1})
+    body = {'prompt': f'{pos} ### {neg}', 'nsfw': adult, 'censor_nsfw': not adult, 'replacement_filter': True, 'r2': True, 'shared': False, 'params': params}
+    if models:
+        body['models'] = models
 
     def call(p, data=None, method='GET'):
         req = urllib.request.Request(HORDE + p, data=json.dumps(data).encode() if data is not None else None, method=method, headers=head)
@@ -2022,7 +2048,7 @@ def horde_image(cfg, desc, person, who, look, model):
     if not rid:
         return None, '접수 안 됨'
     t0 = time.time()
-    while time.time() - t0 < 300:                 # 최대 5분 (줄이 길면 포기)
+    while time.time() - t0 < 240:                 # 최대 4분 (줄이 길면 포기)
         time.sleep(6)
         try:
             ck = call('/generate/check/' + rid)
@@ -2036,7 +2062,7 @@ def horde_image(cfg, desc, person, who, look, model):
                 if g.get('censored'):
                     return None, '검열됨'
                 with urllib.request.urlopen(g['img'], timeout=60) as r:
-                    return r.read(), 'horde:' + (g.get('model') or name or '?')
+                    return r.read(), 'horde:' + (g.get('model') or '?')
             except Exception as e:
                 return None, type(e).__name__
     try:
@@ -2044,6 +2070,25 @@ def horde_image(cfg, desc, person, who, look, model):
     except Exception:
         pass
     return None, '시간 초과 (줄이 김)'
+
+
+def horde_run(cfg, desc, person, who, look, hs):
+    """목록의 호드 줄들을 묶어서: 이름 맞추기 → Flux 끼리 / 나머지 끼리 한 번씩 (각 묶음 안에서는 비어 있는 서버가 아무 모델로) → 'horde' 만 있으면 아무 모델"""
+    names = [m.split(':', 1)[1].strip() for m in hs if ':' in m and m.split(':', 1)[1].strip()]
+    names = horde_resolve(names) if names else []
+    groups = [g for g in ([n for n in names if 'flux' not in n.lower()], [n for n in names if 'flux' in n.lower()]) if g]
+    if names and 'flux' in names[0].lower():
+        groups.reverse()                           # 목록 맨 위가 Flux 면 Flux 먼저
+    if any(':' not in m or not m.split(':', 1)[1].strip() for m in hs):
+        groups.append([])                          # 그냥 'horde' 줄 = 아무 모델
+    pos, neg = horde_prompt(cfg, desc, person, who, look)
+    errs = []
+    for g in groups:
+        img, why = horde_image(cfg, pos, neg, g)
+        if img:
+            return img, why, errs
+        errs.append(f"horde[{', '.join(g) or '아무 모델'}]: {why}")
+    return None, '', errs
 
 
 def img_world(cfg, desc):
@@ -2098,14 +2143,17 @@ def gemini_image(cfg, desc, ref=None, person=True, who=None, look=None):
     body = {'contents': [{'role': 'user', 'parts': parts}],
             'generationConfig': {'responseModalities': ['TEXT', 'IMAGE'], 'imageConfig': {'aspectRatio': '4:5'}},
             'safetySettings': SAFETY}
-    errors = []
-    for model in img_models(cfg):
-        if model.lower().startswith('horde'):          # AI Horde: 참고 사진은 못 씀 (글로만)
-            img, why = horde_image(cfg, desc, person, who or C(cfg, 'ai_name'), look_txt, model)
+    errors, hdone, ml = [], False, img_models(cfg)
+    for model in ml:
+        if model.lower().startswith('horde'):          # AI Horde: 참고 사진은 못 씀 (글로만). 호드 줄은 처음 나올 때 다 묶어서 한 번에
+            if hdone:
+                continue
+            hdone = True
+            img, why, errs = horde_run(cfg, desc, person, who or C(cfg, 'ai_name'), look_txt, [m for m in ml if m.lower().startswith('horde')])
+            errors += errs
             if img:
                 use_note(why, {}, img=1)
                 return img, why
-            errors.append(f'{model}: {why}')
             continue
         for name, kind, cred in api_keys():
             url, head = endpoint(kind, cred, model)
