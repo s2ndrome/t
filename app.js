@@ -2677,7 +2677,11 @@
         toast(on ? (p.a === 'me' ? '팔로우했어요' : '팔로우했어요. 캐릭터도 맞팔해 줬어요') : '팔로우를 취소했어요', 1600);
         shareArm(true); renderFeed();
     }
-    function tms(s) { var t = Date.parse(s || ''); return isNaN(t) ? 0 : t; }
+    function tms(s) {
+        var t = Date.parse(s || ''); if (!isNaN(t)) return t;
+        var x = String(s || '').trim().replace(' ', 'T').replace(/(\.\d{3})\d+/, '$1').replace(/([+-]\d\d)$/, '$1:00');
+        t = Date.parse(x); return isNaN(t) ? 0 : t;
+    }
     function fMerge(p, fid) {
         var myId = shareCfg().id, owner = fid || myId;
         var mk = function (by) { return fid && !/^f\./.test(by) ? 'f.' + fid + '.' + by : by; };
@@ -2691,6 +2695,7 @@
             (a.comments || []).forEach(function (c) { if (!v.comments.some(function (y) { return y.id === c.id; })) v.comments.push(Object.assign({}, c, { by: pre + c.by })); });
         };
         if (fid) (store.feed_acts || []).forEach(function (a) { if (a.f === fid && a.pid === p.id) { add(a, ''); v.saved = !!a.saved; } });
+        var xs = sbXMine[(fid || '') + '|' + p.id]; if (xs) add(xs, '');
         if (owner) Object.keys(friendData).forEach(function (g) {
             if (g === fid) return;
             (friendData[g].acts || []).forEach(function (a) { if (a.f === owner && a.pid === p.id) add(a, 'f.' + g + '.'); });
@@ -2699,8 +2704,16 @@
         return v;
     }
     function feedAll(every) {
-        var out = (store.feed || []).map(function (p) { return fMerge(p, ''); });
-        Object.keys(friendData).forEach(function (fid) { (friendData[fid].posts || []).forEach(function (q) { if (every || fOn(fid, q.by)) out.push(fMerge(q, fid)); }); });
+        var out = (store.feed || []).map(function (p) { return fMerge(p, ''); }), onSb = {}, seen = {};
+        Object.keys(friendData).forEach(function (fid) { if (friendData[fid].sb) (friendData[fid].posts || []).forEach(function (q) { if (q.lid) onSb[q.lid] = 1; }); });
+        Object.keys(friendData).forEach(function (fid) {
+            var sb = friendData[fid].sb;
+            (friendData[fid].posts || []).forEach(function (q) {
+                if (!sb && onSb[q.id]) return;
+                var k = (sb ? 's:' : fid + ':') + q.id; if (seen[k]) return; seen[k] = 1;
+                if (every || fOn(fid, q.by)) out.push(fMerge(q, fid));
+            });
+        });
         return out.sort(function (a, b) { return tms(a.at) - tms(b.at); });
     }
     function friendKeys() {
@@ -3161,7 +3174,7 @@
                 category: String(pr.category || '').slice(0, 40), links: String(pr.links || pr.link || '').slice(0, 500), site: location.origin + location.pathname, private: !!pr.private };
             var ch = !a.id || !!a.private !== want.private || ['handle', 'name', 'bio', 'category', 'links', 'site'].some(function (f) { return (a[f] || '') !== want[f]; });
             var phk = 'sb_ph:' + Core.repo() + ':' + ck, old = ''; try { old = localStorage.getItem(phk) || ''; } catch (e) {}
-            if (ph && (ph !== old || !a.photo)) { try { want.photo_data = await sbB64(ph); if (!want.photo_data) delete want.photo_data; } catch (e) {} ch = true; }
+            if (ph && (phSig(ph) !== old || !a.photo)) { try { want.photo_data = await sbB64(ph); if (!want.photo_data) delete want.photo_data; } catch (e) {} ch = true; }
             if (ch && !sbBad['acc:' + ck + ':' + JSON.stringify(want).length]) todo.push({ a: want, phk: phk, ph: ph, k: k });
         }
         if (!todo.length) return false;
@@ -3178,27 +3191,39 @@
                 }
             }
             if (r && r.error) sbBad['acc:' + x.a.ckey + ':' + JSON.stringify(x.a).length] = 1;
-            else if (x.ph) try { localStorage.setItem(x.phk, x.ph); } catch (e) {}
+            else if (x.ph) try { localStorage.setItem(x.phk, phSig(x.ph)); } catch (e) {}
         }
         return true;
     }
+    var sbSig = '';
+    function fdTyping() { var a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.value); }
     async function sbLoad(force) {
         if (!sbOn() || !cfgReady() || sbBusy || (!force && Date.now() - sbAt < 45000)) return;
+        var same = false;
         sbBusy = true; sbAt = Date.now();
         try {
             if (!shareCfg().id || !(sbCfg().bot && sbCfg().tag === sbTag())) await sbSetup();
             sbSt = await sbRpc('zz_state', {});
             if (await sbAccounts()) sbSt = await sbRpc('zz_state', {});
-            sbBuild(); sbErr = ''; sbWhy(''); sbArm(); sbBridge();
+            var sig = JSON.stringify(sbSt); same = force === 'poll' && sig === sbSig; sbSig = sig;
+            if (!same) { sbBuild(); sbErr = ''; sbWhy(''); sbArm(); sbBridge(); }
         } catch (e) { sbErr = e.code || 'error'; console.warn('feed server', e.code || 'error', e.status || ''); }
-        sbBusy = false; fdMerge();
-        if (tab === 'feed') renderFeed();
+        sbBusy = false;
+        if (same) return;
+        fdMerge();
+        if (tab === 'feed' && !(force === 'poll' && fdTyping())) renderFeed();
         if (!$('#sheet').hidden && $('#ffList')) feedFriends(true);
         if (typeof dmAfterLoad === 'function') dmAfterLoad();
     }
-    setInterval(function () { if (sbOn() && cfgReady() && !document.hidden) sbLoad(); }, 60000);
+    setInterval(function () {
+        if (!sbOn() || !cfgReady() || document.hidden) return;
+        if (tab === 'feed' || Date.now() - sbAt > 60000) sbLoad('poll');
+    }, 12000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden && sbOn() && cfgReady() && Date.now() - sbAt > 5000) sbLoad('poll'); });
     setTimeout(function () { if (sbOn() && cfgReady()) sbLoad(true); }, 7000);
     // 서버 내용 → 친구 공유 파일과 같은 모양 (friendData[친구 id] = {accounts, posts, acts, following, stat, people})
+    function phSig(v) { v = String(v || ''); var h = 0; for (var i = 0; i < v.length; i += 7) h = (h * 31 + v.charCodeAt(i)) | 0; return v.length + '.' + h; }   // 프로필 사진 바뀜 확인용 (사진 자체는 기기에 안 둠)
+    var sbXMine = {};
     function sbBuild() {
         var st = sbSt || {}, my = shareCfg().id, mine = {}, acc = {}, byFid = {}, alias = {}, cmap = {}, nd = {};
         (st.accounts || []).forEach(function (a) { var lk = sbLk(a.ckey); if (lk) mine[a.id] = lk; });
@@ -3228,6 +3253,15 @@
         };
         Object.keys(byFid).forEach(D);
         (st.posts || []).forEach(function (p) { (p.comments || []).forEach(function (c) { cmap[c.id] = loc(c) && c.lid ? c.lid : c.id; }); });
+        var locIds = {}, xMine = {};
+        (store.feed || []).concat(store.feed_acts || []).forEach(function (x) { (x.comments || []).forEach(function (c) { if (c && c.id) locIds[c.id] = 1; }); });
+        (st.posts || []).forEach(function (p) {
+            var k = (loc(p) ? '' : p.fid) + '|' + (loc(p) ? (p.lid || p.id) : p.id), x = { likes: [], comments: [] };
+            (p.comments || []).forEach(function (c) { if (loc(c) && !(c.lid && locIds[c.lid])) x.comments.push({ id: c.lid || c.id, by: mine[c.account], text: c.text, tr: c.tr || '', at: c.at, to: c.reply_to ? (cmap[c.reply_to] || c.reply_to) : '' }); });
+            (p.likes || []).forEach(function (l) { if (loc(l)) x.likes.push(mine[l.account]); });
+            if (x.comments.length || x.likes.length) xMine[k] = x;
+        });
+        sbXMine = xMine;
         var cm = function (c) { return { id: cmap[c.id], by: alias[c.account], text: c.text, tr: c.tr || '', at: c.at, to: c.reply_to ? (cmap[c.reply_to] || c.reply_to) : '' }; };
         var act = function (g, f, pid) { var d = D(g), x = d.acts.filter(function (y) { return y.f === f && y.pid === pid; })[0]; if (!x) { x = { f: f, pid: pid, likes: [], comments: [] }; d.acts.push(x); } return x; };
         (st.posts || []).forEach(function (p) {
@@ -3238,7 +3272,7 @@
                 return;
             }
             if (!alias[p.account]) return;
-            var q = { id: p.id, by: alias[p.account], at: p.at, text: p.text || '', tr: p.tr || '', photo: p.photo_desc || '', img: p.photo ? 'sb:' + p.photo : '', likes: [], comments: [] };
+            var q = { id: p.id, lid: p.lid || '', by: alias[p.account], at: p.at, text: p.text || '', tr: p.tr || '', photo: p.photo_desc || '', img: p.photo ? 'sb:' + p.photo : '', likes: [], comments: [] };
             (p.comments || []).forEach(function (c) { if (loc(c) || !alias[c.account]) return; if (c.fid === p.fid) q.comments.push(cm(c)); else act(c.fid, p.fid, p.id).comments.push(cm(c)); });
             (p.likes || []).forEach(function (l) { if (loc(l) || !alias[l.account]) return; if (l.fid === p.fid) q.likes.push(alias[l.account]); else act(l.fid, p.fid, p.id).likes.push(alias[l.account]); });
             D(p.fid).posts.push(q);
@@ -3354,9 +3388,15 @@
             fol.forEach(function (f) {             // 친구가 보낸 서버 요청은 바로 수락
                 if (f.status !== 'ok' && their[f.follower] && mine[f.followee] && !sbBridged['a' + f.follower + f.followee]) { sbBridged['a' + f.follower + f.followee] = 1; acts.push({ t: 'accept', from: f.follower }); }
             });
-            var has = fol.some(function (f) { return mine[f.follower] && their[f.followee]; });
-            var ck = sbCk(shareKey(sbMe()));
-            if (!has && ck && !sbBridged['f' + ids[0]]) { sbBridged['f' + ids[0]] = 1; acts.push({ t: 'follow', ckey: ck, to: ids[0] }); }
+            var ck = sbCk(shareKey(sbMe())); if (!ck) return;
+            var hd = {}; (sbSt.people || []).forEach(function (p) { if (their[p.id]) hd[p.id] = String(p.handle || '').toLowerCase(); });
+            var accs = d.accounts || {};
+            ids.forEach(function (id) {
+                if (fol.some(function (f) { return mine[f.follower] && f.followee === id; }) || sbBridged['f' + id]) return;
+                var a = Object.keys(accs).filter(function (x) { return hd[id] && String(accs[x].handle || '').toLowerCase() === hd[id]; })[0];
+                if (a ? !fOn(g, a) : id !== ids[0]) return;          // 내가 끈 계정은 그대로 · 어느 계정인지 모르면 본인 계정만
+                sbBridged['f' + id] = 1; acts.push({ t: 'follow', ckey: ck, to: id });
+            });
         });
         if (!acts.length) return;
         try { await sbRpc('zz_act', { acts: acts }); sbAt = 0; setTimeout(function () { sbLoad(true); }, 800); } catch (e) { console.warn('feed bridge', e.code || 'error'); }
@@ -3373,7 +3413,7 @@
     function sbDiag() {             // 로그인이 안 붙을 때 원인 찾기용 (토큰 · 개인정보는 안 보임)
         var ok = true; try { var tk = 'sb_t:' + Date.now(); localStorage.setItem(tk, '1'); ok = localStorage.getItem(tk) === '1'; localStorage.removeItem(tk); } catch (e) { ok = false; }
         var last = sbLast(), l = [];
-        if (!ok || sbNoStore) l.push('이 브라우저가 이 사이트의 저장을 막고 있어요 (Chrome 설정 → 개인정보 → 사이트 데이터 / 시크릿 창 확인)');
+        if (!ok || sbNoStore) l.push('이 기기에 저장이 안 돼요. 보통은 저장 공간이 꽉 찬 거예요 (t · cotalk · zzunsta 가 같이 써요). 새로고침하면 앱이 캐시를 비우고 다시 해요. 그래도 그러면 시크릿 창인지, Chrome 설정 → 개인정보 → 사이트 데이터에서 막혀 있는지 확인해 주세요');
         else if (last && !sbWhy()) l.push('마지막 로그인 ' + last + ' 뒤로 저장된 로그인이 사라졌어요. Chrome이 사이트 데이터를 지우는 설정(창 닫으면 삭제 · 확장 프로그램)인지 봐 주세요');
         l.push('이 화면 주소: ' + location.host + location.pathname);
         return '<p class="ff-note sb-why sb-err">' + l.map(esc).join('<br>') + '</p>';
@@ -4264,15 +4304,19 @@
     });
     // ---------------------------------------------------------------- 피드 알림 (인스타 활동 화면처럼) · 새로고침 (버튼 · 당겨서)
     var feedRefreshing = false;
+    var actSeenMem = '', fbMem = {};
     function actSeen(v) {
         var k = 'fd_act_seen:' + Core.repo();
-        try { if (v === undefined) return localStorage.getItem(k) || ''; localStorage.setItem(k, v); } catch (e) {}
-        return '';
+        if (v !== undefined) { actSeenMem = v; try { localStorage.setItem(k, v); } catch (e) {} return v; }
+        var l = ''; try { l = localStorage.getItem(k) || ''; } catch (e) {}
+        return tms(l) >= tms(actSeenMem) ? l : actSeenMem;
     }
     function fbSeen(g) {        // 맞팔한 시각을 모를 때(예전 버전 친구): 처음 알아챈 시각을 이 기기에 기억 (안 그러면 친구가 글 올릴 때마다 새 알림이 됨)
         var k = 'fd_fb:' + Core.repo(), m = {};
-        try { m = JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch (e) { return ''; }
+        try { m = JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch (e) {}
+        if (!m[g] && fbMem[g]) m[g] = fbMem[g];
         if (!m[g]) { m[g] = new Date().toISOString(); try { localStorage.setItem(k, JSON.stringify(m)); } catch (e) {} }
+        fbMem[g] = m[g];
         return m[g];
     }
     function feedEvents() {
@@ -4295,11 +4339,11 @@
             if (x && acc) ev.push({ t: 'follow', who: ['f.' + g + '.' + acc], at: (function () { var f0 = fbSeen(g); return x.at && tms(x.at) && (!f0 || tms(x.at) <= tms(f0)) ? x.at : f0; })() });
         });
         ffReqs().forEach(function (q) { ev.push({ t: 'req', who: [], at: q.at, q: q }); });
-        var now0 = Date.now(); ev.forEach(function (e) { if (tms(e.at) > now0 + 60000) e.at = new Date(now0).toISOString(); });
+        var now0 = Date.now(); ev.forEach(function (e) { e.show = tms(e.at) > now0 ? new Date(now0).toISOString() : e.at; });
         return ev.filter(function (e) { return e.at; }).sort(function (a, b) { return tms(b.at) - tms(a.at); }).slice(0, 100);
     }
     function fShort(at) {
-        var s = Math.max(0, (Date.now() - new Date(at)) / 1000);
+        var s = Math.max(0, (Date.now() - tms(at)) / 1000);
         return s < 60 ? '방금' : s < 3600 ? Math.floor(s / 60) + '분' : s < 86400 ? Math.floor(s / 3600) + '시간' : s < 7 * 86400 ? Math.floor(s / 86400) + '일' : Math.floor(s / 604800) + '주';
     }
     function actNew() { var e = feedEvents()[0]; return !!(e && tms(e.at) > tms(actSeen())); }
@@ -4307,17 +4351,17 @@
         var ev = feedEvents(), seen = actSeen(), now = Date.now(), groups = [['오늘', []], ['이번 주', []], ['이번 달', []], ['이전 활동', []]];
         var today = new Date(); today.setHours(0, 0, 0, 0);
         ev.forEach(function (e) {
-            var t = new Date(e.at).getTime();
+            var t = tms(e.show || e.at);
             groups[t >= today.getTime() ? 0 : now - t < 7 * 864e5 ? 1 : now - t < 30 * 864e5 ? 2 : 3][1].push(e);
         });
         var row = function (e) {
             if (e.t === 'req') {
                 var q = e.q, nm = q.handle || q.name || q.r;
-                return '<div class="fa-row fa-req' + (tms(e.at) > tms(seen) ? ' new' : '') + '"><span class="fa-av"><span class="fd-av me">' + esc(String(nm).slice(0, 1).toUpperCase()) + '</span></span><p><b>' + esc(nm) + '</b>님이 팔로우를 요청했어요. 수락하면 서로 팔로우해요. <span>' + fShort(e.at) + '</span></p>' +
+                return '<div class="fa-row fa-req' + (tms(e.at) > tms(seen) ? ' new' : '') + '"><span class="fa-av"><span class="fd-av me">' + esc(String(nm).slice(0, 1).toUpperCase()) + '</span></span><p><b>' + esc(nm) + '</b>님이 팔로우를 요청했어요. 수락하면 서로 팔로우해요. <span>' + fShort(e.show || e.at) + '</span></p>' +
                     '<span class="fa-btns"><button type="button" class="fa-ok" data-ffok="' + esc(q.r) + '">수락</button><button type="button" class="fa-no" data-ffno="' + esc(q.r) + '">삭제</button></span></div>';
             }
             if (e.t === 'follow') {
-                return '<div class="fa-row' + (tms(e.at) > tms(seen) ? ' new' : '') + '" data-prof="' + esc(e.who[0]) + '"><span class="fa-av">' + fAv(e.who[0]) + '</span><p><b>' + esc(fHandle(e.who[0])) + '</b>님이 회원님을 팔로우하기 시작했어요. <span>' + fShort(e.at) + '</span></p><span class="fa-btns"><span class="fa-mut">맞팔로우</span></span></div>';
+                return '<div class="fa-row' + (tms(e.at) > tms(seen) ? ' new' : '') + '" data-prof="' + esc(e.who[0]) + '"><span class="fa-av">' + fAv(e.who[0]) + '</span><p><b>' + esc(fHandle(e.who[0])) + '</b>님이 회원님을 팔로우하기 시작했어요. <span>' + fShort(e.show || e.at) + '</span></p><span class="fa-btns"><span class="fa-mut">맞팔로우</span></span></div>';
             }
             var k = e.who[0], p = e.p;
             var name = '<b data-prof="' + esc(k) + '">' + esc(fHandle(k)) + '</b>' + (e.who.length > 1 ? '님 외 ' + (e.who.length - 1) + '명' : '님');
@@ -4326,7 +4370,7 @@
             var th = p.fimg ? '<img data-fenc="' + esc(p.fimg) + '" alt="">' : p.img ? '<img data-enc="' + esc(p.img) + '" alt="">' : '<span class="fa-tx">' + esc(clipS(p.text || p.photo || '', 24)) + '</span>';
             var av = e.who.length > 1 ? '<span class="fa-av two"><span data-prof="' + esc(e.who[1]) + '">' + fAv(e.who[1]) + '</span><span data-prof="' + esc(k) + '">' + fAv(k) + '</span></span>'
                 : '<span class="fa-av" data-prof="' + esc(k) + '">' + fAv(k) + '</span>';
-            return '<div class="fa-row' + (tms(e.at) > tms(seen) ? ' new' : '') + '" data-post="' + esc(p.id) + '">' + av + '<p>' + name + josa(txt) + ' <span>' + fShort(e.at) + '</span></p><span class="fa-th">' + th + '</span></div>';
+            return '<div class="fa-row' + (tms(e.at) > tms(seen) ? ' new' : '') + '" data-post="' + esc(p.id) + '">' + av + '<p>' + name + josa(txt) + ' <span>' + fShort(e.show || e.at) + '</span></p><span class="fa-th">' + th + '</span></div>';
         };
         var html = groups.filter(function (g) { return g[1].length; }).map(function (g) { return '<h3 class="fa-h">' + g[0] + '</h3>' + g[1].map(row).join(''); }).join('');
         return html || '<div class="fd-empty"><span class="fd-empty-ic">' + fi('heart') + '</span><b>게시물 활동</b><small>누가 회원님 게시물에 마음을 누르거나 댓글을 달면 여기에 보여요</small></div>';

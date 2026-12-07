@@ -511,7 +511,8 @@ create table if not exists public.zu_usage (
 alter table public.zu_usage enable row level security;
 create table if not exists public.zu_limits (kind text primary key, n int not null);
 alter table public.zu_limits enable row level security;
-insert into public.zu_limits values ('reply', 30), ('comment', 20), ('post', 3), ('img', 3) on conflict (kind) do update set n = excluded.n;
+-- reply 는 대화(상대)마다 하루 n 번 (kind = 'reply:<상대 계정>')
+insert into public.zu_limits values ('reply', 10), ('comment', 20), ('post', 3), ('img', 3) on conflict (kind) do update set n = excluded.n;
 
 create or replace function public._zu_day() returns date language sql stable as $$ select (now() at time zone 'Asia/Seoul')::date $$;
 
@@ -521,7 +522,8 @@ language sql stable security definer set search_path = public as $$
   select jsonb_build_object('account', a.id, 'persona', coalesce(c.persona, ''), 'auto_post', coalesce(c.auto_post, true),
     'auto_reply', coalesce(c.auto_reply, true), 'auto_img', coalesce(c.auto_img, false), 'world_id', c.world_id, 'lang', coalesce(c.lang, 'ko'),
     'worlds', (select coalesce(jsonb_agg(jsonb_build_object('id', w.id, 'name', w.name) order by w.id), '[]') from zu_worlds w),
-    'usage', (select coalesce(jsonb_object_agg(u.kind, u.n), '{}') from zu_usage u where u.owner = auth.uid() and u.day = _zu_day()),
+    'usage', (select coalesce(jsonb_object_agg(x.kind, x.n), '{}') from (select split_part(u.kind, ':', 1) kind, sum(u.n)::int n from zu_usage u
+               where u.owner = auth.uid() and u.day = _zu_day() group by 1) x),
     'limits', (select coalesce(jsonb_object_agg(l.kind, l.n), '{}') from zu_limits l))
   from accounts a left join zu_chars c on c.account = a.id
   where a.owner = auth.uid() and a.ckey = 'zu-ai'
@@ -556,7 +558,7 @@ create or replace function public.zu_use(o uuid, k text) returns boolean      --
 language plpgsql security definer set search_path = public as $$
 declare lim int; cur int;
 begin
-  select n into lim from zu_limits where kind = k; if lim is null then return false; end if;
+  select n into lim from zu_limits where kind = split_part(k, ':', 1); if lim is null then return false; end if;
   insert into zu_usage (owner, day, kind, n) values (o, _zu_day(), k, 0) on conflict do nothing;
   update zu_usage set n = n + 1 where owner = o and day = _zu_day() and kind = k and n < lim returning n into cur;
   return cur is not null;

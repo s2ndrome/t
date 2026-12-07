@@ -7,6 +7,27 @@
    ========================================================================== */
 (function (g) {
     'use strict';
+
+    (function () {           // 기기 저장 공간이 꽉 차면: 다시 받을 수 있는 캐시부터 지우고 한 번 더
+        try {
+            var S = window.Storage && Storage.prototype, set0 = S && S.setItem;
+            if (!set0 || set0.__g) return;
+            var keep = /sess|login|token|tok|vault|key|auth|seen|cur$|theme/i;
+            var free = function (st, need) {
+                var l = [];
+                for (var i = 0; i < st.length; i++) { var k = st.key(i), v = st.getItem(k) || ''; l.push([k, v.length, /^sb_ph:|^fd_fb:|cache|img|ph:/i.test(k) ? 0 : 1]); }
+                l.sort(function (a, b) { return a[2] - b[2] || b[1] - a[1]; });
+                var got = 0;
+                l.forEach(function (x) { if (got > need + 50000 || (x[2] && keep.test(x[0])) || x[1] < 2000) return; st.removeItem(x[0]); got += x[1]; });
+                return got;
+            };
+            var g = function (k, v) {
+                try { return set0.call(this, k, v); }
+                catch (e) { if (!/quota/i.test(String(e && (e.name || e.message)))) throw e; if (free(this, String(v).length)) return set0.call(this, k, v); throw e; }
+            };
+            g.__g = 1; S.setItem = g;
+        } catch (e) {}
+    })();
     // ---------------------------------------------------------------- 저장소 위치
     //   <계정>.github.io/<저장소>/ 로 열면 알아서 찾음. 아니면 아래 기본값
     var OWNER = 'YOUR_GITHUB_ID', REPO = 'YOUR_REPO', BRANCH = 'main', WORKFLOW = 'ai.yml';
