@@ -1508,3 +1508,11 @@ span.rw-av { display: grid; place-items: center; background: #dfe9f1; color: #5d
 .fa-no { background: #efefef; color: #0c1014; }
 .fa-mut { background: #efefef; color: #0c1014; border-radius: 8px; padding: 7px 12px; font-size: 13px; font-weight: 600; }
 .ff-rq { color: #0095f6 !important; }
+.fp-accs { margin: 14px 0 4px; }
+.fp-accs > p { margin: 0 0 6px; font-size: 13px; font-weight: 600; color: #737373; }
+.fp-acc { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+.fp-acc > span:nth-child(2) { flex: 1; min-width: 0; cursor: pointer; }
+.fp-acc b, .fp-acc small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fp-acc b { font-size: 14px; font-weight: 600; } .fp-acc small { font-size: 12px; color: #737373; }
+.fp-acc button { flex: none; border: 0; border-radius: 8px; padding: 6px 16px; font-size: 13px; font-weight: 600; background: #efefef; color: #0c1014; cursor: pointer; }
+.fp-acc button.pri, .fp-btns button.pri { background: #0095f6; color: #fff; }

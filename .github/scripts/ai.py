@@ -395,6 +395,8 @@ def names(cfg, s):
 
 def lore_handles(e):
     """로어북 항목의 '인스타 아이디' 칸 (쉼표로 여러 개, @ 없어도 됨)"""
+    if not e.get('char'):                  # 로어북 구분에서 '캐릭터'를 켠 항목만
+        return []
     v = e.get('insta') or ''
     v = v if isinstance(v, list) else re.split(r'[,\s]+', str(v))
     return [x.strip().lstrip('@').lower() for x in v if x.strip().lstrip('@')]
