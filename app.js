@@ -955,10 +955,54 @@
 
     // 내 사진을 AI로 (나노바나나) — 채팅 보내기 · 게시물 올리기에서. 설정의 내 외형 · 사진 주의사항 · 세계관을 같이 써요
     var aimLast = null, aimBusy = false, aimModel = '';
+    function aimDD() {            // 모델 고르기 드롭다운: [자동] + 설정에서 켠 모델들
+        var ic = function (id) {
+            if (!id) return '<svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.6L18 9.4l-4.2 1.8L12 16l-1.8-4.8L6 9.4l4.2-1.8z"/><path d="M19 15l.8 2 2 .8-2 .8-.8 2-.8-2-2-.8 2-.8z"/></svg>';
+            if (/^horde/i.test(id)) return '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.6 2.5 14.4 0 17M12 3.5c-2.5 2.6-2.5 14.4 0 17"/></svg>';
+            return '<svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="3"/><circle cx="9" cy="10" r="1.6"/><path d="M20.5 15.5l-4.5-4.5-8.5 8"/></svg>';
+        };
+        var tag = function (id) {
+            if (/^horde/i.test(id)) return '<em class="aim-b free">무료</em>';
+            if (/pro/i.test(id)) return '<em class="aim-b pro">⚡ PRO</em>';
+            if (/lite/i.test(id)) return '<em class="aim-b lite">빠름</em>';
+            return '';
+        };
+        var on = imgmOn(cfg), items = [''].concat(on);
+        var row = function (id) {
+            return '<button type="button" data-am="' + esc(id) + '"' + (id === aimModel ? ' class="on"' : '') + '>' + ic(id) +
+                '<span class="aim-dn">' + esc(id ? imgmName(id) : '자동') + '<small>' + esc(id || '설정 순서대로, 안 되면 다음 모델') + '</small></span>' + tag(id) +
+                (id === aimModel ? '<svg class="aim-ck" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>' : '') + '</button>';
+        };
+        var g1 = items.filter(function (id) { return !/^horde/i.test(id); }), g2 = items.filter(function (id) { return /^horde/i.test(id); });
+        return '<div class="aim-dd"><button type="button" class="aim-ddbtn" id="aimDd">' + ic(aimModel) + '<span>' + esc(aimModel ? imgmName(aimModel) : '모델: 자동') + '</span>' +
+            '<svg class="aim-chev" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5"/></svg></button>' +
+            '<div class="aim-ddm" id="aimDdm" hidden>' + g1.map(row).join('') + (g2.length ? '<hr>' + g2.map(row).join('') : '') + '</div></div>';
+    }
+    function aimDdClose() {
+        var m = document.querySelector('body > .aim-ddm'); if (m) m.remove();
+        var b = document.querySelector('.aim-ddbtn.open'); if (b) b.classList.remove('open');
+    }
+    document.addEventListener('click', function (e) { if (!e.target.closest || (!e.target.closest('body > .aim-ddm') && !e.target.closest('.aim-ddbtn'))) aimDdClose(); }, true);
+    function aimDdWire(bx) {      // 메뉴는 시트에 잘리지 않게 화면 위(body)에 띄움: 버튼 위 공간이 넉넉하면 위로, 아니면 아래로
+        var btn = $('#aimDd', bx), src = $('#aimDdm', bx);
+        btn.onclick = function () {
+            if (document.querySelector('body > .aim-ddm')) { aimDdClose(); return; }
+            var m = src.cloneNode(true), r = btn.getBoundingClientRect(), vh = window.innerHeight, up = r.top > vh - r.bottom;
+            m.removeAttribute('id'); m.hidden = false;
+            m.style.cssText = 'position:fixed;left:' + r.left + 'px;width:' + r.width + 'px;' + (up ? 'bottom:' + (vh - r.top + 8) + 'px;' : 'top:' + (r.bottom + 8) + 'px;') +
+                'max-height:' + Math.max(160, (up ? r.top : vh - r.bottom) - 24) + 'px;z-index:9999';
+            m.onclick = function (e) {
+                var b = e.target.closest('[data-am]'); if (!b) return;
+                aimModel = b.dataset.am; aimDdClose(); $('.aim-dd', bx).outerHTML = aimDD(); aimDdWire(bx);
+            };
+            document.body.appendChild(m); btn.classList.add('open');
+            var on = m.querySelector('.on'); if (on) on.scrollIntoView({ block: 'nearest' });
+        };
+    }
     function aiPhotoBox(box, use) {
         box.innerHTML = '<div class="aim"><textarea id="aimDesc" rows="3" maxlength="600" placeholder="어떤 사진? 예: 퇴근길 버스 창밖으로 보이는 노을"></textarea>' +
             '<label class="aim-me"><input type="checkbox" id="aimMe"> 나도 사진에 나와요 (셀카 · 누가 찍어 준 사진)</label>' +
-            '<div class="aim-mods" id="aimMods">' + ['', ].concat(imgmOn(cfg)).map(function (id) { return '<button type="button" data-am="' + esc(id) + '"' + (id === aimModel ? ' class="on"' : '') + '>' + esc(id ? imgmName(id) : '자동 (설정 순서)') + '</button>'; }).join('') + '</div>' +
+            aimDD() +
             '<div class="aim-out" id="aimOut" hidden></div>' +
             '<div class="aim-btns"><button type="button" class="btn small" id="aimGo">만들기</button><button type="button" class="btn small primary" id="aimUse" hidden>이 사진 쓰기</button></div>' +
             '<p class="desc">1분쯤 걸려요. 설정의 ‘AI 사진 주의사항’ · ‘내 외형’ · 메인 프롬프트 · 세계관에 맞게 만들어요.</p></div>';
@@ -968,10 +1012,7 @@
             $('#aimUse', box).hidden = false; $('#aimGo', box).textContent = '다시 만들기';
         };
         if (aimLast) { $('#aimDesc', box).value = aimLast.desc; $('#aimMe', box).checked = aimLast.me; if (aimLast.path) show(aimLast); }
-        $('#aimMods', box).onclick = function (e) {
-            var b = e.target.closest('[data-am]'); if (!b) return;
-            aimModel = b.dataset.am; $$('[data-am]', box).forEach(function (x) { x.classList.toggle('on', x === b); });
-        };
+        aimDdWire(box);
         if (aimBusy) { $('#aimGo', box).disabled = true; $('#aimGo', box).textContent = '만드는 중…'; }
         $('#aimUse', box).onclick = function () { if (aimLast && aimLast.path) { var r = aimLast; aimLast = null; use(r.path, r.url); } };
         $('#aimGo', box).onclick = async function () {
