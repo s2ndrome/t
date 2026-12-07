@@ -2704,14 +2704,28 @@
         return v;
     }
     function feedAll(every) {
-        var out = (store.feed || []).map(function (p) { return fMerge(p, ''); }), onSb = {}, seen = {};
-        Object.keys(friendData).forEach(function (fid) { if (friendData[fid].sb) (friendData[fid].posts || []).forEach(function (q) { if (q.lid) onSb[q.lid] = 1; }); });
+        var out = (store.feed || []).map(function (p) { return fMerge(p, ''); }), onShare = {}, seen = {};
+        Object.keys(friendData).forEach(function (fid) { if (!friendData[fid].sb) (friendData[fid].posts || []).forEach(function (q) { onShare[q.id] = fid; }); });
+        var sbCopy = {};
+        Object.keys(friendData).forEach(function (fid) { if (friendData[fid].sb) (friendData[fid].posts || []).forEach(function (q) { if (q.lid && onShare[q.lid]) sbCopy[q.lid] = fMerge(q, fid); }); });
         Object.keys(friendData).forEach(function (fid) {
             var sb = friendData[fid].sb;
             (friendData[fid].posts || []).forEach(function (q) {
-                if (!sb && onSb[q.id]) return;
+                if (sb && q.lid && onShare[q.lid]) return;
                 var k = (sb ? 's:' : fid + ':') + q.id; if (seen[k]) return; seen[k] = 1;
-                if (every || fOn(fid, q.by)) out.push(fMerge(q, fid));
+                if (!(every || fOn(fid, q.by))) return;
+                var v = fMerge(q, fid), x = !sb && sbCopy[q.id];
+                if (x) {
+                    var ids = {}; v.comments.forEach(function (c) { ids[c.id] = 1; });
+                    x.comments.forEach(function (c) {
+                        if ((c.lid && ids[c.lid]) || ids[c.id]) return;
+                        if (v.comments.some(function (y) { return y.text === c.text && Math.abs(tms(y.at) - tms(c.at)) < 600000; })) return;
+                        v.comments.push(c);
+                    });
+                    x.likes.forEach(function (l) { if (v.likes.indexOf(l) < 0) v.likes.push(l); });
+                    v.comments.sort(function (a, b) { return tms(a.at) - tms(b.at); });
+                }
+                out.push(v);
             });
         });
         return out.sort(function (a, b) { return tms(a.at) - tms(b.at); });
@@ -3262,7 +3276,7 @@
             if (x.comments.length || x.likes.length) xMine[k] = x;
         });
         sbXMine = xMine;
-        var cm = function (c) { return { id: cmap[c.id], by: alias[c.account], text: c.text, tr: c.tr || '', at: c.at, to: c.reply_to ? (cmap[c.reply_to] || c.reply_to) : '' }; };
+        var cm = function (c) { return { id: cmap[c.id], lid: c.lid || '', by: alias[c.account], text: c.text, tr: c.tr || '', at: c.at, to: c.reply_to ? (cmap[c.reply_to] || c.reply_to) : '' }; };
         var act = function (g, f, pid) { var d = D(g), x = d.acts.filter(function (y) { return y.f === f && y.pid === pid; })[0]; if (!x) { x = { f: f, pid: pid, likes: [], comments: [] }; d.acts.push(x); } return x; };
         (st.posts || []).forEach(function (p) {
             if (loc(p)) {                                  // 내 게시물에 남이 단 댓글 · 마음
