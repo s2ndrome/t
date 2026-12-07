@@ -499,6 +499,7 @@ create table if not exists public.zu_chars (
 alter table public.zu_chars enable row level security;
 alter table public.zu_chars add column if not exists use_world boolean not null default false;
 alter table public.zu_chars add column if not exists world_id bigint references public.zu_worlds(id) on delete set null;
+alter table public.zu_chars add column if not exists look text not null default '' check (char_length(look) <= 2000);   -- AI 사진용 고정 외형
 update public.zu_chars set world_id = (select min(id) from public.zu_worlds) where use_world and world_id is null;
 alter table public.zu_chars add column if not exists lang text not null default 'ko' check (char_length(lang) <= 8);   -- 캐릭터가 쓰는 말 (ko 가 아니면 한국어 번역도 같이)
 create table if not exists public.zu_usage (
@@ -520,7 +521,7 @@ create or replace function public._zu_day() returns date language sql stable as 
 create or replace function public.zu_char_get() returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('account', a.id, 'persona', coalesce(c.persona, ''), 'auto_post', coalesce(c.auto_post, true),
-    'auto_reply', coalesce(c.auto_reply, true), 'auto_img', coalesce(c.auto_img, false), 'world_id', c.world_id, 'lang', coalesce(c.lang, 'ko'),
+    'auto_reply', coalesce(c.auto_reply, true), 'auto_img', coalesce(c.auto_img, false), 'world_id', c.world_id, 'lang', coalesce(c.lang, 'ko'), 'look', coalesce(c.look, ''),
     'worlds', (select coalesce(jsonb_agg(jsonb_build_object('id', w.id, 'name', w.name) order by w.id), '[]') from zu_worlds w),
     'usage', (select coalesce(jsonb_object_agg(x.kind, x.n), '{}') from (select split_part(u.kind, ':', 1) kind, sum(u.n)::int n from zu_usage u
                where u.owner = auth.uid() and u.day = _zu_day() group by 1) x),
@@ -534,12 +535,12 @@ declare a uuid;
 begin
   select id into a from accounts where owner = auth.uid() and ckey = 'zu-ai';
   if a is null then raise exception 'no char'; end if;
-  insert into zu_chars (account, owner, persona, auto_post, auto_reply, auto_img, world_id, lang)
+  insert into zu_chars (account, owner, persona, auto_post, auto_reply, auto_img, world_id, lang, look)
   values (a, auth.uid(), left(coalesce(v->>'persona', ''), 4000), coalesce((v->>'auto_post')::boolean, true),
           coalesce((v->>'auto_reply')::boolean, true), coalesce((v->>'auto_img')::boolean, false),
-          (select id from zu_worlds where id::text = v->>'world_id'), left(coalesce(nullif(v->>'lang', ''), 'ko'), 8))
+          (select id from zu_worlds where id::text = v->>'world_id'), left(coalesce(nullif(v->>'lang', ''), 'ko'), 8), left(coalesce(v->>'look', ''), 2000))
   on conflict (account) do update set persona = excluded.persona, auto_post = excluded.auto_post,
-    auto_reply = excluded.auto_reply, auto_img = excluded.auto_img, world_id = excluded.world_id, lang = excluded.lang, updated_at = now();
+    auto_reply = excluded.auto_reply, auto_img = excluded.auto_img, world_id = excluded.world_id, lang = excluded.lang, look = excluded.look, updated_at = now();
 end $$;
 
 -- 일꾼용 (service_role 만)
@@ -547,7 +548,7 @@ create or replace function public.zu_work_list() returns jsonb
 language sql stable security definer set search_path = public as $$
   select coalesce(jsonb_agg(jsonb_build_object('account', a.id, 'owner', a.owner, 'handle', a.handle, 'name', a.name, 'bio', a.bio,
     'persona', coalesce(c.persona, ''), 'auto_post', coalesce(c.auto_post, true), 'auto_reply', coalesce(c.auto_reply, true),
-    'auto_img', coalesce(c.auto_img, false), 'world_id', c.world_id, 'lang', coalesce(c.lang, 'ko'), 'last_post', c.last_post, 'seen', coalesce(c.seen, a.created_at))), '[]')
+    'auto_img', coalesce(c.auto_img, false), 'world_id', c.world_id, 'lang', coalesce(c.lang, 'ko'), 'look', coalesce(c.look, ''), 'last_post', c.last_post, 'seen', coalesce(c.seen, a.created_at))), '[]')
   from accounts a left join zu_chars c on c.account = a.id where a.ckey = 'zu-ai'
 $$;
 create or replace function public.zu_work_state(o uuid, since timestamptz) returns jsonb
