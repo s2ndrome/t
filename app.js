@@ -4524,7 +4524,7 @@
         b.classList.toggle('pc', pc);
         if (!pc) { b.classList.remove('pc-split', 'pc-slim', 'pc-fold', 'pc-wide', 'pc-chat'); $('#chat').style.flex = ''; $('#rp').style.flex = ''; return; }
         pcBuild();
-        var two = pcOpt.split && (tab === 'chat' || tab === 'rp');
+        var two = !!pcOpt.split && (tab === 'chat' || tab === 'rp');     // !! : undefined 면 classList.toggle 이 켰다 껐다 해 버림
         b.classList.toggle('pc-split', two);
         b.classList.toggle('pc-slim', !!pcOpt.slim);
         b.classList.toggle('pc-fold', !!pcOpt.fold);
@@ -4560,7 +4560,7 @@
         $$('#pcPanel [data-pt]').forEach(function (b) { b.classList.toggle('on', b.dataset.pt === pt); });
         var since = String(C('anniv') || '').trim() || (store.chat && store.chat[0] ? store.chat[0].at.slice(0, 10) : ''), dd = 0;
         if (since) { dd = Math.floor((Date.now() - new Date(since + 'T00:00:00').getTime()) / 864e5) + 1; }
-        var last = (store.chat || []).filter(function (m) { return m.role !== 'user'; }).slice(-1)[0];
+        var last = (store.chat || []).filter(function (m) { return m.from === 'ai'; }).slice(-1)[0];
         var h = '<div class="pc-who"><img class="pc-av" src="' + esc(avURL || 'theme/profile.png') + '" alt=""><b>' + esc(nm) + '</b><small>' +
             [dd > 0 ? 'D+' + dd : '', last ? '마지막 대화 ' + whenLabel(last.at) : ''].filter(Boolean).map(esc).join(' · ') + '</small></div>';
         if (pt === 'mem') {
