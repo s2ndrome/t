@@ -3929,7 +3929,7 @@
             '<p class="desc">끄면 어떤 사진인지 글로 보여 주는 사진 카드로 올려요. 켜면 Gemini 이미지 모델로 실제 사진을 만들어요. 프사가 있으면 {ai}이(가) 나오는 사진은 프사와 같은 사람으로 그려요. ' +
             '이미지 모델은 무료 한도가 없거나 아주 적을 수 있어요 (AI Studio 결제 · 버텍스 필요). 실패하면 사진 카드로 올라가요.</p>' +
             fld('chat_img', '카톡에서 보내는 사진도 AI로 진짜 만들기', '{ai}이(가) 채팅에서 사진을 보낼 때 사진 카드 대신 실제 사진을 만들어 보내요. 답장이 10~30초쯤 늦어질 수 있고, 실패하면 사진 카드로 와요. 아래 이미지 모델 · 외형 · 참고 사진을 같이 써요.', 'chk') +
-            fld('feed_img_models', '이미지 모델', '한 줄에 하나, 위에서부터 시도. 비우면 기본 순서: 나노바나나 2.1 → 2 → Pro → 2 Lite → 처음 나노바나나', 'area', { ph: 'gemini-nano-banana-2.1\ngemini-3.1-flash-image\ngemini-3-pro-image\ngemini-3.1-flash-lite-image\ngemini-2.5-flash-image' }) +
+            fld('feed_img_models', '이미지 모델', '한 줄에 하나, 위에서부터 시도. 비우면 기본 순서: 나노바나나 2.1 → 2 → Pro → 2 Lite → 처음 나노바나나. AI Horde(무료 · 자원봉사 서버)는 horde 또는 horde:모델이름 줄로 넣어요. Secret AI_HORDE_KEY 가 있으면 더 빨리 돼요(없으면 익명이라 느림). 호드는 참고 사진은 못 쓰고 글로만 그려요.', 'area', { ph: 'gemini-nano-banana-2.1\ngemini-3.1-flash-image\ngemini-3-pro-image\ngemini-3.1-flash-lite-image\ngemini-2.5-flash-image' }) +
             fld('img_note', 'AI 사진 주의사항', 'AI로 사진을 만들 때마다 꼭 지키게 해요 (캐릭터 사진 · 내 사진 모두). 메인 프롬프트 · 캐릭터 · 세계관 · 로어북도 같이 보내서 그 세계에 맞는 사진으로 만들어요.', 'area', { ph: '예: 현대 서울 배경. 분장실 · 촬영장 · 무대 · 스튜디오 사진 금지, 늘 평범한 일상 사진. 교복 금지. 담배 안 나오게.' }) +
             fld('user_look', '{user}의 외형 (내 사진 만들 때)', '사진 보내기 · 게시물 올리기에서 “AI로 만들기”로 {user}이(가) 나오는 사진을 만들 때 이 모습으로 그려요.', 'area', { ph: '예: 20대 초반 한국인 여자, 긴 갈색 생머리, 앞머리, 160cm, 주로 니트 · 청바지' }) +
             fld('prompt.post', '게시물 쓰는 법', '비우면 기본 (일상 · SNS 말투 · 해시태그 0~3개)', 'area', { ph: '예: 사진은 주로 카페 · 하늘 · 고양이. 해시태그는 안 씀.' }) +

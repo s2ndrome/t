@@ -1966,6 +1966,80 @@ def img_models(cfg):
     return list(dict.fromkeys(out or IMG_MODELS))
 
 
+HORDE = 'https://aihorde.net/api/v2'
+HORDE_SP = ('You turn a photo request into a Stable Diffusion prompt. Output ONE JSON object only: {"prompt": "...", "negative": "..."}.\n'
+            '- prompt: English, comma-separated tags and short phrases, most important first: subject, appearance (keep the fixed appearance exactly), '
+            'clothing, action, place, time of day, light, mood, then photo style words (photorealistic, candid smartphone photo, natural light, film grain). '
+            'Fit the story world (era, country, culture, place) and obey the user notes. Under 70 words. No names of real people.\n'
+            '- negative: English tags to avoid (e.g. anime, illustration, 3d render, deformed hands, extra fingers, text, watermark, plus anything the notes forbid).')
+
+
+def horde_prompt(cfg, desc, person, who, look):
+    """사진 설명(한국어) + 세계관 · 주의사항 · 외형 → 영어 SD 프롬프트. 글 모델이 안 되면 설명 그대로"""
+    ctx = '\n\n'.join(x for x in [img_world(cfg, desc), img_notes(cfg),
+                                    f'Fixed appearance of {who}: {clip(look, 600)}' if person and look else '',
+                                    'Rear-camera photo: no person in it unless the request says so.' if not person else '',
+                                    f'Photo request: {desc}'] if x)
+    try:
+        text, _ = gemini(models(cfg, 'light'), HORDE_SP, ctx, max_tokens=1024, temperature=0.5, think_level='low')
+        d = json.loads(re.search(r'\{[\s\S]*\}', text).group(0))
+        p, n = str(d.get('prompt') or '').strip(), str(d.get('negative') or '').strip()
+        if p:
+            return p[:900], n[:500]
+    except (Exception, SystemExit):
+        pass
+    return desc, ''
+
+
+def horde_image(cfg, desc, person, who, look, model):
+    """AI Horde 로 한 장. model: 'horde' (아무 모델) | 'horde:모델 이름'. → (bytes, 이름) | (None, 오류)"""
+    key = (os.environ.get('AI_HORDE_KEY') or '').strip() or '0000000000'      # 키 없으면 익명 (느림)
+    head = {'apikey': key, 'Client-Agent': 'ai-messenger:1.0:anon', 'Content-Type': 'application/json'}
+    name = model.split(':', 1)[1].strip() if ':' in model else ''
+    pos, neg = horde_prompt(cfg, desc, person, who, look)
+    neg = ', '.join(x for x in [neg, 'anime, cartoon, illustration, painting, 3d render, cgi, deformed, extra fingers, text, watermark'] if x)
+    body = {'prompt': f'{pos} ### {neg}', 'nsfw': False, 'censor_nsfw': True, 'r2': True, 'shared': False,
+            'params': {'width': 832, 'height': 1024, 'steps': 28, 'cfg_scale': 6, 'sampler_name': 'k_dpmpp_2m', 'karras': True, 'n': 1}}
+    if name:
+        body['models'] = [name]
+
+    def call(p, data=None, method='GET'):
+        req = urllib.request.Request(HORDE + p, data=json.dumps(data).encode() if data is not None else None, method=method, headers=head)
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return json.loads(r.read() or b'{}')
+    try:
+        rid = call('/generate/async', body, 'POST').get('id')
+    except urllib.error.HTTPError as e:
+        return None, f'HTTP {e.code}'
+    except Exception as e:
+        return None, type(e).__name__
+    if not rid:
+        return None, '접수 안 됨'
+    t0 = time.time()
+    while time.time() - t0 < 300:                 # 최대 5분 (줄이 길면 포기)
+        time.sleep(6)
+        try:
+            ck = call('/generate/check/' + rid)
+        except Exception:
+            continue
+        if ck.get('faulted') or ck.get('is_possible') is False:
+            return None, '처리할 서버 없음' if ck.get('is_possible') is False else '실패'
+        if ck.get('done'):
+            try:
+                g = (call('/generate/status/' + rid).get('generations') or [{}])[0]
+                if g.get('censored'):
+                    return None, '검열됨'
+                with urllib.request.urlopen(g['img'], timeout=60) as r:
+                    return r.read(), 'horde:' + (g.get('model') or name or '?')
+            except Exception as e:
+                return None, type(e).__name__
+    try:
+        call('/generate/status/' + rid, method='DELETE')   # 너무 오래 기다리면 취소 (자리 비우기)
+    except Exception:
+        pass
+    return None, '시간 초과 (줄이 김)'
+
+
 def img_world(cfg, desc):
     """사진도 메인 프롬프트 · 캐릭터 · 세계관 · (사진 설명에 나온) 로어북에 맞게. 앞부분만 짧게"""
     pr, out = cfg.get('prompt') or {}, []
@@ -1998,6 +2072,7 @@ def gemini_image(cfg, desc, ref=None, person=True, who=None, look=None):
         return (base64.b64decode(os.environ['AI_MOCK_IMG']), 'mock') if os.environ.get('AI_MOCK_IMG') else (None, '')
     name = who or C(cfg, 'ai_name')
     look = str(C(cfg, 'feed_look') if look is None else look or '').strip()
+    look_txt = look if person else ''
     parts = [{'text': IMG_RULE.replace('{desc}', desc)}] + [{'text': x} for x in [img_notes(cfg)] if x]
     if not person:                  # 후면 카메라 사진: 찍는 사람은 안 나옴, 외형 · 참고 사진도 안 씀
         parts = [{'text': 'Shot with the phone\'s REAR camera by the person posting. The photographer does not appear in the photo (at most a hand). '
@@ -2019,6 +2094,13 @@ def gemini_image(cfg, desc, ref=None, person=True, who=None, look=None):
             'safetySettings': SAFETY}
     errors = []
     for model in img_models(cfg):
+        if model.lower().startswith('horde'):          # AI Horde: 참고 사진은 못 씀 (글로만)
+            img, why = horde_image(cfg, desc, person, who or C(cfg, 'ai_name'), look_txt, model)
+            if img:
+                use_note(why, {}, img=1)
+                return img, why
+            errors.append(f'{model}: {why}')
+            continue
         for name, kind, cred in api_keys():
             url, head = endpoint(kind, cred, model)
             req = urllib.request.Request(url, data=json.dumps(body).encode(), method='POST', headers={'Content-Type': 'application/json', **head})
