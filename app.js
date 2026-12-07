@@ -3528,6 +3528,7 @@
             d.pend = 0;
         } catch (e) { d.pend = 0; d.fail = 1; toast('못 보냈어요. 잠시 뒤 다시 해 주세요', 2000); if (tab === 'feed') renderFeed(); return; }
         sbAt = 0; await sbLoad(true);
+        var tm = dmMine()[to]; if (tm && !dmIsUser(tm.lk)) dmAi({});     // 내 캐릭터에게 보낸 디엠: 바로 답장 쓰게
     }
     function dmCan() {           // 디엠 보낼 수 있는 사람: 한쪽이라도 팔로우가 수락된 사이 (서버 규칙과 같음)
         return ((sbSt || {}).people || []).filter(function (p) { return p.see || p.seesme; })

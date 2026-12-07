@@ -2926,18 +2926,25 @@ def sb_dm_todo(cfg, aks, st=None, limit=4):
     if not st:
         return []
     mine = {a['id']: sb_lk(cfg, a['ckey']) for a in st.get('accounts') or []}
+    own = {a['id']: dict(a, own=True) for a in st.get('accounts') or []}
     ppl = {p['id']: p for p in st.get('people') or []}
+    is_user = lambda x: bool(re.search(r'(^|-)me(_[a-z0-9]+)?$', str(x.get('ckey') or '')))
     th = {}
     for d in st.get('dms') or []:
         a, b = d['from_acc'], d['to_acc']
-        if a in mine and b in mine:
-            continue
-        ms, ot = (b, a) if b in mine else (a, b)
+        if a in mine and b in mine:              # 내 계정 ↔ 내 캐릭터 (zzunsta · 다른 사이트 내 계정 포함). 캐릭터끼리는 안 함
+            ua, ub = is_user(own[a]), is_user(own[b])
+            if ua == ub:
+                continue
+            ms, ot = (b, a) if ua else (a, b)
+        else:
+            ms, ot = (b, a) if b in mine else (a, b)
         th.setdefault((ms, ot), []).append(d)
     out = []
     cut = stamp(now() - timedelta(days=2))
     for (ms, ot), l in th.items():
-        if mine.get(ms) not in aks or ot not in ppl:
+        other = ppl.get(ot) or own.get(ot)
+        if mine.get(ms) not in aks or not other:
             continue
         last = l[-1]
         if last['from_acc'] == ms or at_ts(last.get('created_at')) < at_ts(cut):
@@ -2949,13 +2956,15 @@ def sb_dm_todo(cfg, aks, st=None, limit=4):
             tail += 1
         if tail >= 8:
             continue
-        out.append((mine[ms], ms, ppl[ot], l))
+        out.append((mine[ms], ms, other, l))
     out.sort(key=lambda x: at_ts(x[3][-1].get('created_at')))
     return out[-limit:]
 
 
 def sb_who(cfg, p):
     """디엠 상대 설명: 로어북에 있으면 그 인물, 캐릭터 계정이면 '친구의 캐릭터'"""
+    if p.get('own'):                             # 나(주인)의 다른 계정에서 온 디엠
+        return '{user}' + f" (@{p.get('handle')})", '{user} 본인이야. 인스타 디엠으로 말을 걸었어. 평소 {user}를 대하는 그대로.'
     e = lore_insta(cfg, p.get('handle'))
     nm = str(p.get('name') or p.get('handle') or '친구')[:30]
     is_char = not re.search(r'(^|-)me(_[a-z0-9]+)?$', str(p.get('ckey') or ''))
@@ -2968,7 +2977,8 @@ def sb_who(cfg, p):
 def sb_dm_write(cfg, store, ak, other, thread, start_why=''):
     """디엠 하나 쓰기 → 메시지 목록"""
     nm, how = sb_who(cfg, other)
-    lines = '\n'.join((C(cfg, 'ai_name') + '(너)' if d.get('mine') else nm) + ': ' + clip(str(d.get('text') or '(사진)'), 300) for d in thread[-20:])
+    nm = names(cfg, nm)
+    lines = '\n'.join((C(cfg, 'ai_name') + '(너)' if d.get('from_acc') != other.get('id') else nm) + ': ' + clip(str(d.get('text') or '(사진)'), 300) for d in thread[-20:])
     rule = (DM_START.replace('{why}', start_why or '') if start_why else DM_RULE).replace('{other}', nm).replace('{other_how}', how)
     t = now()
     prompt = (fix_josa(f"# 지금\n{date_label(t.strftime('%Y-%m-%d'))} {t.strftime('%H:%M')}\n\n") + f"# 기억\n{memory(store)}\n\n" +
