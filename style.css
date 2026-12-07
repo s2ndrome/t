@@ -1808,3 +1808,6 @@ b.fd-tag { cursor: pointer; }
 .sb-err { color: #d93025; }
 .dm-pick .dm-fo { flex: none; padding: 6px 12px; font-size: 13px; }
 .dm-pick div.dm-row[role=button] { cursor: pointer; }
+/* 피드 친구 창: 칸끼리 붙지 않게 */
+#sheetBody :is(.ff-grp, .ff-add, .sb-sent) + :is(.ff-grp, .ff-add, .sb-sent, #sbMailBox) { margin-top: 10px; }
+#sheetBody #sbRes:not([hidden]) { margin-top: 10px; }
