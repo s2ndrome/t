@@ -3497,7 +3497,7 @@
                 return '<button type="button" class="dm-row" data-dmp="' + l.indexOf(p) + '">' + dmAv(p, 'dm-av') + '<span class="dm-rt"><b>' + esc(p.handle) + '</b><small>' + esc(p.name || '') + (sbAlias[p.id] && !/^me(_|$)/.test(sbAlias[p.id]) ? ' · 캐릭터' : '') + '</small></span><span class="dm-go">' + fi('chev') + '</span></button>';
             }).join('') + more.map(function (p) {
                 var ok = p.see, req = asked[p.id];
-                return '<div class="dm-row" ' + (ok ? 'data-dmf="' + found.indexOf(p) + '" role="button"' : '') + '>' + dmAv(p, 'dm-av') + '<span class="dm-rt"><b>' + esc(p.handle) + '</b><small>' + esc(p.name || '') + (ok ? '' : ' · 팔로우가 수락되면 디엠할 수 있어요') + '</small></span>' +
+                return '<div class="dm-row" ' + (ok ? 'data-dmf="' + found.indexOf(p) + '" role="button"' : '') + '>' + dmAv(p, 'dm-av') + '<span class="dm-rt"><b>' + esc(p.handle) + '</b><small>' + esc(p.name || '') + (ok ? '' : ' · 공용 서버에서 아직 팔로우 전이에요 (친구 코드 맞팔과는 따로)') + '</small></span>' +
                     (ok ? '<span class="dm-go">' + fi('chev') + '</span>' : '<button type="button" class="ff-paste dm-fo" data-dmfo="' + found.indexOf(p) + '"' + (req ? ' disabled' : '') + '>' + (req ? '요청함' : '팔로우') + '</button>') + '</div>';
             }).join('');
             $('#dmPl').innerHTML = h || '<p class="dm-none">' + (q ? (sBusy === q ? '찾는 중…' : '@' + esc(q) + ' 를 못 찾았어요') : l.length ? '' : '아이디로 검색해서 친구를 찾아 보세요.<br>디엠은 한쪽이라도 팔로우가 수락된 사이에서 보낼 수 있어요') + '</p>';
@@ -3510,7 +3510,8 @@
             sT = setTimeout(async function () {
                 var r = []; try { r = await sbRpc('zz_search', { q: q }) || []; } catch (e) { r = []; }
                 if (($('#dmQ') || {}).value === undefined) return;
-                found = r; sq = q; if (sBusy === q) sBusy = ''; draw();
+                var okF = {}; dmCan().forEach(function (x) { okF[x.fid] = 1; });
+                found = r.map(function (x) { return okF[x.fid] ? Object.assign({}, x, { see: true }) : x; }); sq = q; if (sBusy === q) sBusy = ''; draw();
             }, 300);
         };
         draw(); $('#dmQ').oninput = search;
