@@ -1661,9 +1661,21 @@
         var b = e.target.closest('[data-cmd]'); if (!b) return;
         rpIn.value = '!' + b.dataset.cmd + ' ' + rpIn.value.replace(/^!\S+\s*/, ''); rpIn.focus(); autoGrow(rpIn);
     });
-    function rpFormat(t) {   // *지문*은 회색, "대사"는 진하게, 줄 앞 '이름:' 은 작은 이름표로
-        return esc(t)
-            .replace(/(^|\n)\s*([^\n:*"“]{1,12})\s*:\s*(?=(&quot;|“))/g, '$1<b class="rp-nm">$2</b>')
+    function rpNorm(t) {     // 예전 장면도: 따옴표 없는 대사 줄들 → "…" 한 단락, 줄 앞 '이름:' 제거 (ai.py rp_norm 과 같음)
+        t = String(t || '').replace(/\*[^*]+\*/g, function (m) { return m.replace(/\n/g, '\x01'); });
+        var out = [], buf = [], flush = function () { if (buf.length) { out.push('"' + buf.join(' ') + '"'); buf = []; } };
+        t.split('\n').forEach(function (line) {
+            var x = line.replace(/^\s*[^\s:*"“”]{1,12}\s*[:：]\s*(?=["“])/, '').trim();
+            if (!x) { flush(); out.push(''); }
+            else if (x.indexOf('*') >= 0 || /^["“]/.test(x)) { flush(); out.push(x); }
+            else if (/다[.!]?$/.test(x) && x.length > 40) { flush(); out.push('*' + x + '*'); }
+            else buf.push(x.replace(/^["“”]+|["“”]+$/g, ''));
+        });
+        flush();
+        return out.join('\n').replace(/\x01/g, '\n').replace(/("[^"\n]*")\n(?=")/g, '$1 ').replace(/\n{3,}/g, '\n\n').trim();
+    }
+    function rpFormat(t, ai) {   // *지문*은 회색, "대사"는 진하게
+        return esc(ai ? rpNorm(t) : t)
             .replace(/\*([^*]+)\*/g, '<em class="act">$1</em>')
             .replace(/(&quot;|“)([^\n]*?)(&quot;|”)/g, '<span class="say">$1$2$3</span>');
     }
@@ -1676,7 +1688,7 @@
             if (r.cmd) return '<div class="rp-cmd rp-msg" data-rp="' + esc(r.id) + '">!' + esc(r.cmd) + (r.hint ? ' · ' + esc(r.hint) : '') + '</div>';
             return '<div class="rp-msg ' + (me ? 'me' : 'ai') + '" data-rp="' + esc(r.id) + '">' +
                 (me ? '' : '<div class="rp-who"><img class="av" data-ai src="' + esc(avURL) + '" alt="">' + esc(C('ai_name') || 'AI') + '</div>') +
-                '<div class="rp-body">' + rpFormat(r.text || '') + '<span class="tm">' + timeLabel(r.at) + '</span></div>' + (me ? '' : rpExtra(r, i === lastAi && !rpBusy)) + '</div>';
+                '<div class="rp-body">' + rpFormat(r.text || '', !me) + '<span class="tm">' + timeLabel(r.at) + '</span></div>' + (me ? '' : rpExtra(r, i === lastAi && !rpBusy)) + '</div>';
         }).join('');
         if (rpBusy && !rpDrafting) html += '<div class="rp-msg ai"><div class="rp-who"><img class="av" data-ai src="' + esc(avURL) + '" alt="">' + esc(C('ai_name') || 'AI') +
             '</div><div class="rp-body"><span class="rp-typing"><i></i><i></i><i></i></span></div></div>';

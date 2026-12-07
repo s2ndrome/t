@@ -1396,10 +1396,11 @@ def rp_turns(store, cfg):
     out = []
     for r in rows:
         role = 'model' if r['from'] == 'ai' else 'user'
+        tx = rp_norm(r.get('text')) if role == 'model' else (r.get('text') or '')
         if out and out[-1][0] == role:
-            out[-1][1].append(r.get('text') or '')
+            out[-1][1].append(tx)
         else:
-            out.append([role, [r.get('text') or '']])
+            out.append([role, [tx]])
     if out and out[0][0] == 'model':
         out.insert(0, ['user', ['(장면 시작)']])
     return [(role, '\n\n'.join(ts)) for role, ts in out]
@@ -1444,11 +1445,41 @@ def rp_status_parse(raw):
     return out[:10] or None
 
 
-RP_SPEECH = ('\n# 대사 형식 (꼭 지켜)\n'
-             '- 모든 대사는 큰따옴표 "…" 안에. 따옴표 없는 맨 문장으로 말을 쓰지 마.\n'
-             '- 대사 한 번은 1~2문장으로 짧게. 더 말해야 하면 *지문*을 사이에 끼워 나눠.\n'
-             '- 대사 앞에 "이름:" 을 붙이지 마. 누가 말하는지는 바로 앞 *지문*으로 드러나게 (예: *{user}이(가) 고개를 숙였다.* "…").\n'
-             '- 지문은 *별표* 안, 대사는 "따옴표" 안 — 둘 다 아닌 글은 쓰지 마. 지문과 대사는 줄을 바꿔서.\n')
+RP_SPEECH = ('\n# 대사 형식 — 위의 모든 문체 · 형식 · 메인 프롬프트 규칙보다 이걸 우선해 (꼭 지켜)\n'
+             '- 지문은 *별표* 안에. 대사는 큰따옴표 "…" 안에. 둘 다 아닌 글은 쓰지 마.\n'
+             '- 한 번 말할 때의 대사는 따옴표 하나 안에 줄바꿈 없이 한 단락으로. 대사를 여러 줄로 쪼개 쓰지 마.\n'
+             '- 대사는 짧게: 한 번에 1~2문장, 80자 안팎까지. 독백 · 연설처럼 길게 말하지 마. 분량은 대사가 아니라 지문으로 채워.\n'
+             '- 대사 앞에 "이름:" 을 붙이지 마. 누가 말하는지는 바로 앞 *지문*으로 드러나게 (예: *{user}이(가) 고개를 숙였다.* "…").\n')
+RP_REMIND = '(형식: 지문은 *별표*, 대사는 "따옴표" 안에 줄바꿈 없이 한 단락 · 1~2문장으로 짧게, 이름: 붙이지 말 것)'
+
+
+def rp_norm(text):
+    """모델이 형식을 어겨도: 따옴표 없는 대사 줄들 → "…" 한 단락, 줄 앞 '이름:' 제거, '~다.' 로 끝나는 맨 줄은 지문으로"""
+    t = str(text or '')
+    t = re.sub(r'\*[^*]+\*', lambda m: m.group(0).replace('\n', '\x01'), t)       # 여러 줄 지문은 한 덩어리로
+    out, buf = [], []
+
+    def flush():
+        if buf:
+            out.append('"' + ' '.join(buf) + '"')
+            buf.clear()
+    for line in t.split('\n'):
+        x = re.sub(r'^\s*[^\s:*"“”]{1,12}\s*[:：]\s*(?=["“])', '', line).strip()
+        if not x:
+            flush()
+            out.append('')
+        elif '*' in x or re.match(r'^["“]', x):
+            flush()
+            out.append(x)
+        elif re.search(r'다[.!]?$', x) and len(x) > 40:                  # '~었다.' 같은 맨 문장은 지문
+            flush()
+            out.append('*' + x + '*')
+        else:
+            buf.append(x.strip('"“”'))
+    flush()
+    t = '\n'.join(out).replace('\x01', '\n')
+    t = re.sub(r'("[^"\n]*")\n(?=")', r'\1 ', t)                    # 바로 이어진 대사 줄도 한 단락으로
+    return re.sub(r'\n{3,}', '\n\n', t).strip()
 
 
 RP_DRAFT = ('\n# 이번 요청 — 위의 장면 쓰는 법 · 분량보다 이걸 우선해\n'
@@ -1487,7 +1518,6 @@ def make_rp(store, cfg, action='reply', hint=''):
            f"# 기억 (지금까지 알게 된 것)\n{memory(store)}\n\n"
            f"# 최근 카톡 (만나기 전까지 나눈 대화 — 이어지는 상황)\n{kakao or '(없음)'}\n\n"
            f"# 장면 쓰는 법\n{names(cfg, RPC(cfg, 'format', RP_FORMAT))}\n"
-           + names(cfg, RP_SPEECH)
            + rp_length(cfg)
            + (("\n# 유저 사칭 (켜짐) — 위의 '{user}의 말·행동은 대신 쓰지 마' 규칙보다 이걸 우선해\n"
                "- {ai}뿐 아니라 {user}의 대사·행동·표정도 네가 직접 써서 장면을 끌고 가.\n"
@@ -1501,7 +1531,8 @@ def make_rp(store, cfg, action='reply', hint=''):
            + ('' if draft else rp_status_rule(cfg, rows))
            + (names(cfg, RP_DRAFT) + (f'- 이런 방향으로: {hint}\n' if hint else '') if draft else '')
            + "- 생각·계획·초안은 쓰지 말고, 장면 본문만 <reply>와 </reply> 사이에 써.\n"
-           + (f"\n# 작가 노트 (이번 장면에 꼭 반영)\n{names(cfg, RPC(cfg, 'note'))}" if RPC(cfg, 'note') else ''))
+           + (f"\n# 작가 노트 (이번 장면에 꼭 반영)\n{names(cfg, RPC(cfg, 'note'))}" if RPC(cfg, 'note') else '')
+           + names(cfg, RP_SPEECH))
     base = system_prompt(cfg, '\n'.join(r.get('text') or '' for r in rows[-4:]))
     sp = SysPrompt(base.stable, '\n\n'.join(x for x in (base.rest, fix_josa(ctx)) if x))
     turns = rp_turns(store, cfg) or [('user', '(장면 시작)')]
@@ -1509,6 +1540,7 @@ def make_rp(store, cfg, action='reply', hint=''):
         turns.append(('user', f'(이번엔 {u}의 다음 차례를 대신 써 줘)'))
     elif turns[-1][0] != 'user':
         turns.append(('user', f'(!{cmd})' if cmd else '(계속)' if action == 'continue' else '(…)'))
+    turns[-1] = (turns[-1][0], turns[-1][1] + '\n\n' + RP_REMIND)
     rm = [x.strip() for x in ((cfg.get('rp') or {}).get('models') or []) if x and x.strip()]
     level = RPC(cfg, 'think', '') or think(cfg, 'chat')
     g = gen(cfg, 'chat')
@@ -1524,6 +1556,7 @@ def make_rp(store, cfg, action='reply', hint=''):
     text, model = talk(call, long_ok=True)
     st = None if draft else rp_status_parse(raw.get('t'))
     text = regex(cfg, re.sub(r'<status>[\s\S]*?(?:</status>|$)', '', text, flags=re.I)).strip()
+    text = rp_norm(text)
     if draft:
         return {'rp_draft': {'id': new_id('d'), 'text': text, 'at': stamp()}}
     row = {'id': new_id('p'), 'from': 'ai', 'text': text, 'at': stamp(), 'model': model}
