@@ -1037,7 +1037,7 @@
                 var why = res === 'error' ? '요청을 보내지 못했어요. 인터넷 · 토큰을 확인해 주세요.'
                     : r && r.fail ? (r.why ? '이유: ' + r.why + '\n' : '') + '모델을 바꾸거나 설명을 바꿔서 다시 해 보세요. 자세한 설명은 설정 → 사용량 · 비용의 빨간 줄에 있어요.'
                     : res === 'success' ? '결과를 못 찾았어요. 잠시 뒤 다시 해 주세요.'
-                    : res === 'timeout' ? '6분 넘게 끝나지 않았어요 (무료 Horde 서버 줄이 길 때). 잠시 뒤 다시 해 주세요.'
+                    : res === 'timeout' ? '6분 넘게 끝나지 않았어요. 잠시 뒤 다시 해 주세요.'
                     : '실행이 실패했어요 (GitHub Actions). 잠시 뒤 다시 해 주세요.';
                 aimLast = { desc: desc, me: me, err: why };
                 var lb = live(); if (lb) { box = lb; showErr(why); }
@@ -1674,6 +1674,7 @@
         flush();
         return out.join('\n').replace(/\x01/g, '\n').replace(/("[^"\n]*")\n(?=")/g, '$1 ').replace(/\n{3,}/g, '\n\n').trim();
     }
+    function rpLen(t) { return String(t || '').replace(/\s+/g, ' ').trim().length.toLocaleString(); }   // 한 턴 글자 수 (공백 여러 개는 하나로)
     function rpFormat(t, ai) {   // *지문*은 회색, "대사"는 진하게
         return esc(ai ? rpNorm(t) : t)
             .replace(/\*([^*]+)\*/g, '<em class="act">$1</em>')
@@ -1688,7 +1689,7 @@
             if (r.cmd) return '<div class="rp-cmd rp-msg" data-rp="' + esc(r.id) + '">!' + esc(r.cmd) + (r.hint ? ' · ' + esc(r.hint) : '') + '</div>';
             return '<div class="rp-msg ' + (me ? 'me' : 'ai') + '" data-rp="' + esc(r.id) + '">' +
                 (me ? '' : '<div class="rp-who"><img class="av" data-ai src="' + esc(avURL) + '" alt="">' + esc(C('ai_name') || 'AI') + '</div>') +
-                '<div class="rp-body">' + rpFormat(r.text || '', !me) + '<span class="tm">' + timeLabel(r.at) + '</span></div>' + (me ? '' : rpExtra(r, i === lastAi && !rpBusy)) + '</div>';
+                '<div class="rp-body">' + rpFormat(r.text || '', !me) + '<span class="tm">' + timeLabel(r.at) + ' · ' + rpLen(r.text) + '자</span></div>' + (me ? '' : rpExtra(r, i === lastAi && !rpBusy)) + '</div>';
         }).join('');
         if (rpBusy && !rpDrafting) html += '<div class="rp-msg ai"><div class="rp-who"><img class="av" data-ai src="' + esc(avURL) + '" alt="">' + esc(C('ai_name') || 'AI') +
             '</div><div class="rp-body"><span class="rp-typing"><i></i><i></i><i></i></span></div></div>';
@@ -3860,11 +3861,9 @@
     // 이미지 모델 목록 (켜고 끄기 · 순서). 저장은 예전처럼 feed_img_models (켠 것, 줄바꿈) + img_model_pool (전체 순서)
     var IMGM = [['gemini-nano-banana-2.1', '나노바나나 2.1'], ['gemini-3.1-flash-image', '나노바나나 2'], ['gemini-3.1-flash-image-preview', '나노바나나 2 (preview 이름)'],
         ['gemini-3-pro-image', '나노바나나 Pro'], ['gemini-3-pro-image-preview', '나노바나나 Pro (preview 이름)'], ['gemini-3.1-flash-lite-image', '나노바나나 2 Lite (빠르고 쌈)'],
-        ['gemini-2.5-flash-image', '처음 나노바나나'], ['horde:Juggernaut XL', 'AI Horde · Juggernaut XL (실사)'], ['horde:Big Love XL', 'AI Horde · Big Love XL (성인 실사)'], ['horde:Lustify', 'AI Horde · Lustify (성인 실사)'],
-        ['horde:RealVisXL', 'AI Horde · RealVisXL (DSLR 느낌)'], ['horde:Pony Realism', 'AI Horde · Pony Realism (어려운 자세)'], ['horde:AlbedoBase XL', 'AI Horde · AlbedoBase XL'],
-        ['horde:Flux.1-Schnell', 'AI Horde · Flux.1 Schnell'], ['horde', 'AI Horde (무료 · 아무 모델)']];
+        ['gemini-2.5-flash-image', '처음 나노바나나']];
     var IMGM_DEF = ['gemini-nano-banana-2.1', 'gemini-3.1-flash-image', 'gemini-3.1-flash-image-preview', 'gemini-3-pro-image', 'gemini-3-pro-image-preview', 'gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image'];
-    function imgmOn(src) { var l = String((src || {}).feed_img_models || '').split(/[\n,，]/).map(function (x) { return x.trim(); }).filter(Boolean); return l.length ? l : IMGM_DEF.slice(); }
+    function imgmOn(src) { var l = String((src || {}).feed_img_models || '').split(/[\n,，]/).map(function (x) { return x.trim(); }).filter(Boolean); l = l.filter(function (x) { return !/^horde/i.test(x); }); return l.length ? l : IMGM_DEF.slice(); }
     function imgmName(id) { var k = IMGM.filter(function (x) { return x[0] === id; })[0]; return k ? k[1] : (/^horde/i.test(id) ? 'AI Horde · ' + (id.split(':')[1] || '아무 모델') : id); }
     function fld(k, label, desc, kind, opt) {
         opt = opt || {};
@@ -4072,11 +4071,9 @@
             '<p class="desc">끄면 어떤 사진인지 글로 보여 주는 사진 카드로 올려요. 켜면 Gemini 이미지 모델로 실제 사진을 만들어요. 프사가 있으면 {ai}이(가) 나오는 사진은 프사와 같은 사람으로 그려요. ' +
             '이미지 모델은 무료 한도가 없거나 아주 적을 수 있어요 (AI Studio 결제 · 버텍스 필요). 실패하면 사진 카드로 올라가요.</p>' +
             fld('chat_img', '카톡에서 보내는 사진도 AI로 진짜 만들기', '{ai}이(가) 채팅에서 사진을 보낼 때 사진 카드 대신 실제 사진을 만들어 보내요. 답장이 10~30초쯤 늦어질 수 있고, 실패하면 사진 카드로 와요. 아래 이미지 모델 · 외형 · 참고 사진을 같이 써요.', 'chk') +
-            '<div class="fld"><label>이미지 모델</label><p class="desc">켠 것만 위에서부터 차례로 써요 (앞 모델이 실패하면 다음). ↑ 로 순서를 바꿔요. 다 끄면 기본 순서로 해요. AI Horde 는 무료 자원봉사 서버라 느리고, 참고 사진 없이 글로만 그려요 (Secret AI_HORDE_KEY 가 있으면 빨라요). 이름이 바뀐 새 모델은 아래에 직접 넣어요.</p>' +
-            '<div class="imgm" id="imgmList"></div><div class="imgm-add"><input type="text" id="imgmNew" placeholder="직접 추가: 모델 이름 또는 horde:모델이름"><button type="button" class="btn small" id="imgmAdd">추가</button></div></div>' +
+            '<div class="fld"><label>이미지 모델</label><p class="desc">켠 것만 위에서부터 차례로 써요 (앞 모델이 실패하면 다음). ↑ 로 순서를 바꿔요. 다 끄면 기본 순서로 해요. 이름이 바뀐 새 모델은 아래에 직접 넣어요.</p>' +
+            '<div class="imgm" id="imgmList"></div><div class="imgm-add"><input type="text" id="imgmNew" placeholder="직접 추가: 모델 이름"><button type="button" class="btn small" id="imgmAdd">추가</button></div></div>' +
             fld('img_note', 'AI 사진 주의사항', 'AI로 사진을 만들 때마다 꼭 지키게 해요 (캐릭터 사진 · 내 사진 모두). 메인 프롬프트 · 캐릭터 · 세계관 · 로어북도 같이 보내서 그 세계에 맞는 사진으로 만들어요.', 'area', { ph: '예: 현대 서울 배경. 분장실 · 촬영장 · 무대 · 스튜디오 사진 금지, 늘 평범한 일상 사진. 교복 금지. 담배 안 나오게.' }) +
-            fld('img_nsfw', 'AI Horde 성인(NSFW) 이미지 허용 · 검열 끄기', '', 'chk') +
-            '<p class="desc">AI Horde 로 만들 때만 적용돼요 (나노바나나는 구글이 자체로 걸러서 안 바뀌어요). 사진 속 사람은 늘 성인으로 그리고, 미성년으로 보일 수 있는 내용은 항상 막아요. NSFW 를 받아 주는 Horde 서버만 맡아서 조금 더 느릴 수 있어요.</p>' +
             fld('user_look', '{user}의 외형 (내 사진 만들 때)', '사진 보내기 · 게시물 올리기에서 “AI로 만들기”로 {user}이(가) 나오는 사진을 만들 때 이 모습으로 그려요.', 'area', { ph: '예: 20대 초반 한국인 여자, 긴 갈색 생머리, 앞머리, 160cm, 주로 니트 · 청바지' }) +
             fld('prompt.post', '게시물 쓰는 법', '비우면 기본 (일상 · SNS 말투 · 해시태그 0~3개)', 'area', { ph: '예: 사진은 주로 카페 · 하늘 · 고양이. 해시태그는 안 씀.' }) +
             fld('prompt.feed', '댓글 쓰는 법', '비우면 기본', 'area', { ph: '예: 댓글엔 이모지를 자주 씀.' }) +
@@ -4393,7 +4390,7 @@
         // 이미지 모델 토글
         var imgmDraw = function () {
             var g = $('#imgmList'); if (!g) return;
-            var on = imgmOn(draft), pool = Array.isArray(draft.img_model_pool) ? draft.img_model_pool.slice() : [];
+            var on = imgmOn(draft), pool = (Array.isArray(draft.img_model_pool) ? draft.img_model_pool.slice() : []).filter(function (x) { return !/^horde/i.test(x); });
             on.concat(IMGM.map(function (x) { return x[0]; })).forEach(function (x) { if (pool.indexOf(x) < 0) pool.push(x); });
             draft.img_model_pool = pool;
             g.innerHTML = pool.map(function (id, i) {
@@ -4420,7 +4417,7 @@
                 draft.img_model_pool = pool; imgmSave();
             };
             $('#imgmAdd').onclick = function () {
-                var v = $('#imgmNew').value.trim(); if (!v) return;
+                var v = $('#imgmNew').value.trim(); if (!v) return; if (/^horde/i.test(v)) { toast('AI Horde 는 뺐어요'); return; }
                 var pool = draft.img_model_pool || [];
                 if (pool.indexOf(v) < 0) pool.unshift(v);
                 var on = imgmOn(draft); if (on.indexOf(v) < 0) on.unshift(v);

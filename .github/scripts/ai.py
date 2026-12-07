@@ -2005,7 +2005,7 @@ def post_next(t=None):
 
 def img_models(cfg):
     raw = str(C(cfg, 'feed_img_models') or '').replace('，', ',')
-    out = [x.strip() for x in re.split(r'[\n,]', raw) if x.strip()]
+    out = [x.strip() for x in re.split(r'[\n,]', raw) if x.strip() and not x.strip().lower().startswith('horde')]   # AI Horde 는 뺌
     return list(dict.fromkeys(out or IMG_MODELS))
 
 
