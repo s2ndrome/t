@@ -2824,6 +2824,34 @@ def sb_fdata(cfg, st=None):
     return nd
 
 
+def sb_jpeg(raw):
+    """서버 사진 한도(약 1MB)에 맞게: 크면 JPEG 로 줄임 (AI 사진은 PNG 라 2MB 가까이 됨)"""
+    if len(raw) <= 1000000 and raw[:3] == b'\xff\xd8\xff':
+        return raw
+    try:
+        from PIL import Image
+        import io
+        im = Image.open(io.BytesIO(raw)).convert('RGB')
+        im.thumbnail((1440, 1440))
+        for q in (86, 78, 68, 58, 48):
+            b = io.BytesIO()
+            im.save(b, 'JPEG', quality=q, optimize=True)
+            if b.tell() <= 1000000:
+                return b.getvalue()
+    except Exception as e:
+        print(f'[사진 줄이기 실패] {type(e).__name__}')
+    return raw if len(raw) <= 1100000 else b''
+
+
+def sb_post_img(p):
+    try:
+        with open(path(p['img']), encoding='utf-8') as f:
+            raw = sb_jpeg(unseal(f.read()))
+        return base64.b64encode(raw).decode() if raw else ''
+    except Exception:
+        return ''
+
+
 def sb_push(posts, acts, keys, cfg, ck=None):
     """내 저장소의 게시물 · 댓글 · 마음 중 서버에 아직 없는 것 올리기 (캐릭터 키로. 계정은 앱이 만듦)"""
     st = sb_state(cfg, force=True)
@@ -2834,15 +2862,17 @@ def sb_push(posts, acts, keys, cfg, ck=None):
     have = {a['ckey'] for a in st.get('accounts') or []}
     C_ = lambda k: f'{tag}-{ck(k)}'
     my = st.get('my') or {}
-    P, Cm = set(my.get('posts') or []), set(my.get('comments') or [])
+    P, Cm, NP = set(my.get('posts') or []), set(my.get('comments') or []), set(my.get('nophoto') or [])
     L = {f'{x[0]}|{x[1]}' for x in my.get('likes') or []}
     sb_ids = {p['id'] for p in st.get('posts') or [] if not p.get('mine')}
-    out, new_posts = [], []
+    out, new_posts, fix = [], [], []
     for p in (posts or [])[-60:]:
         if p.get('by') not in keys or C_(p['by']) not in have:
             continue
         if p['id'] not in P:
             new_posts.append(p)
+        elif p['id'] in NP and p.get('img'):            # 예전에 사진이 빠진 채 올라간 것 → 사진만 붙임
+            fix.append(p)
         for c in p.get('comments') or []:
             if c.get('by') in keys and c['id'] not in Cm and str(c.get('text') or '').strip() and C_(c['by']) in have:
                 out.append({'t': 'comment', 'ckey': C_(c['by']), 'post_lid': p['id'], 'lid': c['id'], 'reply_to': c.get('to') or '', 'text': c['text'], 'at': c.get('at') or ''})
@@ -2862,18 +2892,23 @@ def sb_push(posts, acts, keys, cfg, ck=None):
     for p in new_posts:
         x = {'t': 'post', 'ckey': C_(p['by']), 'lid': p['id'], 'text': p.get('text') or '', 'photo_desc': p.get('photo') or '', 'at': p.get('at') or ''}
         if p.get('img'):
-            try:
-                with open(path(p['img']), encoding='utf-8') as f:
-                    raw = unseal(f.read())
-                if len(raw) <= 1100000:
-                    x['image'] = base64.b64encode(raw).decode()
-            except Exception:
-                pass
+            b = sb_post_img(p)
+            if b:
+                x['image'] = b
         try:
             r = sb_call('bot_act', {'k': sb_key(cfg), 'acts': [x]})
             n += 0 if (r and isinstance(r[0], dict)) else 1
         except Exception as e:
             print(f'[피드 서버에 못 올림] {type(e).__name__}')
+    for p in fix[:10]:                         # 사진은 하나씩 (요청이 너무 커지지 않게)
+        b = sb_post_img(p)
+        if not b:
+            continue
+        try:
+            r = sb_call('bot_act', {'k': sb_key(cfg), 'acts': [{'t': 'post_img', 'lid': p['id'], 'ckey': C_(p['by']), 'image': b}]})
+            n += 0 if (r and isinstance(r[0], dict)) else 1
+        except Exception as e:
+            print(f'[피드 서버에 사진 못 올림] {type(e).__name__}')
     for i in range(0, len(out), 100):
         try:
             r = sb_call('bot_act', {'k': sb_key(cfg), 'acts': out[i:i + 100]}) or []

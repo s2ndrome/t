@@ -3129,7 +3129,20 @@
         var txt = await r.text(); return txt ? JSON.parse(txt) : null;
     }
     function sbDo(acts) { if (sbOn() && acts.length) return sbRpc('zz_act', { acts: acts }).then(function () { sbAt = 0; setTimeout(function () { sbLoad(true); }, 300); }).catch(function (e) { console.warn('feed server', e.code || 'error'); }); }
-    async function sbB64(p) { var f = await Core.readText(p); if (!f) return ''; var u8 = await Core.unseal(f.text); return u8.length > 1100000 ? '' : Core.b64(u8); }
+    async function sbB64(p) {       // 서버 사진: 크거나 JPEG 가 아니면(AI 사진은 PNG) JPEG 로 줄여서
+        var f = await Core.readText(p); if (!f) return ''; var u8 = await Core.unseal(f.text);
+        if (u8.length <= 1000000 && u8[0] === 0xff && u8[1] === 0xd8) return Core.b64(u8);
+        try {
+            var bm = await createImageBitmap(new Blob([u8])), sc = Math.min(1, 1440 / Math.max(bm.width, bm.height));
+            var cv = document.createElement('canvas'); cv.width = Math.round(bm.width * sc); cv.height = Math.round(bm.height * sc);
+            cv.getContext('2d').drawImage(bm, 0, 0, cv.width, cv.height);
+            for (var q = .86; q > .4; q -= .12) {
+                var bl = await new Promise(function (ok) { cv.toBlob(ok, 'image/jpeg', q); });
+                if (bl && bl.size <= 1000000) return Core.b64(new Uint8Array(await bl.arrayBuffer()));
+            }
+        } catch (e) {}
+        return u8.length > 1100000 ? '' : Core.b64(u8);
+    }
     function sbHandle(k) { return String(fHandle(k) || '').toLowerCase().replace(/[^a-z0-9._가-힣]/g, '').slice(0, 30) || (sbTag() + '.' + k).replace(/[^a-z0-9._]/g, '').slice(0, 30); }
     async function sbSetup() {      // 처음 한 번: 피드 아이디 · 캐릭터 키 (서버엔 키 해시만, 원래 키는 내 설정 안에 잠겨서 ai.py 가 씀)
         if (!shareCfg().id) await cfgSet(function (d) { var x = d.feed_share && typeof d.feed_share === 'object' ? d.feed_share : {}; if (!x.id) x.id = newShareId(); d.feed_share = x; });
@@ -3222,11 +3235,12 @@
             (p.likes || []).forEach(function (l) { if (l.mine || !alias[l.account]) return; if (l.fid === p.fid) q.likes.push(alias[l.account]); else act(l.fid, p.fid, p.id).likes.push(alias[l.account]); });
             D(p.fid).posts.push(q);
         });
-        var fr = {}, rq = [], out = [], pp = {}, cnt = {};
+        var fr = {}, rq = [], out = [], pp = {}, cnt = {}, allMine = {};
+        (st.accounts || []).forEach(function (a) { allMine[a.id] = 1; });     // 다른 사이트(t · cotalk · zzunsta) 내 계정으로 한 팔로우도 '팔로잉'
         var who = function (x) { return mine[x.id] ? { id: my } : { sb: 1, id: x.fid, aid: x.id, r: 'sb:' + x.id, name: x.name || '', handle: x.handle || '' }; };
         (st.follows || []).forEach(function (f) {
-            var a = acc[f.follower], b = acc[f.followee], ma = mine[f.follower], mb = mine[f.followee];
-            if (ma && b) {
+            var a = acc[f.follower], b = acc[f.followee], ma = mine[f.follower] || allMine[f.follower], mb = mine[f.followee];
+            if (ma && b && !allMine[f.followee]) {
                 if (f.status === 'ok') { var x = fr[b.fid] = fr[b.fid] || { sb: 1, id: b.fid, r: 'sb:' + b.fid, b: '', at: f.created_at, acc: {} }; x.acc[alias[b.id]] = 1; }
                 else if (!out.some(function (o) { return o.aid === b.id; })) out.push({ sb: 1, r: 'sb:' + b.id, aid: b.id, id: b.fid, handle: b.handle, name: b.name, at: f.created_at });
             }
@@ -3261,12 +3275,14 @@
         var sent = 0;
         try {
             var my = sbSt.my || {}, P = {}, Cm = {}, L = {};
+            var NP = {}; (my.nophoto || []).forEach(function (x) { NP[x] = 1; });
             (my.posts || []).forEach(function (x) { P[x] = 1; }); (my.comments || []).forEach(function (x) { Cm[x] = 1; }); (my.likes || []).forEach(function (x) { L[x[0] + '|' + x[1]] = 1; });
             var keys = sbKeys(), has = function (k) { return keys.indexOf(k) >= 0; }, ck = function (k) { return sbCk(shareKey(k)); };
-            var acts = [], posts = [], bad = function (id) { return sbBad[id]; };
+            var acts = [], posts = [], fixes = [], bad = function (id) { return sbBad[id]; };
             sbMyFeed().slice(-60).forEach(function (p) {
                 if (!has(p.by)) return;
                 if (!P[p.id] && !bad(p.id)) posts.push(p);
+                else if (NP[p.id] && p.img && !bad('img:' + p.id)) fixes.push(p);     // 사진이 빠진 채 올라간 것 → 사진만 붙임
                 (p.comments || []).forEach(function (c) { if (has(c.by) && !Cm[c.id] && !bad(c.id) && String(c.text || '').trim()) acts.push({ t: 'comment', ckey: ck(c.by), post_lid: p.id, lid: c.id, reply_to: c.to || '', text: c.text, at: c.at }); });
                 (p.likes || []).forEach(function (k) { if (has(k) && !L[p.id + '|' + ck(k)] && !bad(p.id + '|' + k)) acts.push({ t: 'like', ckey: ck(k), post_lid: p.id, _b: p.id + '|' + k }); });
             });
@@ -3280,6 +3296,12 @@
                 if (p.img) { try { x.image = await sbB64(p.img); } catch (e) {} }
                 var r = (await sbRpc('zz_act', { acts: [x] }))[0];
                 if (r && r.error) sbBad[p.id] = 1; else sent++;
+            }
+            for (var fi2 = 0; fi2 < Math.min(fixes.length, 6); fi2++) {
+                var fp = fixes[fi2], fb = ''; try { fb = await sbB64(fp.img); } catch (e) {}
+                if (!fb) { sbBad['img:' + fp.id] = 1; continue; }
+                var fr2 = (await sbRpc('zz_act', { acts: [{ t: 'post_img', ckey: ck(fp.by), lid: fp.id, image: fb }] }))[0];
+                if (fr2 && fr2.error) sbBad['img:' + fp.id] = 1; else sent++;
             }
             for (var j = 0; j < acts.length; j += 100) {
                 var part = acts.slice(j, j + 100), res = await sbRpc('zz_act', { acts: part.map(function (a) { var o = Object.assign({}, a); delete o._b; return o; }) });

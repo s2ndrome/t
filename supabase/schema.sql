@@ -261,6 +261,7 @@ begin
                   order by p.created_at), '[]') from ps p),
     'my', jsonb_build_object(
       'posts', (select coalesce(jsonb_agg(p.lid), '[]') from posts p where p.owner = o and p.lid is not null and p.created_at > now() - interval '120 days'),
+      'nophoto', (select coalesce(jsonb_agg(p.lid), '[]') from posts p where p.owner = o and p.lid is not null and p.photo is null and p.created_at > now() - interval '120 days'),
       'comments', (select coalesce(jsonb_agg(c.lid), '[]') from comments c where c.owner = o and c.lid is not null and c.created_at > now() - interval '120 days'),
       'likes', (select coalesce(jsonb_agg(jsonb_build_array(case when p.owner = o then coalesce(p.lid, p.id::text) else p.id::text end, a.ckey, p.owner = o)), '[]') from likes l join posts p on p.id = l.post join accounts a on a.id = l.account
                 where l.owner = o and l.created_at > now() - interval '120 days'),
@@ -305,7 +306,7 @@ begin
   for a in select * from jsonb_array_elements(acts) loop
     begin
       t := a->>'t'; nid := null;
-      if bot and t not in ('post', 'comment', 'like', 'dm') then raise exception 'not for bot'; end if;
+      if bot and t not in ('post', 'post_img', 'comment', 'like', 'dm') then raise exception 'not for bot'; end if;
       if t = 'acc' then
         -- zzunsta 에서 새로 만드는 계정: 1인당 내 계정(zu-me) 1개 + 캐릭터(zu-ai) 1개만
         if (a->>'ckey') like 'zu-%' and (a->>'ckey') not in ('zu-me', 'zu-ai') then raise exception 'zu one each'; end if;
@@ -334,6 +335,12 @@ begin
           img := _img(o, a->>'image', false);
           insert into posts (owner, account, text, photo, photo_desc, created_at, lid)
           values (o, acc, coalesce(a->>'text', ''), img, left(coalesce(a->>'photo_desc', ''), 300), _ts(a->>'at'), a->>'lid') returning id into nid;
+        end if;
+      elsif t = 'post_img' then      -- 사진 없이 올라간 내 게시물에 사진 붙이기 (이미 있으면 그대로)
+        select id into nid from posts where owner = o and lid = a->>'lid' and photo is null;
+        if nid is not null and coalesce(a->>'image', '') <> '' then
+          img := _img(o, a->>'image', false);
+          update posts set photo = img where id = nid;
         end if;
       elsif t = 'edit' then
         update posts set text = coalesce(a->>'text', '') where owner = o and (lid = a->>'lid' or id::text = a->>'lid') returning id into nid;
