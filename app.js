@@ -3748,7 +3748,7 @@
         if (pg && pg.p === 'act') {
             top.innerHTML = '<button type="button" class="fd-hb" data-back="1" aria-label="뒤로">' + fi('back') + '</button><b class="fd-title">알림</b><span class="fd-hb"></span>';
             box.innerHTML = '<div class="fa">' + actHTML() + '</div>';
-            var ev0 = feedEvents()[0]; if (ev0 && ev0.at > actSeen()) actSeen(ev0.at);
+            var ev0 = feedEvents()[0]; if (ev0 && tms(ev0.at) > tms(actSeen())) actSeen(new Date(tms(ev0.at)).toISOString());
             encLoad(top); encLoad(box);
             return;
         }
@@ -4169,16 +4169,17 @@
         Object.keys(friendData).forEach(function (g) {
             var my = shareCfg().id, x = my && (friendData[g].following || []).filter(function (y) { return y.id === my; })[0], a = friendData[g].accounts || {};
             var acc = a.me ? 'me' : Object.keys(a)[0];
-            if (x && acc) ev.push({ t: 'follow', who: ['f.' + g + '.' + acc], at: x.at || fbSeen(g) });
+            if (x && acc) ev.push({ t: 'follow', who: ['f.' + g + '.' + acc], at: (function () { var f0 = fbSeen(g); return x.at && tms(x.at) && (!f0 || tms(x.at) <= tms(f0)) ? x.at : f0; })() });
         });
         ffReqs().forEach(function (q) { ev.push({ t: 'req', who: [], at: q.at, q: q }); });
+        var now0 = Date.now(); ev.forEach(function (e) { if (tms(e.at) > now0 + 60000) e.at = new Date(now0).toISOString(); });
         return ev.filter(function (e) { return e.at; }).sort(function (a, b) { return tms(b.at) - tms(a.at); }).slice(0, 100);
     }
     function fShort(at) {
         var s = Math.max(0, (Date.now() - new Date(at)) / 1000);
         return s < 60 ? '방금' : s < 3600 ? Math.floor(s / 60) + '분' : s < 86400 ? Math.floor(s / 3600) + '시간' : s < 7 * 86400 ? Math.floor(s / 86400) + '일' : Math.floor(s / 604800) + '주';
     }
-    function actNew() { var e = feedEvents()[0]; return !!(e && e.at > actSeen()); }
+    function actNew() { var e = feedEvents()[0]; return !!(e && tms(e.at) > tms(actSeen())); }
     function actHTML() {
         var ev = feedEvents(), seen = actSeen(), now = Date.now(), groups = [['오늘', []], ['이번 주', []], ['이번 달', []], ['이전 활동', []]];
         var today = new Date(); today.setHours(0, 0, 0, 0);
@@ -4189,11 +4190,11 @@
         var row = function (e) {
             if (e.t === 'req') {
                 var q = e.q, nm = q.handle || q.name || q.r;
-                return '<div class="fa-row fa-req' + (e.at > seen ? ' new' : '') + '"><span class="fa-av"><span class="fd-av me">' + esc(String(nm).slice(0, 1).toUpperCase()) + '</span></span><p><b>' + esc(nm) + '</b>님이 팔로우를 요청했어요. 수락하면 서로 팔로우해요. <span>' + fShort(e.at) + '</span></p>' +
+                return '<div class="fa-row fa-req' + (tms(e.at) > tms(seen) ? ' new' : '') + '"><span class="fa-av"><span class="fd-av me">' + esc(String(nm).slice(0, 1).toUpperCase()) + '</span></span><p><b>' + esc(nm) + '</b>님이 팔로우를 요청했어요. 수락하면 서로 팔로우해요. <span>' + fShort(e.at) + '</span></p>' +
                     '<span class="fa-btns"><button type="button" class="fa-ok" data-ffok="' + esc(q.r) + '">수락</button><button type="button" class="fa-no" data-ffno="' + esc(q.r) + '">삭제</button></span></div>';
             }
             if (e.t === 'follow') {
-                return '<div class="fa-row' + (e.at > seen ? ' new' : '') + '" data-prof="' + esc(e.who[0]) + '"><span class="fa-av">' + fAv(e.who[0]) + '</span><p><b>' + esc(fHandle(e.who[0])) + '</b>님이 회원님을 팔로우하기 시작했어요. <span>' + fShort(e.at) + '</span></p><span class="fa-btns"><span class="fa-mut">맞팔로우</span></span></div>';
+                return '<div class="fa-row' + (tms(e.at) > tms(seen) ? ' new' : '') + '" data-prof="' + esc(e.who[0]) + '"><span class="fa-av">' + fAv(e.who[0]) + '</span><p><b>' + esc(fHandle(e.who[0])) + '</b>님이 회원님을 팔로우하기 시작했어요. <span>' + fShort(e.at) + '</span></p><span class="fa-btns"><span class="fa-mut">맞팔로우</span></span></div>';
             }
             var k = e.who[0], p = e.p;
             var name = '<b data-prof="' + esc(k) + '">' + esc(fHandle(k)) + '</b>' + (e.who.length > 1 ? '님 외 ' + (e.who.length - 1) + '명' : '님');
@@ -4202,7 +4203,7 @@
             var th = p.fimg ? '<img data-fenc="' + esc(p.fimg) + '" alt="">' : p.img ? '<img data-enc="' + esc(p.img) + '" alt="">' : '<span class="fa-tx">' + esc(clipS(p.text || p.photo || '', 24)) + '</span>';
             var av = e.who.length > 1 ? '<span class="fa-av two"><span data-prof="' + esc(e.who[1]) + '">' + fAv(e.who[1]) + '</span><span data-prof="' + esc(k) + '">' + fAv(k) + '</span></span>'
                 : '<span class="fa-av" data-prof="' + esc(k) + '">' + fAv(k) + '</span>';
-            return '<div class="fa-row' + (e.at > seen ? ' new' : '') + '" data-post="' + esc(p.id) + '">' + av + '<p>' + name + josa(txt) + ' <span>' + fShort(e.at) + '</span></p><span class="fa-th">' + th + '</span></div>';
+            return '<div class="fa-row' + (tms(e.at) > tms(seen) ? ' new' : '') + '" data-post="' + esc(p.id) + '">' + av + '<p>' + name + josa(txt) + ' <span>' + fShort(e.at) + '</span></p><span class="fa-th">' + th + '</span></div>';
         };
         var html = groups.filter(function (g) { return g[1].length; }).map(function (g) { return '<h3 class="fa-h">' + g[0] + '</h3>' + g[1].map(row).join(''); }).join('');
         return html || '<div class="fd-empty"><span class="fd-empty-ic">' + fi('heart') + '</span><b>게시물 활동</b><small>누가 회원님 게시물에 마음을 누르거나 댓글을 달면 여기에 보여요</small></div>';
