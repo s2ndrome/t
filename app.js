@@ -3134,6 +3134,9 @@
         edit: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/>',
         link: '<path d="M10 14a4.2 4.2 0 0 0 6 0l3-3a4.2 4.2 0 0 0-6-6l-1 1"/><path d="M14 10a4.2 4.2 0 0 0-6 0l-3 3a4.2 4.2 0 0 0 6 6l1-1"/>',
         down: '<path d="m6.5 9.5 5.5 5.5 5.5-5.5"/>',
+        chev: '<path d="m9.5 5.5 6.5 6.5-6.5 6.5"/>',
+        x: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+        up: '<path d="M7.2 17.5H6.8a4.3 4.3 0 0 1-.6-8.6 6 6 0 0 1 11.6 0 4.3 4.3 0 0 1-.6 8.6h-.4"/><path d="M12 11v8.5M9 13.8l3-3 3 3"/>',
         addp: '<circle cx="10" cy="8.2" r="3.6"/><path d="M3.8 19.5a6.3 6.3 0 0 1 12.4 0M18.5 7.5v6M15.5 10.5h6"/>',
         refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.8 4.6v4.2h-4.2"/>',
         tag: '<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><circle cx="12" cy="10" r="3"/><path d="M6.8 20.4a5.6 5.6 0 0 1 10.4 0"/>'
@@ -3370,7 +3373,7 @@
         var ta = $('#fcIn');
         ta.oninput = function () { autoGrow(ta); feedDraft = ta.value; };
         tagSug(ta, 'before');
-        ta.onkeydown = function (e) { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); feedComment(pid, ta.value); } };
+        // 엔터는 줄바꿈 (잘못 눌러서 올라가지 않게). 올리기는 '게시' 버튼으로만
         $('#fcGo').onclick = function () { feedComment(pid, ta.value); };
         var u = $('#fcUnrep'); if (u) u.onclick = function () { feedReply = null; feedComments(pid, true); };
         $$('[data-rep]', l).forEach(function (b) { b.onclick = function () { feedReply = b.dataset.rep; feedComments(pid, true); $('#fcIn').focus(); }; });
@@ -3429,25 +3432,36 @@
     }
     function feedNew() {
         var file = null;
-        sheet('새 게시물', '<div class="fd-new"><div class="fd-newcap">' + fAv('me', 'sm') + '<textarea id="fdCap" rows="3" maxlength="2200" placeholder="문구를 작성하세요… (@로 태그)"></textarea></div>' +
-            '<button type="button" class="fd-pick" id="fdPick">' + fi('cam') + '<span>사진 고르기 (없어도 돼요)</span></button><input type="file" id="fdFile" accept="image/*" hidden>' +
-            '<button type="button" class="fd-aibtn" id="fdAi">✨ AI로 사진 만들기</button><div id="fdAim" hidden></div>' +
-            '<button class="fd-share" id="fdGo">공유</button></div>');
+        sheet('새 게시물', '<div class="fd-new">' +
+            '<div class="fdn-who">' + fAv('me', 'sm') + '<span><b>' + esc(fHandle('me')) + '</b><small>' + esc(fName('me')) + '</small></span></div>' +
+            '<div class="fdn-capbox"><textarea id="fdCap" rows="4" maxlength="2200" placeholder="문구를 작성하세요 (@로 태그)"></textarea><small id="fdN">0 / 2200</small></div>' +
+            '<div class="fdn-zone"><button type="button" class="fd-pick" id="fdPick"><span class="fdn-ic">' + fi('up') + '</span><b>사진 고르기</b><small>없어도 돼요 · 앨범에서 한 장</small></button>' +
+            '<button type="button" class="fdn-x" id="fdClr" aria-label="사진 빼기" hidden>' + fi('x') + '</button></div><input type="file" id="fdFile" accept="image/*" hidden>' +
+            '<button type="button" class="fdn-row" id="fdAi"><span class="fdn-ric">' + fi('spark') + '</span><span class="fdn-rt"><b>AI로 사진 만들기</b><small>어떤 사진인지 글로 쓰면 만들어 줘요</small></span><span class="fdn-chev">' + fi('chev') + '</span></button><div id="fdAim" hidden></div>' +
+            '<div class="fdn-btns"><button type="button" id="fdCancel">취소</button><button type="button" class="pri fd-share" id="fdGo">공유</button></div></div>');
         $('#sheet').classList.add('fd-sheet'); encLoad($('#sheetBody'));
-        $('#fdPick').onclick = function () { $('#fdFile').click(); };
         var aiPath = '';
+        var setPick = function (html) {
+            var pk = $('#fdPick'); pk.classList.toggle('has', !!html); $('#fdClr').hidden = !html;
+            pk.innerHTML = html || '<span class="fdn-ic">' + fi('up') + '</span><b>사진 고르기</b><small>없어도 돼요 · 앨범에서 한 장</small>';
+            if (html) encLoad(pk);
+        };
+        $('#fdClr').onclick = function () { file = null; aiPath = ''; $('#fdFile').value = ''; setPick(''); };
+        $('#fdCancel').onclick = function () { $('#sheet').hidden = true; };
+        $('#fdCap').oninput = function () { $('#fdN').textContent = this.value.length + ' / 2200'; };
+        $('#fdPick').onclick = function () { if (!$('#fdPick').classList.contains('has')) $('#fdFile').click(); };
         $('#fdAi').onclick = function () {
             var bx = $('#fdAim'); bx.hidden = !bx.hidden; if (bx.hidden) return;
             aiPhotoBox(bx, function (p, u) {
                 file = null; aiPath = p; bx.hidden = true;
-                $('#fdPick').innerHTML = '<img ' + (u ? 'src="' + u + '"' : 'data-enc="' + esc(p) + '"') + ' alt="">'; $('#fdPick').classList.add('has'); encLoad($('#fdPick'));
+                setPick('<img ' + (u ? 'src="' + u + '"' : 'data-enc="' + esc(p) + '"') + ' alt="">');
             });
         };
         $('#fdCap').onfocus = function () { var ta = this; setTimeout(function () { ta.scrollIntoView({ block: 'nearest' }); }, 300); };
         tagSug($('#fdCap'), 'after');
         $('#fdFile').onchange = function () {
             file = this.files[0] || null; if (!file) return; aiPath = '';
-            $('#fdPick').innerHTML = '<img src="' + URL.createObjectURL(file) + '" alt="">'; $('#fdPick').classList.add('has');
+            setPick('<img src="' + URL.createObjectURL(file) + '" alt="">');
         };
         $('#fdGo').onclick = async function () {
             var cap = $('#fdCap').value.trim(); if (!cap && !file && !aiPath) { toast('사진이나 글을 넣어 주세요'); return; }
