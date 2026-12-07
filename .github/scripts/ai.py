@@ -2513,6 +2513,15 @@ FRIEND_PC_RULE = ('인스타그램에서 {user}의 게시물에 {user}의 친구
                   '- 이미 한 말을 되풀이하지 마.')
 
 
+FRIEND_PC_ALL = ('인스타그램에서 {user}의 게시물에 {user}의 친구 {friend}이(가) 댓글을 달았어. {ai}도 이 게시물을 보고 있어 ({user}의 게시물이니 {user} 편에서).\n'
+                 'JSON 하나만 출력: {"comments": [{"to": "답할 댓글 id", "text": "답글"}]}\n'
+                 '- 새로 온 댓글마다 답글을 하나씩 달아 (to 에 그 댓글 id). 친구 본인이 쓴 댓글이든 친구의 캐릭터가 쓴 댓글이든 똑같이.\n'
+                 '- 이모지 하나뿐인 댓글처럼 정말 답할 거리가 없는 것만 빼도 돼.\n'
+                 '- 필요하면 @아이디 로 그 사람을 불러.\n'
+                 '- 친구마다 캐릭터 성격대로 (로어북에 둘의 관계가 있으면 그 관계대로, 없으면 {user}에게보다는 조금 거리를 둔 말투로). 짧게 (한두 문장), 인스타 댓글 말투로.\n'
+                 '- 이미 한 말을 되풀이하지 마.')
+
+
 def _key(k):
     raw = base64.b64decode(k + '=' * (-len(k) % 4))
     if len(raw) != 32:
@@ -2640,7 +2649,8 @@ def make_feed_friends(store, cfg, fdata=None, rec=None, aks=('ai',), as_char=Non
         _KNOWN.clear()
         lines = '\n'.join(f"[{c.get('id')}] {nm}" + (f" (↳ {c['to']}에 답글)" if c.get('to') else '') + f": {clip(str(c.get('text') or ''), 300)}" for c, nm in cms[-30:])
         ph = f"(사진: {p['photo']})" if p.get('photo') else ('(사진)' if p.get('img') else '(사진 없음)')
-        rule = names(cfg, FRIEND_PC_RULE if kind == 'pc' else FRIEND_RULE).replace('{friend}', friend)
+        pc_rule = FRIEND_PC_ALL if share_cfg(cfg0).get('pc') is not False else FRIEND_PC_RULE   # 기본: 전부 답글 · 끄면 끼어들 만할 때만
+        rule = names(cfg, pc_rule if kind == 'pc' else FRIEND_RULE).replace('{friend}', friend)
         prompt = (fix_josa(f"# 지금\n{date_label(t.strftime('%Y-%m-%d'))} {t.strftime('%H:%M')}\n\n") +
                   f"# 기억\n{memory(store)}\n\n" +
                   (f"# 아는 사람 (로어북: 이 인스타 계정이 바로 이 인물이야. 설정대로 알아보고 대해)\n{known}" if known else '') +

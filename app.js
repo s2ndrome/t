@@ -2887,7 +2887,8 @@
             
             '<p class="ff-h">내 피드 공유</p><div class="ff-grp">' +
             '<label class="ff-li"><span><b>친구에게 보여 주기</b><small>내 코드를 받은 사람만 볼 수 있어요</small></span>' + sw('ffOn', s.on) + '</label>' +
-            (s.on ? '<label class="ff-li"><span><b>' + esc(josa(fName('ai') + '의 계정도 같이')) + '</b><small>끄면 내 게시물만 보여요</small></span>' + sw('ffAi', s.ai !== false) + '</label>' : '') + '</div>' +
+            (s.on ? '<label class="ff-li"><span><b>' + esc(josa(fName('ai') + '의 계정도 같이')) + '</b><small>끄면 내 게시물만 보여요</small></span>' + sw('ffAi', s.ai !== false) + '</label>' : '') +
+            (s.on ? '<label class="ff-li"><span><b>내 게시물의 친구 댓글에 답글</b><small>켜면 친구 · 친구 캐릭터가 단 댓글마다 답글, 끄면 끼어들 만할 때만</small></span>' + sw('ffPc', s.pc !== false) + '</label>' : '') + '</div>' +
             (s.on ? '<div class="ff-code"><small>내 친구 코드</small><code>' + esc(code.slice(0, 40)) + '…</code><div class="ff-btn2"><button type="button" class="pri" id="ffCopy">코드 복사</button><button type="button" id="ffShare">보내기</button></div>' +
                 '<button type="button" class="ff-link" id="ffNew">코드 바꾸기</button></div>' : '') +
             '<p class="ff-h">친구 추가</p><div class="ff-add"><input id="ffIn" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="받은 코드 (FEED1.…)"><button type="button" class="ff-paste" id="ffPaste">붙여넣기</button></div>' +
@@ -2917,6 +2918,10 @@
         var ai = $('#ffAi'); if (ai) ai.onchange = async function () {
             var v = this.checked;
             try { await cfgSet(function (d) { d.feed_share.ai = v; }); shareArm(true); } catch (e) { fail(e); }
+        };
+        var pc = $('#ffPc'); if (pc) pc.onchange = async function () {
+            var v = this.checked;
+            try { await cfgSet(function (d) { d.feed_share.pc = v; }); toast(v ? '친구 댓글마다 답글을 달아요' : '끼어들 만할 때만 답글을 달아요', 1800); } catch (e) { fail(e); }
         };
         var cp = $('#ffCopy'); if (cp) cp.onclick = function () { copy(friendCode()); };
         var sh = $('#ffShare'); if (sh) sh.onclick = function () {
