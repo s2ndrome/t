@@ -2728,7 +2728,8 @@
                 var d = JSON.parse(td.decode(await Core.unsealWith(fr.k, t)));
                 if (!d || !d.id || !/^[a-z0-9]+$/i.test(d.id) || d.id === myId) { fr.err = 'none'; return; }
                 fr.id = d.id; fr.err = d.off ? 'off' : ''; fidRepo[d.id] = fr.r;
-                if (!d.off) nd[d.id] = { accounts: d.accounts || {}, posts: (d.posts || []).slice(-60), acts: (d.acts || []).slice(-400), at: d.at || '',
+                var folMe = Array.isArray(d.following) && d.following.some(function (x) { return x && x.id === myId; }), dacc = d.accounts || {};
+                if (!d.off) nd[d.id] = { accounts: dacc, posts: (d.posts || []).filter(function (p) { return folMe || !(p && dacc[p.by] && dacc[p.by].private); }).slice(-60), acts: (d.acts || []).slice(-400), at: d.at || '',
                     following: Array.isArray(d.following) ? d.following.filter(function (x) { return x && x.id; }) : [],
                     sbids: Array.isArray(d.sbids) ? d.sbids.filter(function (x) { return typeof x === 'string' && /^[0-9a-f-]{36}$/.test(x); }).slice(0, 30) : [], stat: d.stat && typeof d.stat === 'object' ? d.stat : {},
                     people: (Array.isArray(d.people) ? d.people : []).filter(function (p) { return p && (p.own ? /^[a-z0-9_-]+$/i.test(p.a || '') : /^[a-z0-9]+$/i.test(p.id || '') && /^[\w.-]+\/[\w.-]+$/.test(p.r || '')); }).slice(0, 300) };
@@ -2766,7 +2767,7 @@
             for (var i = 0; i < keys.length; i++) {
                 var k = keys[i], pr = FP(k);
                 accounts[k] = { name: fName(k), handle: fHandle(k), bio: pr.bio || '', category: pr.category || '', links: pr.links || pr.link || '',
-                    followers: pr.followers || '', following: pr.following || '', photo: await img(pr.photo || (k === 'ai' ? (cfg && cfg.ai_photo) || '' : '')) };
+                    followers: pr.followers || '', following: pr.following || '', private: !!pr.private, photo: await img(pr.photo || (k === 'ai' ? (cfg && cfg.ai_photo) || '' : '')) };
             }
             var cm = function (c) { return { id: c.id, by: c.by, text: c.text, at: c.at, to: c.to || '' }; };
             var mine = (store.feed || []).filter(function (p) { return has(p.by); }).slice(-40), posts = [];
@@ -3144,8 +3145,8 @@
         for (var i = 0; i < keys.length; i++) {
             var k = keys[i], ck = sbCk(shareKey(k)), pr = FP(k), a = have[ck] || {}, ph = sbPhoto(k), h = sbHandle(k);
             var want = { t: 'acc', ckey: ck, handle: a.handle && a.handle.indexOf(h + '_') === 0 ? a.handle : h, name: String(fName(k)).slice(0, 40), bio: String(pr.bio || '').slice(0, 300),
-                category: String(pr.category || '').slice(0, 40), links: String(pr.links || pr.link || '').slice(0, 500), site: location.origin + location.pathname };
-            var ch = !a.id || ['handle', 'name', 'bio', 'category', 'links', 'site'].some(function (f) { return (a[f] || '') !== want[f]; });
+                category: String(pr.category || '').slice(0, 40), links: String(pr.links || pr.link || '').slice(0, 500), site: location.origin + location.pathname, private: !!pr.private };
+            var ch = !a.id || !!a.private !== want.private || ['handle', 'name', 'bio', 'category', 'links', 'site'].some(function (f) { return (a[f] || '') !== want[f]; });
             var phk = 'sb_ph:' + Core.repo() + ':' + ck, old = ''; try { old = localStorage.getItem(phk) || ''; } catch (e) {}
             if (ph && (ph !== old || !a.photo)) { try { want.photo_data = await sbB64(ph); if (!want.photo_data) delete want.photo_data; } catch (e) {} ch = true; }
             if (ch && !sbBad['acc:' + ck + ':' + JSON.stringify(want).length]) todo.push({ a: want, phk: phk, ph: ph, k: k });
@@ -3199,7 +3200,7 @@
         sbAlias = alias; sbMine = mine;
         var D = function (g) {
             if (!nd[g]) {
-                var a = {}; (byFid[g] || []).forEach(function (p) { a[alias[p.id]] = { name: p.name || '', handle: p.handle, bio: p.bio || '', category: p.category || '', links: p.links || '', photo: p.photo ? 'sb:' + p.photo : '', aid: p.id, site: p.site || '' }; });
+                var a = {}; (byFid[g] || []).forEach(function (p) { a[alias[p.id]] = { name: p.name || '', handle: p.handle, bio: p.bio || '', category: p.category || '', links: p.links || '', photo: p.photo ? 'sb:' + p.photo : '', aid: p.id, site: p.site || '', private: !!p.private, mutual: !!(p.see && p.seesme) }; });
                 nd[g] = { sb: 1, accounts: a, posts: [], acts: [], following: [], stat: {}, people: [], at: '' };
             }
             return nd[g];
@@ -3706,7 +3707,13 @@
     // 화면: 홈(스토리 줄 + 게시물) → 프로필(그리드) → 게시물 하나. 댓글은 아래에서 올라오는 창
     var feedPage = null, feedStack = [], feedBusy = false, feedPosting = false, feedTimer = null, feedNeed = false;
     var feedQ = [], feedImgs = {}, feedReply = null, feedDraft = '', feedCm = null, feedMore = {};
+    function fPrivK(k) {          // 친구 계정이 비공개이고 서로 맞팔이 아님
+        var p = fParse(k); if (!p) return false;
+        var d = friendData[p.id], a = d && d.accounts && d.accounts[p.a]; if (!a || !a.private) return false;
+        return d.sb ? !a.mutual : !followsMe(p.id);
+    }
     var FI = {
+        lock: '<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8 10.5V7.8a4 4 0 0 1 8 0v2.7"/>',
         heart: '<path d="M12 20.3S3.6 15.4 3.6 9.3A4.6 4.6 0 0 1 12 6.8a4.6 4.6 0 0 1 8.4 2.5c0 6.1-8.4 11-8.4 11z"/>',
         comment: '<path d="M20.6 12a8.6 8.6 0 0 1-12.4 7.7L3.5 21l1.3-4.6A8.6 8.6 0 1 1 20.6 12z"/>',
         send: '<path d="M21.2 3.2 10.4 13.9M21.2 3.2l-6.9 18-3.9-7.3-7.3-3.9z"/>',
@@ -3877,7 +3884,7 @@
             if (k === 'ai' && feedBusy) html2 += feedBusyLine();
             var list = ptab === 'tag' ? tagged : mine;
             html2 += list.length ? '<div class="fp-grid">' + list.map(feedTile).join('') + '</div>'
-                : '<div class="fd-empty"><span class="fd-empty-ic">' + fi(ptab === 'tag' ? 'tag' : 'cam') + '</span><b>' + (ptab === 'tag' ? '함께 나온 사진 없음' : '게시물 없음') + '</b>' +
+                : fPrivK(k) ? '<div class="fd-empty"><span class="fd-empty-ic">' + fi('lock') + '</span><b>비공개 계정이에요</b><small>서로 맞팔하면 게시물을 볼 수 있어요</small></div>' : '<div class="fd-empty"><span class="fd-empty-ic">' + fi(ptab === 'tag' ? 'tag' : 'cam') + '</span><b>' + (ptab === 'tag' ? '함께 나온 사진 없음' : '게시물 없음') + '</b>' +
                   (ptab === 'tag' ? '<small>' + esc(josa(fName(other) + '이(가)')) + ' 올린 게시물이 여기 보여요</small>' : k === 'me' ? '<small>오른쪽 아래 ＋ 또는 홈의 ＋로 올려 보세요</small>' : '') + '</div>';
             box.innerHTML = html2;
         } else {
@@ -4079,6 +4086,7 @@
             (photo ? '<button type="button" id="feAvClr" class="sub">기본 사진으로</button>' : '') + '<input type="file" id="feAvIn" accept="image/*" hidden></div>' +
             f('feName', '이름', pr.name, fName(k)) + f('feHandle', '사용자 이름', pr.handle, fHandle(k)) + f('feBio', '소개', pr.bio, '소개를 써 보세요', true) +
             f('feCat', '카테고리', pr.category, '예: 사진가 · 대학생 · 바리스타') +
+            '<label class="fe-row fe-priv"><span><b>비공개 계정</b><small>켜면 서로 맞팔인 사람만 이 계정 글을 봐요</small></span><input type="checkbox" class="ff-tg" id="fePriv"' + (pr.private ? ' checked' : '') + '></label>' +
             '<label class="fe-row"><span>링크 (한 줄에 하나: 이름 주소)</span><textarea id="feLinks" rows="2" maxlength="400" placeholder="블로그 blog.example.com\nexample.com">' + esc(pr.links || pr.link || '') + '</textarea></label>' +
             (k === 'ai' ? '<button type="button" class="fe-ai" id="feAi">' + fi('spark') + esc(josa(fName('ai') + '이(가) 직접 꾸미기')) + '<small>이름 · 사용자 이름 · 소개를 캐릭터가 써요</small></button>' : '') +
             '<button type="button" class="fd-share" id="feSave">완료</button></div>');
@@ -4101,7 +4109,7 @@
             if (file) { try { var up = await Core.uploadImage(file, 'feed'); photo = up.path; feedImgs[up.path] = up.url; } catch (e) { b.disabled = false; return fail(e); } }
             var v = {
                 name: $('#feName').value.trim().slice(0, 30), handle: nh.slice(0, 30), bio: $('#feBio').value.trim().slice(0, 150),
-                category: $('#feCat').value.trim().slice(0, 30), links: $('#feLinks').value.trim().slice(0, 400), link: '', photo: photo
+                category: $('#feCat').value.trim().slice(0, 30), links: $('#feLinks').value.trim().slice(0, 400), link: '', photo: photo, private: !!($('#fePriv') || {}).checked
             };
             $('#sheet').hidden = true;
             feedSave(function (d) { d.feed_prof = d.feed_prof || {}; d.feed_prof[k] = Object.assign({}, d.feed_prof[k] || {}, v); }, '프로필');

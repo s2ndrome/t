@@ -89,6 +89,14 @@ language sql stable security definer set search_path = public as $$
     where a.owner = viewer and b.owner = o and f.status = 'ok')
 $$;
 
+-- 비공개 계정: 그 계정 글은 서로 맞팔(양쪽 다 수락)인 사람만
+alter table public.accounts add column if not exists private boolean not null default false;
+create or replace function public.post_vis(viewer uuid, pid uuid) returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce((select p.owner = viewer or (can_see(viewer, p.owner) and (not a.private or can_see(p.owner, viewer)))
+    from posts p join accounts a on a.id = p.account where p.id = pid), false)
+$$;
+
 -- ---------------------------------------------------------------- 접근 규칙 (RLS)
 alter table public.accounts enable row level security;
 alter table public.follows enable row level security;
@@ -127,7 +135,7 @@ drop policy if exists img_del on public.images;
 create policy img_del on public.images for delete to authenticated using (owner = auth.uid());
 
 drop policy if exists post_read on public.posts;
-create policy post_read on public.posts for select to authenticated using (can_see(auth.uid(), owner));
+create policy post_read on public.posts for select to authenticated using (post_vis(auth.uid(), id));
 drop policy if exists post_ins on public.posts;
 create policy post_ins on public.posts for insert to authenticated with check (owner = auth.uid() and acc_owner(account) = auth.uid());
 drop policy if exists post_upd on public.posts;
@@ -136,18 +144,18 @@ drop policy if exists post_del on public.posts;
 create policy post_del on public.posts for delete to authenticated using (owner = auth.uid());
 
 drop policy if exists like_read on public.likes;
-create policy like_read on public.likes for select to authenticated using (can_see(auth.uid(), post_owner(post)));
+create policy like_read on public.likes for select to authenticated using (post_vis(auth.uid(), post));
 drop policy if exists like_ins on public.likes;
 create policy like_ins on public.likes for insert to authenticated with check (
-  owner = auth.uid() and acc_owner(account) = auth.uid() and can_see(auth.uid(), post_owner(post)));
+  owner = auth.uid() and acc_owner(account) = auth.uid() and post_vis(auth.uid(), post));
 drop policy if exists like_del on public.likes;
 create policy like_del on public.likes for delete to authenticated using (owner = auth.uid());
 
 drop policy if exists cm_read on public.comments;
-create policy cm_read on public.comments for select to authenticated using (can_see(auth.uid(), post_owner(post)));
+create policy cm_read on public.comments for select to authenticated using (post_vis(auth.uid(), post));
 drop policy if exists cm_ins on public.comments;
 create policy cm_ins on public.comments for insert to authenticated with check (
-  owner = auth.uid() and acc_owner(account) = auth.uid() and can_see(auth.uid(), post_owner(post)));
+  owner = auth.uid() and acc_owner(account) = auth.uid() and post_vis(auth.uid(), post));
 drop policy if exists cm_del on public.comments;
 create policy cm_del on public.comments for delete to authenticated using (owner = auth.uid() or post_owner(post) = auth.uid());   -- 내 글의 댓글은 지울 수 있음
 
@@ -230,7 +238,7 @@ begin
     where d.from_acc = any(acc_ids) or d.to_acc = any(acc_ids)
     order by d.created_at desc limit 400),
   ps as (
-    select p.* from posts p where can_see(o, p.owner)
+    select p.* from posts p where post_vis(o, p.id)
       and (p.created_at > since or exists (select 1 from comments c where c.post = p.id and c.created_at > since))
     order by p.created_at desc limit 150),
   ppl as (
@@ -240,9 +248,9 @@ begin
   select jsonb_build_object(
     'me', hexid(o),
     'accounts', (select coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'ckey', a.ckey, 'handle', a.handle, 'name', a.name, 'bio', a.bio,
-                  'category', a.category, 'links', a.links, 'photo', a.photo, 'site', a.site)), '[]') from accounts a where a.owner = o),
+                  'category', a.category, 'links', a.links, 'photo', a.photo, 'site', a.site, 'private', a.private)), '[]') from accounts a where a.owner = o),
     'people', (select coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'fid', hexid(a.owner), 'ckey', a.ckey, 'handle', a.handle, 'name', a.name,
-                  'bio', a.bio, 'category', a.category, 'links', a.links, 'photo', a.photo, 'site', a.site,
+                  'bio', a.bio, 'category', a.category, 'links', a.links, 'photo', a.photo, 'site', a.site, 'private', a.private,
                   'see', can_see(o, a.owner), 'seesme', can_see(a.owner, o))), '[]') from ppl a),
     'follows', (select coalesce(jsonb_agg(to_jsonb(f)), '[]') from fol f),
     'posts', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'fid', hexid(p.owner), 'mine', p.owner = o, 'lid', p.lid, 'account', p.account,
@@ -299,9 +307,13 @@ begin
       t := a->>'t'; nid := null;
       if bot and t not in ('post', 'comment', 'like', 'dm') then raise exception 'not for bot'; end if;
       if t = 'acc' then
-        insert into accounts (owner, ckey, handle, name, bio, category, links, site)
-        values (o, a->>'ckey', lower(a->>'handle'), coalesce(a->>'name', ''), coalesce(a->>'bio', ''), coalesce(a->>'category', ''), coalesce(a->>'links', ''), coalesce(a->>'site', ''))
+        -- zzunsta 에서 새로 만드는 계정: 1인당 내 계정(zu-me) 1개 + 캐릭터(zu-ai) 1개만
+        if (a->>'ckey') like 'zu-%' and (a->>'ckey') not in ('zu-me', 'zu-ai') then raise exception 'zu one each'; end if;
+        insert into accounts (owner, ckey, handle, name, bio, category, links, site, private)
+        values (o, a->>'ckey', lower(a->>'handle'), coalesce(a->>'name', ''), coalesce(a->>'bio', ''), coalesce(a->>'category', ''), coalesce(a->>'links', ''), coalesce(a->>'site', ''),
+                coalesce((a->>'private')::boolean, false))
         on conflict (owner, ckey) do update set handle = excluded.handle, name = excluded.name, bio = excluded.bio, category = excluded.category,
+          private = case when a ? 'private' then excluded.private else accounts.private end,
           links = excluded.links, site = case when excluded.site = '' then accounts.site else excluded.site end
         returning id into nid;
         if a ? 'photo_data' then
@@ -329,7 +341,7 @@ begin
         delete from posts where owner = o and (lid = a->>'lid' or id::text = a->>'lid') returning id into nid;
       elsif t in ('comment', 'like', 'unlike') then
         pid := _post_id(o, a);
-        if pid is null or not can_see(o, post_owner(pid)) then raise exception 'cannot see'; end if;
+        if pid is null or not post_vis(o, pid) then raise exception 'cannot see'; end if;
         if t = 'comment' then
           select id into nid from comments where owner = o and lid = a->>'lid';
           if nid is null then
@@ -401,7 +413,7 @@ create or replace function public.zz_img(ids uuid[]) returns jsonb
 language sql stable security definer set search_path = public as $$ select _imgs(auth.uid(), ids) $$;
 create or replace function public.zz_search(q text) returns jsonb
 language sql stable security definer set search_path = public as $$
-  select coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'fid', hexid(a.owner), 'ckey', a.ckey, 'handle', a.handle, 'name', a.name, 'bio', a.bio, 'photo', a.photo,
+  select coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'fid', hexid(a.owner), 'ckey', a.ckey, 'handle', a.handle, 'name', a.name, 'bio', a.bio, 'photo', a.photo, 'private', a.private,
     'mine', a.owner = auth.uid(), 'see', can_see(auth.uid(), a.owner))), '[]')
   from (select * from accounts where auth.uid() is not null and length(trim(q)) > 0
         and (handle like lower(trim(q)) || '%' or name ilike '%' || trim(q) || '%') order by (handle = lower(trim(q))) desc, handle limit 20) a
