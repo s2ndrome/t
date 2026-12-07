@@ -3282,13 +3282,13 @@
         var who = function (x) { return mine[x.id] ? { id: my } : { sb: 1, id: x.fid, aid: x.id, r: 'sb:' + x.id, name: x.name || '', handle: x.handle || '' }; };
         (st.follows || []).forEach(function (f) {
             if (allMine[f.follower] && allMine[f.followee]) return;
-            var a = acc[f.follower], b = acc[f.followee], ma = mine[f.follower] || allMine[f.follower], mb = mine[f.followee];
+            var a = acc[f.follower], b = acc[f.followee], ma = mine[f.follower] || allMine[f.follower], mb = mine[f.followee] || (f.status === 'ok' && allMine[f.followee] ? '*' : '');
             if (ma && b && !allMine[f.followee]) {
                 if (f.status === 'ok') { var x = fr[b.fid] = fr[b.fid] || { sb: 1, id: b.fid, r: 'sb:' + b.fid, b: '', at: f.created_at, acc: {} }; x.acc[alias[b.id]] = 1; }
                 else if (!out.some(function (o) { return o.aid === b.id; })) out.push({ sb: 1, r: 'sb:' + b.id, aid: b.id, id: b.fid, handle: b.handle, name: b.name, at: f.created_at });
             }
             if (mb && a) {
-                if (f.status === 'ok') { var d = D(a.fid), y = d.following.filter(function (z) { return z.id === my; })[0]; if (!y) { y = { id: my, at: f.created_at, ks: {} }; d.following.push(y); } y.ks[mb] = 1; }
+                if (f.status === 'ok') { var d = D(a.fid), y = d.following.filter(function (z) { return z.id === my; })[0]; if (!y) { y = { id: my, at: f.created_at, ks: {} }; d.following.push(y); } y.ks[mb] = 1; (y.by = y.by || {})[alias[a.id]] = 1; }
                 else if (!rq.some(function (o) { return o.aid === a.id; })) rq.push({ sb: 1, r: 'sb:' + a.id, aid: a.id, id: a.fid, handle: a.handle, name: a.name, at: f.created_at });
             }
             if (f.status !== 'ok') return;
@@ -3304,7 +3304,8 @@
         });
         Object.keys(nd).forEach(function (g) {
             var d = nd[g];
-            d.following.forEach(function (y) { y.off = myKeys().map(shareKey).filter(function (k) { return !y.ks[k]; }); delete y.ks; });
+            if (g === SELF && !d.following.length) d.following.push({ id: my, at: '', ks: { '*': 1 }, self: 1 });       // 내 다른 사이트 계정들 = 서로 팔로우
+            d.following.forEach(function (y) { y.off = y.ks['*'] ? [] : myKeys().map(shareKey).filter(function (k) { return !y.ks[k]; }); delete y.ks; });
             Object.keys(d.accounts).forEach(function (k) { var c = cnt[d.accounts[k].aid]; if (c) d.stat[k] = c; });
             d.people = Object.keys(pp[g] || {}).map(function (k) { return pp[g][k]; })
                 .concat(Object.keys(d.accounts).filter(function (k) { return k !== 'me'; }).map(function (k) { return { own: 1, a: k, ing: 1, fol: 1 }; }));
@@ -4336,7 +4337,7 @@
         Object.keys(friendData).forEach(function (g) {
             var my = shareCfg().id, x = my && (friendData[g].following || []).filter(function (y) { return y.id === my; })[0], a = friendData[g].accounts || {};
             var acc = a.me ? 'me' : Object.keys(a)[0];
-            if (x && acc) ev.push({ t: 'follow', who: ['f.' + g + '.' + acc], at: (function () { var f0 = fbSeen(g); return x.at && tms(x.at) && (!f0 || tms(x.at) <= tms(f0)) ? x.at : f0; })() });
+            if (x && acc && !x.self) ev.push({ t: 'follow', who: ['f.' + g + '.' + acc], at: (function () { var f0 = fbSeen(g); return x.at && tms(x.at) && (!f0 || tms(x.at) <= tms(f0)) ? x.at : f0; })() });
         });
         ffReqs().forEach(function (q) { ev.push({ t: 'req', who: [], at: q.at, q: q }); });
         var now0 = Date.now(); ev.forEach(function (e) { e.show = tms(e.at) > now0 ? new Date(now0).toISOString() : e.at; });
@@ -4417,6 +4418,7 @@
         var ing = [], chr = [];
         fids.forEach(function (g) { Object.keys(friendData[g].accounts || {}).forEach(function (a) { if (fOn(g, a)) { ing.push({ k: 'f.' + g + '.' + a }); if (a !== 'me') chr.push({ k: 'f.' + g + '.' + a }); } }); });
         var fol = mk.concat(fids.filter(function (g) { return fIn(g, 'me'); }).map(function (g) { return { k: main(g) }; }), chr);
+        fids.forEach(function (g) { (friendData[g].following || []).forEach(function (y) { if (y.id === shareCfg().id && y.by) Object.keys(y.by).forEach(function (a) { if (a && a !== 'undefined') fol.push({ k: 'f.' + g + '.' + a }); }); }); });
         var seen = {}; fol = fol.filter(function (x) { return !seen[x.k] && (seen[x.k] = 1); });
         ffReqs().forEach(function (q) { fol.push({ name: q.handle || q.name || q.r, req: 1 }); });
         return { fol: fol, ing: mk.concat(ing) };
