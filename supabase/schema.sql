@@ -584,7 +584,7 @@ alter table public.zu_usage enable row level security;
 create table if not exists public.zu_limits (kind text primary key, n int not null);
 alter table public.zu_limits enable row level security;
 -- reply 는 대화(상대)마다 하루 n 번 (kind = 'reply:<상대 계정>')
-insert into public.zu_limits values ('reply', 10), ('comment', 20), ('post', 3), ('img', 5) on conflict (kind) do update set n = excluded.n;
+insert into public.zu_limits values ('reply', 10), ('comment', 20), ('post', 3), ('img', 5), ('spont', 6) on conflict (kind) do update set n = excluded.n;
 
 create or replace function public._zu_day() returns date language sql stable as $$ select (now() at time zone 'Asia/Seoul')::date $$;
 
@@ -667,7 +667,10 @@ language plpgsql security definer set search_path = public as $$
 declare lim int; cur int;
 begin
   select n into lim from zu_limits where kind = split_part(k, ':', 1); if lim is null then return false; end if;
-  if split_part(k, ':', 1) <> 'reply' and exists(select 1 from zu_keys where owner = o) then lim := 1000000; end if;
+  -- 내 구글 열쇠가 있으면 넉넉하게 (그래도 끝없이는 아님: 구글 무료 한도를 다 쓰지 않게). 'spont'(먼저 말 걸기)는 그대로
+  if exists(select 1 from zu_keys where owner = o) then
+    lim := case split_part(k, ':', 1) when 'comment' then 100 when 'post' then 6 when 'img' then 10 else lim end;
+  end if;
   insert into zu_usage (owner, day, kind, n) values (o, _zu_day(), k, 0) on conflict do nothing;
   update zu_usage set n = n + 1 where owner = o and day = _zu_day() and kind = k and n < lim returning n into cur;
   return cur is not null;
@@ -753,22 +756,27 @@ $$;
 drop function if exists public.zu_world_get();
 drop function if exists public.zu_world_set(text);
 drop function if exists public.zu_work_world();
+alter table public.zu_worlds add column if not exists rels text not null default '' check (char_length(rels) <= 10000);   -- 관계 · 러브라인 (@아이디 - @아이디 : 관계)
+alter table public.zu_worlds add column if not exists profs jsonb not null default '[]' check (jsonb_typeof(profs) = 'array' and pg_column_size(profs) <= 60000);   -- 캐릭터 프로필 (로어북): [{h, name, age, prof, calls}]
 create or replace function public.zu_worlds_get() returns jsonb
 language plpgsql stable security definer set search_path = public as $$
 begin
   if not _is_admin(_me()) then raise exception 'not admin'; end if;
-  return (select coalesce(jsonb_agg(jsonb_build_object('id', w.id, 'name', w.name, 'text', w.text, 'at', w.updated_at,
+  return (select coalesce(jsonb_agg(jsonb_build_object('id', w.id, 'name', w.name, 'text', w.text, 'rels', w.rels, 'profs', w.profs, 'at', w.updated_at,
     'used', (select count(*) from zu_chars c where c.world_id = w.id)) order by w.id), '[]') from zu_worlds w);
 end $$;
-create or replace function public.zu_world_save(wid bigint, nm text, t text) returns bigint
+drop function if exists public.zu_world_save(bigint, text, text);
+drop function if exists public.zu_world_save(bigint, text, text, text);
+create or replace function public.zu_world_save(wid bigint, nm text, t text, rl text default null, pf jsonb default null) returns bigint
 language plpgsql security definer set search_path = public as $$
 declare r bigint;
 begin
   if not _is_admin(_me()) then raise exception 'not admin'; end if;
+  if pf is not null and jsonb_typeof(pf) <> 'array' then raise exception 'bad profs'; end if;
   if wid is null then
-    insert into zu_worlds (name, text) values (left(trim(nm), 40), left(coalesce(t, ''), 20000)) returning id into r;
+    insert into zu_worlds (name, text, rels, profs) values (left(trim(nm), 40), left(coalesce(t, ''), 20000), left(coalesce(rl, ''), 10000), coalesce(pf, '[]')) returning id into r;
   else
-    update zu_worlds set name = left(trim(nm), 40), text = left(coalesce(t, ''), 20000), updated_at = now() where id = wid returning id into r;
+    update zu_worlds set name = left(trim(nm), 40), text = left(coalesce(t, ''), 20000), rels = coalesce(left(rl, 10000), rels), profs = coalesce(pf, profs), updated_at = now() where id = wid returning id into r;
   end if;
   return r;
 end $$;
@@ -780,14 +788,14 @@ begin
 end $$;
 create or replace function public.zu_work_worlds() returns jsonb
 language sql stable security definer set search_path = public as $$
-  select coalesce(jsonb_object_agg(id::text, jsonb_build_object('name', name, 'text', text)), '{}') from zu_worlds
+  select coalesce(jsonb_object_agg(id::text, jsonb_build_object('name', name, 'text', text, 'rels', rels, 'profs', profs)), '{}') from zu_worlds
 $$;
 revoke all on function public._is_admin(uuid), public.zu_reports_notify(), public.zu_work_worlds() from public, anon, authenticated;
 grant execute on function public.zu_reports_notify(), public.zu_work_worlds() to service_role;
 revoke all on function public.zu_admin(), public.zu_admin_claim(), public.zu_reports(), public.zu_report_done(bigint, boolean),
-  public.zu_worlds_get(), public.zu_world_save(bigint, text, text), public.zu_world_del(bigint) from public, anon;
+  public.zu_worlds_get(), public.zu_world_save(bigint, text, text, text, jsonb), public.zu_world_del(bigint) from public, anon;
 grant execute on function public.zu_admin(), public.zu_admin_claim(), public.zu_reports(), public.zu_report_done(bigint, boolean),
-  public.zu_worlds_get(), public.zu_world_save(bigint, text, text), public.zu_world_del(bigint) to authenticated;
+  public.zu_worlds_get(), public.zu_world_save(bigint, text, text, text, jsonb), public.zu_world_del(bigint) to authenticated;
 revoke all on function public.report_bug(text, text, text) from public;
 grant execute on function public.report_bug(text, text, text) to anon, authenticated;
 
@@ -893,3 +901,45 @@ $$;
 revoke all on function public._merge(uuid, uuid) from public, anon, authenticated;
 revoke all on function public.zz_link_code(), public.zz_link_use(text), public.zz_link_info() from public, anon;
 grant execute on function public.zz_link_code(), public.zz_link_use(text), public.zz_link_info() to authenticated;
+
+-- ---------------------------------------------------------------- t · cotalk 캐릭터도 공용 세계관 고르기 (zzunsta 캐릭터는 zu_chars.world_id)
+create table if not exists public.acc_worlds (
+  account uuid primary key references public.accounts(id) on delete cascade,
+  world_id bigint references public.zu_worlds(id) on delete cascade
+);
+alter table public.acc_worlds enable row level security;
+create or replace function public.zz_worlds() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object(
+    'list', (select coalesce(jsonb_agg(jsonb_build_object('id', id, 'name', name) order by id), '[]') from zu_worlds),
+    'mine', (select coalesce(jsonb_object_agg(a.ckey, w.world_id), '{}') from acc_worlds w join accounts a on a.id = w.account where a.owner = _me()))
+$$;
+create or replace function public.zz_acc_world(ck text, wid bigint) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare a uuid;
+begin
+  select id into a from accounts where owner = _me() and ckey = ck;
+  if a is null then raise exception 'no account'; end if;
+  if wid is null then delete from acc_worlds where account = a; return true; end if;
+  if not exists (select 1 from zu_worlds where id = wid) then raise exception 'no world'; end if;
+  insert into acc_worlds values (a, wid) on conflict (account) do update set world_id = excluded.world_id;
+  return true;
+end $$;
+create or replace function public.bot_worlds(k text) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare o uuid := bot_owner(k);
+begin
+  if o is null then raise exception 'bad key'; end if;
+  return (select coalesce(jsonb_object_agg(a.ckey, jsonb_build_object('name', z.name, 'text', z.text, 'rels', z.rels, 'profs', z.profs, 'handle', a.handle)), '{}')
+          from acc_worlds w join accounts a on a.id = w.account join zu_worlds z on z.id = w.world_id where a.owner = o);
+end $$;
+create or replace function public.zu_work_accworlds() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_object_agg(account::text, world_id), '{}') from acc_worlds where world_id is not null
+$$;
+revoke all on function public.zz_worlds(), public.zz_acc_world(text, bigint) from public, anon;
+grant execute on function public.zz_worlds(), public.zz_acc_world(text, bigint) to authenticated;
+revoke all on function public.bot_worlds(text) from public;
+grant execute on function public.bot_worlds(text) to anon, authenticated;
+revoke all on function public.zu_work_accworlds() from public, anon, authenticated;
+grant execute on function public.zu_work_accworlds() to service_role;

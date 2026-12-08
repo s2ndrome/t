@@ -494,6 +494,12 @@ def lang_rule(cfg):
 
 
 def system_prompt(cfg, scan=''):
+    sp = _system_prompt0(cfg, scan)
+    wb = world_block(cfg, 'ai')
+    return sp + ('\n\n' + wb if wb else '')
+
+
+def _system_prompt0(cfg, scan=''):
     parts = []
     for k, title in PROMPT_PARTS:
         v = P(cfg, k)
@@ -2800,6 +2806,75 @@ def sb_call(fn, body):
     with urllib.request.urlopen(req, timeout=20) as res:
         t = res.read().decode()
     return json.loads(t) if t else None
+
+
+# ---------------------------------------------------------------- 공용 세계관 (zzunsta 관리자가 만든 것 중 이 캐릭터가 고른 것)
+def sb_worlds(cfg):
+    """서버에서 내 계정들이 고른 세계관 {ckey: {name, text, rels, profs, handle}} — 한 번 실행에 한 번만"""
+    if 'worlds' not in _SB:
+        _SB['worlds'] = {}
+        try:
+            k = sb_key(cfg)
+            if k:
+                _SB['worlds'] = sb_call('bot_worlds', {'k': k}) or {}
+                _SB['wtag'] = sb_tag(cfg)
+        except Exception as e:
+            print(f'[세계관 못 읽음] {type(e).__name__}')
+    return _SB['worlds']
+
+
+def world_prof_block(handle, profs):
+    h = str(handle or '').lower().lstrip('@')
+    rows, me_, called = [], None, []
+    for x in (profs or [])[:40]:
+        if not isinstance(x, dict):
+            continue
+        xh = str(x.get('h') or '').strip().lower().lstrip('@')
+        if not xh:
+            continue
+        head = '@' + xh + ''.join(f' / {k} {str(x.get(f)).strip()[:40]}' for k, f in (('이름', 'name'), ('나이', 'age')) if str(x.get(f) or '').strip())
+        body = str(x.get('prof') or '').strip()[:1500]
+        calls = str(x.get('calls') or '').strip()[:800]
+        rows.append(head + (('\n  ' + body.replace('\n', '\n  ')) if body else '') + (('\n  호칭(이 사람이 남을 부르는 말): ' + calls.replace('\n', ' / ')) if calls else ''))
+        if xh == h:
+            me_ = (head, body, calls)
+        else:
+            for ln in calls.splitlines():
+                if h and re.search(r'@' + re.escape(h) + r'(?![a-z0-9._])', ln, re.I):
+                    called.append(f'@{xh} 는 너를 ' + re.sub(r'^.*?@' + re.escape(h) + r'\s*[:：→\-]*\s*', '', ln, flags=re.I).strip()[:60] + ' 라고 불러')
+    if not rows:
+        return ''
+    out = '\n# 이 세계 사람들의 프로필 (인스타 디엠 · 댓글에서 이 아이디를 만나면 이 사람인 줄 알고 나이 · 성격 · 호칭에 맞게)\n' + '\n'.join(rows)[:8000]
+    if me_:
+        out += '\n# 인스타에서 너의 프로필\n' + me_[0] + ('\n' + me_[1] if me_[1] else '') + ('\n# 네가 남을 부르는 호칭 (꼭 이대로 불러)\n' + me_[2] if me_[2] else '')
+    if called:
+        out += '\n# 남들이 너를 부르는 호칭\n' + '\n'.join(called)[:1000]
+    return out
+
+
+def world_block(cfg, ak):
+    """이 캐릭터(ak)가 고른 공용 세계관 → 시스템 프롬프트에 붙일 글 (없으면 빈칸)"""
+    try:
+        ws = sb_worlds(cfg)
+        if not ws:
+            return ''
+        w = ws.get(f'{sb_tag(cfg)}-{ak}') or ws.get(f"{_SB.get('wtag')}-{ak}")
+        if not isinstance(w, dict):
+            return ''
+        out = f"# 공용 세계관: {w.get('name') or ''} (너는 이 세계 안에서 사는 사람이야. 대화 · 인스타 모두)\n{str(w.get('text') or '')[:6000]}"
+        rels = str(w.get('rels') or '').strip()
+        h = '@' + str(w.get('handle') or '').lower()
+        if rels:
+            mine_ = [l for l in rels.splitlines() if h != '@' and h in l.lower()]
+            out += ('\n# 이 세계 사람들의 관계 · 러브라인 (누가 누구랑 어떤 사이인지 알고 행동해)\n' + rels[:4000] +
+                    ('\n# 그중 너(' + h + ')의 관계 (가장 중요)\n' + '\n'.join(mine_)[:1500] if mine_ else ''))
+        out += world_prof_block(w.get('handle'), w.get('profs'))
+        if h != '@':
+            out += f'\n# 인스타 아이디: 너는 {h}'
+        return out
+    except Exception as e:
+        print(f'[세계관] {type(e).__name__}')
+        return ''
 
 
 def sb_state(cfg, force=False):
