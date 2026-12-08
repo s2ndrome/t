@@ -568,7 +568,7 @@ create table if not exists public.zu_keys (
   updated_at timestamptz not null default now()
 );
 alter table public.zu_keys drop constraint if exists zu_keys_key_check;
-alter table public.zu_keys add constraint zu_keys_key_check check (char_length(key) between 20 and 300);   -- 새 모양 키 (AQ.…) 도
+alter table public.zu_keys add constraint zu_keys_key_check check (char_length(key) between 20 and 8000);   -- 새 모양 키 (AQ.…) · 버텍스 서비스 계정 JSON 도
 alter table public.zu_keys enable row level security;
 revoke all on public.zu_keys from anon, authenticated;
 -- 고른 모델 (로그인한 사람 단위 → 내 모든 캐릭터에 같이 적용). 내 키가 있거나 관리자일 때만 씀
@@ -582,10 +582,21 @@ alter table public.zu_ai_pref enable row level security;
 revoke all on public.zu_ai_pref from anon, authenticated;
 create or replace function public.zu_key_set(k text) returns boolean
 language plpgsql security definer set search_path = public as $$
+declare j jsonb;
 begin
   if _me() is null then raise exception 'login'; end if;
   if coalesce(k, '') = '' then delete from zu_keys where owner = _me(); return false; end if;
-  if k !~ '^[A-Za-z0-9._-]+$' or char_length(k) not between 20 and 300 then raise exception 'bad key'; end if;     -- AIza… 와 새 모양 AQ.… 둘 다
+  k := btrim(k);
+  if left(k, 1) = '{' then                        -- 버텍스 서비스 계정 JSON: 필요한 칸만 남겨서 저장
+    begin j := k::jsonb; exception when others then raise exception 'bad key'; end;
+    if j->>'type' is distinct from 'service_account' or coalesce(j->>'private_key', '') = '' or coalesce(j->>'client_email', '') = '' or coalesce(j->>'project_id', '') = '' then
+      raise exception 'bad key';
+    end if;
+    k := jsonb_build_object('type', 'service_account', 'project_id', j->>'project_id', 'private_key_id', coalesce(j->>'private_key_id', ''),
+      'private_key', j->>'private_key', 'client_email', j->>'client_email', 'token_uri', coalesce(j->>'token_uri', 'https://oauth2.googleapis.com/token'))::text;
+    if char_length(k) > 8000 then raise exception 'bad key'; end if;
+  elsif k !~ '^[A-Za-z0-9._-]+$' or char_length(k) not between 20 and 300 then raise exception 'bad key';     -- AIza… 와 새 모양 AQ.… 둘 다
+  end if;
   insert into zu_keys (owner, key) values (_me(), k) on conflict (owner) do update set key = excluded.key, updated_at = now();
   return true;
 end $$;
@@ -632,7 +643,8 @@ grant execute on function public.zu_muse(uuid, text, int) to service_role;
 -- 설정 → 내 AI 키 · 모델 (키 내용은 절대 안 나감)
 create or replace function public.zu_ai_get() returns jsonb
 language sql stable security definer set search_path = public as $$
-  select jsonb_build_object('has_key', exists(select 1 from zu_keys k where k.owner = x.me), 'model', coalesce(p.model, ''), 'img_model', coalesce(p.img_model, ''),
+  select jsonb_build_object('has_key', exists(select 1 from zu_keys k where k.owner = x.me),
+    'key_kind', (select case when left(k.key, 1) = '{' then 'json' else 'key' end from zu_keys k where k.owner = x.me), 'model', coalesce(p.model, ''), 'img_model', coalesce(p.img_model, ''),
     'admin', exists(select 1 from zu_admins d where d.uid = x.me),
     'mhist', (select coalesce(jsonb_agg(jsonb_build_object('day', m.day, 'model', m.model, 'n', m.n, 'tok', m.tok) order by m.day desc, m.n desc), '[]')
               from zu_model_use m where m.owner = x.me and m.day > _zu_day() - 14))
@@ -740,7 +752,7 @@ begin
   select n into lim from zu_limits where kind = split_part(k, ':', 1); if lim is null then return false; end if;
   -- 내 구글 열쇠가 있으면 넉넉하게 (그래도 끝없이는 아님: 구글 무료 한도를 다 쓰지 않게). 'spont'(먼저 말 걸기)는 그대로
   if exists(select 1 from zu_keys where owner = o) then
-    lim := case split_part(k, ':', 1) when 'comment' then 100 when 'post' then 6 when 'img' then 10 else lim end;
+    lim := case split_part(k, ':', 1) when 'comment' then 2147483647 when 'post' then 2147483647 when 'img' then 2147483647 else lim end;
   end if;
   insert into zu_usage (owner, day, kind, n) values (o, _zu_day(), k, 0) on conflict do nothing;
   update zu_usage set n = n + 1 where owner = o and day = _zu_day() and kind = k and n < lim returning n into cur;
