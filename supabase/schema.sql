@@ -368,6 +368,10 @@ begin
         if pid is null or not post_vis(o, pid) then raise exception 'cannot see'; end if;
         if t = 'comment' then
           select id into nid from comments where owner = o and lid = a->>'lid';
+          if nid is null then                                -- 같은 계정이 같은 글에 같은 말을 3분 안에 또 → 새로 안 만듦 (두 번 눌림 · 두 번 보냄)
+            select id into nid from comments where post = pid and account = acc and text = left(a->>'text', 1000)
+              and abs(extract(epoch from created_at - _ts(a->>'at'))) < 180 order by created_at limit 1;
+          end if;
           if nid is null then
             insert into comments (post, account, owner, reply_to, text, created_at, lid, tr, reply_lid)
             values (pid, acc, o, _cm_id(o, a->>'reply_to'), left(a->>'text', 1000), _ts(a->>'at'), a->>'lid', left(coalesce(a->>'tr', ''), 3000), nullif(a->>'reply_to', '')) returning id into nid;
@@ -778,3 +782,20 @@ grant execute on function public.report_bug(text, text, text) to anon, authentic
 do $$ begin
   alter publication supabase_realtime add table public.follows, public.comments, public.likes, public.posts;
 exception when others then null; end $$;
+
+-- 이미 두 번 들어간 댓글 정리: 같은 글 · 같은 계정 · 같은 말 · 3분 안 → 먼저 것만 남기고 답글은 그쪽으로
+do $$
+declare r record;
+begin
+  for r in
+    select c2.id as dup, (select c1.id from comments c1 where c1.post = c2.post and c1.account = c2.account and c1.text = c2.text
+                           and (c1.created_at, c1.id) < (c2.created_at, c2.id) and c2.created_at - c1.created_at < interval '3 minutes'
+                           order by c1.created_at, c1.id limit 1) as keep
+    from comments c2 order by c2.created_at desc
+  loop
+    if r.keep is not null and exists (select 1 from comments where id = r.dup) then
+      update comments set reply_to = r.keep where reply_to = r.dup;
+      delete from comments where id = r.dup;
+    end if;
+  end loop;
+end $$;

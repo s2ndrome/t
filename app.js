@@ -2750,6 +2750,13 @@
             (friendData[g].acts || []).forEach(function (a) { if (a.f === owner && a.pid === p.id) add(a, 'f.' + g + '.'); });
         });
         v.comments.sort(function (a, b) { return tms(a.at) - tms(b.at); });      // 시간으로 (친구 사이트는 시간대 표기가 달라 글자 순서가 틀림)
+        var same = {}, into = {};                  // 같은 사람이 같은 말을 3분 안에 두 번 → 하나만 (답글은 남는 쪽으로)
+        v.comments = v.comments.filter(function (c) {
+            var k = c.by + '\u0001' + String(c.text || '').trim(), x = same[k];
+            if (x && Math.abs(tms(c.at) - tms(x.at)) < 180000) { into[c.id] = x.id; if (c.lid) into[c.lid] = x.id; return false; }
+            same[k] = c; return true;
+        });
+        if (Object.keys(into).length) v.comments = v.comments.map(function (c) { return c.to && into[c.to] ? Object.assign({}, c, { to: into[c.to] }) : c; });
         return v;
     }
     function feedAll(every) {
