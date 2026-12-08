@@ -63,3 +63,18 @@ print('tagged posts', len(tagged_pids), 'tagged pid in sb_ids', len(tagged_pids 
 srv_ids = {p['id'] for p in st.get('posts') or []}
 print('tagged pid on server', len(tagged_pids & srv_ids), 'mine flag on those', sum(1 for p in st.get('posts') or [] if p['id'] in tagged_pids and p.get('mine')))
 print('my keys', sorted(my.keys()))
+# 서버 게시물 기준: 태그된 게시물에 ai 계정 댓글이 있는지, reply_to 가 맞는지
+aid = next((a['id'] for a in accs if ai.sb_lk(cfg, a.get('ckey') or '') == 'ai'), None)
+for p in st.get('posts') or []:
+    cs = p.get('comments') or []
+    tg = [c for c in cs if rx.search(str(c.get('text') or ''))]
+    if not tg:
+        continue
+    ids_ = {c.get('id') for c in cs}
+    mine_ = [c for c in cs if c.get('account') == aid]
+    print('srv post: comments', len(cs), 'tagged', len(tg), 'ai comments', len(mine_), 'ai reply_to ok', sum(1 for c in mine_ if c.get('reply_to') in ids_), 'ai reply_to bad', sum(1 for c in mine_ if c.get('reply_to') and c.get('reply_to') not in ids_),
+          'tagged answered', sum(1 for t_ in tg if any(c.get('reply_to') == t_.get('id') for c in mine_)), 'tagged in fdata', sum(1 for t_ in tg if t_.get('id') in tagged_ids), 'keys', sorted((cs[0] or {}).keys()) if cs else [])
+fdp = {q.get('id'): q for d in fd.values() for q in d.get('posts') or []}
+for a, c in r:
+    q = fdp.get(a.get('pid')) or {}
+    print('reply act: pid in fdata', bool(q), 'pid on server', a.get('pid') in srv_ids, 'pid looks', 'uuid' if re.fullmatch(r'[0-9a-f-]{36}', str(a.get('pid'))) else 'other', 'f is self', bool((fd.get(a.get('f')) or {}).get('self')))
