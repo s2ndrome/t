@@ -1008,3 +1008,6 @@ revoke all on function public.zu_work_worlds() from public, anon, authenticated;
 grant execute on function public.zu_work_worlds() to service_role;
 revoke all on function public.bot_worlds(text) from public;
 grant execute on function public.bot_worlds(text) to anon, authenticated;
+
+-- 새로 만든 함수가 바로 보이게 (API 함수 목록 새로고침)
+notify pgrst, 'reload schema';
