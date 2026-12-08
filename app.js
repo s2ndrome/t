@@ -2685,13 +2685,25 @@
         var k = trKey(text), v = tr || trCache[k] || '', open = !!(trOpen[k] && v);
         return '<span class="trw"><button type="button" class="trb" data-trb="1" data-t="' + esc(text) + '" data-tr="' + esc(tr || '') + '">' + (open ? '번역 숨기기' : '번역 보기') + '</button><span class="' + cls + '"' + (open ? '' : ' hidden') + '>' + esc(v) + '</span></span>';
     }
-    async function trNet(t) {                      // 기기 번역이 없으면 (아이폰 등) 구글 번역으로 받아서 바로 밑에
-        try {
-            var r = await fetch('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ko&dt=t&q=' + encodeURIComponent(t.slice(0, 1800)));
-            if (!r.ok) return '';
-            var j = await r.json();
-            return (j && j[0] || []).map(function (x) { return x && x[0] || ''; }).join('').trim();
-        } catch (e) { return ''; }
+    // 기기 번역이 없으면 (아이폰 등) 인터넷 번역으로 받아서 바로 밑에. 한 곳이 막히면 (구글이 가끔 막음) 다음 곳
+    function trSrc(t) { return /[぀-ヿ]/.test(t) ? 'ja' : /[一-鿿]/.test(t) ? 'zh-CN' : /[Ѐ-ӿ]/.test(t) ? 'ru' : /[ÀàÉéÈèÊêÇçÑñ¿¡]/.test(t) ? 'auto' : 'en'; }
+    function trFirst(j) { while (Array.isArray(j)) j = j[0]; return typeof j === 'string' ? j : ''; }
+    async function trGet(u, ms) {
+        var c = window.AbortController ? new AbortController() : null, tm = c && setTimeout(function () { c.abort(); }, ms || 6000);
+        try { var r = await fetch(u, c ? { signal: c.signal } : {}); return r.ok ? await r.json() : null; } catch (e) { return null; } finally { clearTimeout(tm); }
+    }
+    async function trNet(t) {
+        var q = encodeURIComponent(t.slice(0, 1500)), j, v;
+        j = await trGet('https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=ko&dt=t&q=' + q);
+        v = j && Array.isArray(j[0]) ? j[0].map(function (x) { return x && x[0] || ''; }).join('').trim() : '';
+        if (v) return v;
+        j = await trGet('https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=auto&tl=ko&q=' + q);
+        v = trFirst(j).trim(); if (v) return v;
+        var s = trSrc(t);
+        j = await trGet('https://api.mymemory.translated.net/get?q=' + encodeURIComponent(t.slice(0, 480)) + '&langpair=' + (s === 'auto' ? 'Autodetect' : s) + '%7Cko', 8000);
+        v = j && +j.responseStatus === 200 && j.responseData ? String(j.responseData.translatedText || '').trim() : '';
+        if (v && !/MYMEMORY WARNING|INVALID|QUERY LENGTH/i.test(v)) return v;
+        return '';
     }
     async function trDevice(t) {
         try {
@@ -2709,7 +2721,7 @@
         if (trOpen[k] && !box.hidden) { delete trOpen[k]; box.hidden = true; b.textContent = '번역 보기'; return; }
         if (!v) {
             b.textContent = '번역 중…'; v = (await Promise.race([trDevice(t), new Promise(function (r) { setTimeout(function () { r(''); }, 2500); })])) || (await trNet(t));
-            if (!v) { b.textContent = '번역 보기'; box.textContent = '번역을 못 불러왔어요'; box.hidden = false; return; }
+            if (!v) { b.textContent = '번역 보기'; box.textContent = '번역을 못 불러왔어요. 잠시 뒤 다시 눌러 보세요'; box.hidden = false; return; }
             trCache[k] = v; box.textContent = v;
         }
         trOpen[k] = 1; box.hidden = false; b.textContent = '번역 숨기기';
