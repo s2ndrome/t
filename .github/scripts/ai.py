@@ -321,7 +321,7 @@ DEFAULTS = {
     'nudge': False,
     'feed_auto': True,
     'feed_img': False, 'feed_lang': '', 'feed_tr': True,
-    'feed_img_models': '', 'feed_look': '', 'feed_refs': [], 'chat_img': False, 'img_note': '', 'user_look': '', 'img_nsfw': False,
+    'feed_img_models': '', 'feed_look': '', 'feed_rel': '', 'feed_refs': [], 'chat_img': False, 'img_note': '', 'user_look': '', 'img_nsfw': False,
     'nudge_hours': 6,
     'nudge_quiet': '0-8',
     'nudge_max': 2,
@@ -416,7 +416,14 @@ def lore_insta(cfg, handle):
     h = str(handle or '').strip().lstrip('@').lower()
     if not h:
         return None
-    return next((e for e in cfg.get('lorebook') or [] if isinstance(e, dict) and e.get('enabled', True) and h in lore_handles(e)), None)
+    e = next((e for e in cfg.get('lorebook') or [] if isinstance(e, dict) and e.get('enabled', True) and h in lore_handles(e)), None)
+    if e:
+        return e
+    for ln in str(C(cfg, 'feed_rel') or '').splitlines():    # 설정 → 인스타 관계 (@아이디 : 관계)
+        m = re.match(r'\s*@?([A-Za-z0-9._가-힣]+)\s*[:：\-–—]\s*(.+)', ln)
+        if m and m.group(1).rstrip('.').lower() == h.rstrip('.'):
+            return {'name': '', 'content': m.group(2).strip()[:600], 'rel': 1}
+    return None
 
 
 def lorebook(cfg, scan):
@@ -3017,6 +3024,8 @@ def sb_who(cfg, p):
     e = lore_insta(cfg, p.get('handle'))
     nm = str(p.get('name') or p.get('handle') or '친구')[:30]
     is_char = not re.search(r'(^|-)me(_[a-z0-9]+)?$', str(p.get('ckey') or ''))
+    if e and e.get('rel'):
+        return f"{nm} (@{p.get('handle')})", fix_josa(f"{C(cfg, 'ai_name')}와(과)의 관계: {clip(names(cfg, str(e.get('content') or '')), 600)}. 이 관계대로 대해.")
     if e:
         return f"{e.get('name') or nm} (@{p.get('handle')})", f"로어북에 있는 그 인물이야: {clip(names(cfg, str(e.get('content') or '')), 600)}"
     return f"{nm} (@{p.get('handle')})", ("{user}의 친구가 만든 캐릭터야. 처음 보는 사이처럼, 캐릭터 성격대로 대해." if is_char else
@@ -3090,6 +3099,10 @@ def fr_name(cfg, d, k):
     if d.get('self') and a.get('me'):              # 유저 본인이 다른 계정(zzunsta 등)으로 쓴 것
         return f"{C(cfg, 'user_name')} (유저 본인" + (f", @{a['handle']} 계정으로" if a.get('handle') else '') + ')'
     e = lore_insta(cfg, a.get('handle'))
+    if e and e.get('rel'):
+        nm = str(a.get('name') or a.get('handle'))[:30]
+        _KNOWN[f"{nm} (@{a['handle']})"] = names(cfg, f"{{ai}}와(과)의 관계: {e['content']}")
+        return f"{nm} (@{a['handle']}, 아는 사람)"
     if e:
         nm = str(e.get('name') or a.get('name') or a.get('handle'))[:30]
         _KNOWN[nm] = names(cfg, str(e.get('content') or '').strip())
