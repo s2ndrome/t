@@ -1040,7 +1040,7 @@
                 var why = res === 'error' ? '요청을 보내지 못했어요. 인터넷 · 토큰을 확인해 주세요.'
                     : r && r.fail ? (r.why ? '이유: ' + r.why + '\n' : '') + '모델을 바꾸거나 설명을 바꿔서 다시 해 보세요. 자세한 설명은 설정 → 사용량 · 비용의 빨간 줄에 있어요.'
                     : res === 'success' ? '결과를 못 찾았어요. 잠시 뒤 다시 해 주세요.'
-                    : res === 'timeout' ? '6분 넘게 끝나지 않았어요. 잠시 뒤 다시 해 주세요.'
+                    : res === 'timeout' ? '10분 넘게 끝나지 않았어요. 잠시 뒤 다시 해 주세요.'
                     : '실행이 실패했어요 (GitHub Actions). 잠시 뒤 다시 해 주세요.';
                 aimLast = { desc: desc, me: me, err: why };
                 var lb = live(); if (lb) { box = lb; showErr(why); }

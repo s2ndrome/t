@@ -275,17 +275,28 @@
     async function runAI(mode, inputs) {
         var q = await seal(te.encode(JSON.stringify(Object.assign({ mode: mode }, inputs || {}))));
         var wf = '/actions/workflows/' + WORKFLOW;
-        var before = {};
-        try { ((await api(wf + '/runs?per_page=10')).workflow_runs || []).forEach(function (r) { before[r.id] = 1; }); } catch (e) {}
-        await api(wf + '/dispatches', { method: 'POST', body: { ref: BRANCH, inputs: { q: q } } });
-        for (var i = 0; i < 40; i++) {                         // 최대 약 6분
-            await new Promise(function (r) { setTimeout(r, i < 3 ? 5000 : 9000); });
-            var run = null;
-            try { run = ((await api(wf + '/runs?event=workflow_dispatch&per_page=10')).workflow_runs || []).filter(function (r) { return !before[r.id]; }).pop(); } catch (e) {}
-            if (!run || run.status !== 'completed') continue;
-            return run.conclusion === 'success' ? 'success' : 'failure';
+        // 같은 줄(concurrency)에 기다리는 실행은 하나만 남음 → 그 사이 다른 요청(디엠 · 피드 등)이 오면 내 요청이 '취소됨'
+        //   그래서 취소되면 다시 보냄 (아직 안 돌았던 거라 두 번 하지 않음). 내 실행은 번호로 정확히 따라감
+        for (var tries = 0; tries < 4; tries++) {
+            var before = {}, id = null, d = null;
+            try { ((await api(wf + '/runs?per_page=10')).workflow_runs || []).forEach(function (r) { before[r.id] = 1; }); } catch (e) {}
+            d = await api(wf + '/dispatches', { method: 'POST', body: { ref: BRANCH, inputs: { q: q }, return_run_details: true } });
+            id = d && d.workflow_run_id;
+            var run = null, again = false;
+            for (var i = 0; i < 70; i++) {                     // 최대 약 10분 (앞에 다른 실행이 밀려 있어도)
+                await new Promise(function (r) { setTimeout(r, i < 3 ? 5000 : 9000); });
+                run = null;
+                try {
+                    run = id ? await api('/actions/runs/' + id)
+                        : ((await api(wf + '/runs?event=workflow_dispatch&per_page=10')).workflow_runs || []).filter(function (r) { return !before[r.id]; }).pop();
+                } catch (e) {}
+                if (!run || run.status !== 'completed') continue;
+                if (run.conclusion === 'cancelled' && id) { again = true; break; }
+                return run.conclusion === 'success' ? 'success' : 'failure';
+            }
+            if (!again) return 'timeout';
         }
-        return 'timeout';
+        return 'failure';
     }
 
     // AI가 저장한 뒤 바로 읽으면 옛 파일이 올 때가 있음 → updated_at 이 바뀔 때까지 몇 번 더
