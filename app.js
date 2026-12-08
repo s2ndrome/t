@@ -3535,12 +3535,24 @@
             '<button type="button" class="ff-li ff-cs" data-sbin="github" id="sbIn"><span class="ff-sic">' + fi('addp') + '</span><span><b>GitHub로 로그인</b></span><i class="ff-chev">›</i></button></div>';
         var accs = (sbSt && sbSt.accounts || []).filter(function (a) { return sbLk(a.ckey); }).map(function (a) { return '@' + a.handle; }).join(' · ');
         return '<p class="ff-h">공용 서버</p><div class="ff-grp"><div class="ff-li"><span><b>로그인됨</b><small>' + esc(sbErr ? '연결이 안 돼요 (' + (sbWhy() || sbErr) + ')' : accs || '계정 만드는 중…') + '</small></span><button type="button" class="ff-rm" id="sbOut">로그아웃</button></div></div>' +
+            '<p class="ff-h">다른 앱과 연동</p><div class="ff-grp"><div class="ff-li"><span><b id="sbLkCode">코드 만들기</b><small>zzunsta · t · cotalk 을 다른 로그인(카카오 · 이메일 등)으로 썼으면, 코드로 한 사람으로 묶어요. 만든 코드는 30분 동안 다른 앱의 ‘다른 앱과 연동’에 넣어요.</small></span><button type="button" class="ff-rm" id="sbLkMk">만들기</button></div></div>' +
+            '<div class="ff-add"><input id="sbLkIn" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="다른 앱에서 만든 코드 넣기"><button type="button" class="ff-paste" id="sbLkGo">연결</button></div>' +
             '<div class="ff-add"><input id="sbQ" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="아이디나 이름으로 찾기"><button type="button" class="ff-paste" id="sbFind">찾기</button></div><div class="ff-grp" id="sbRes" hidden></div>';
     }
     function sbBoxWire() {
         $$('[data-sbin]').forEach(function (x) { x.onclick = function () { sbLogin(x.dataset.sbin); }; });
         var em = $('#sbEmail'); if (em) { em.onclick = function () { var m = $('#sbMailBox'); m.hidden = !m.hidden; if (!m.hidden) { sbMailBox(); var i = $('#sbEm'); if (i) i.focus(); } }; if (sbMail) sbMailBox(); }
         var o = $('#sbOut'); if (o) o.onclick = function () { confirmBox('공용 서버에서 로그아웃할까요? 서버 친구 게시물이 안 보여요. (내 게시물은 서버에 그대로 있어요)', '로그아웃', true).then(function (ok) { if (!ok) return; sbSave(null); sbWhy('로그아웃 버튼을 눌렀어요'); sbSt = null; sbData = {}; sbFr = []; sbRq = []; sbOutL = []; fdMerge(); feedFriends(true); if (tab === 'feed') renderFeed(); }); };
+        var lm = $('#sbLkMk'); if (lm) lm.onclick = async function () {
+            try { var c = await sbRpc('zz_link_code', {}); $('#sbLkCode').textContent = '코드: ' + c; try { navigator.clipboard.writeText(c); toast('코드를 복사했어요'); } catch (e) {} }
+            catch (e) { toast('코드를 못 만들었어요. 서버 SQL 을 다시 실행해야 할 수도 있어요', 2800); }
+        };
+        var lg = $('#sbLkGo'); if (lg) lg.onclick = async function () {
+            var v = $('#sbLkIn').value.replace(/[^0-9a-z]/gi, '').toUpperCase(); if (v.length < 8) return toast('코드 8자리를 넣어 주세요');
+            lg.disabled = true;
+            try { var r = await sbRpc('zz_link_use', { c: v }); toast(r && r.same ? '이미 같은 사람이에요' : '연동됐어요. 계정 · 게시물을 합쳤어요', 2600); sbSt = null; await sbLoad(true); feedFriends(true); if (tab === 'feed') renderFeed(); }
+            catch (e) { lg.disabled = false; toast('코드가 맞지 않거나 시간이 지났어요 (1시간에 10번까지)', 2800); }
+        };
         var f = $('#sbFind'); if (!f) return;
         var run = async function () {
             var q = $('#sbQ').value.trim().replace(/^@/, ''); if (!q) return; sbLastQ = q;
