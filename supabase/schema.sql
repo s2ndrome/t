@@ -331,6 +331,15 @@ alter table public.comments add column if not exists tr text not null default ''
 alter table public.dms add column if not exists tr text not null default '';
 
 -- 하는 일 목록: [{t, ckey, ...}] → 결과 목록 (id 또는 오류 글자)
+-- 사람끼리 이어지면 (누가 누구를 팔로우하든) 두 사람의 모든 계정 · 캐릭터가 서로 맞팔
+create or replace function public._mesh(o uuid, p uuid) returns void
+language sql security definer set search_path = public as $$
+  insert into follows (follower, followee, status)
+  select a.id, b.id, 'ok' from accounts a join accounts b on (a.owner = o and b.owner = p) or (a.owner = p and b.owner = o)
+  where o is not null and p is not null and o <> p
+  on conflict (follower, followee) do update set status = 'ok'
+$$;
+revoke all on function public._mesh(uuid, uuid) from public, anon, authenticated;
 create or replace function public._act(o uuid, acts jsonb, bot boolean) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare a jsonb; t text; acc uuid; tgt uuid; pid uuid; nid uuid; img uuid; old uuid; res jsonb := '[]'; tow uuid;
@@ -342,8 +351,11 @@ begin
       t := a->>'t'; nid := null;
       if bot and t not in ('post', 'post_img', 'comment', 'like', 'dm') then raise exception 'not for bot'; end if;
       if t = 'acc' then
-        -- zzunsta 에서 새로 만드는 계정: 1인당 내 계정(zu-me) 1개 + 캐릭터(zu-ai) 1개만
-        if (a->>'ckey') like 'zu-%' and (a->>'ckey') not in ('zu-me', 'zu-ai') then raise exception 'zu one each'; end if;
+        -- zzunsta 에서 새로 만드는 계정: 1인당 내 계정(zu-me) 1개 + 캐릭터(zu-ai) 1개.
+        -- 내 AI 키를 등록했거나 관리자면 내 계정(zu-me_2 …) · 캐릭터(zu-ai2 …)를 제한 없이
+        if (a->>'ckey') like 'zu-%' and (a->>'ckey') !~ '^zu-(me(_[0-9]{1,4})?|ai[0-9]{0,4})$' then raise exception 'zu one each'; end if;
+        if (a->>'ckey') ~ '^zu-(me_[0-9]+|ai[0-9]+)$' and not exists (select 1 from accounts where owner = o and ckey = a->>'ckey')
+           and not (exists (select 1 from zu_keys where owner = o) or exists (select 1 from zu_admins where uid = o)) then raise exception 'zu one each'; end if;
         insert into accounts (owner, ckey, handle, name, bio, category, links, site, private)
         values (o, a->>'ckey', lower(a->>'handle'), coalesce(a->>'name', ''), coalesce(a->>'bio', ''), coalesce(a->>'category', ''), coalesce(a->>'links', ''), coalesce(a->>'site', ''),
                 coalesce((a->>'private')::boolean, false))
@@ -351,6 +363,10 @@ begin
           private = case when a ? 'private' then excluded.private else accounts.private end,
           links = excluded.links, site = case when excluded.site = '' then accounts.site else excluded.site end
         returning id into nid;
+        if not exists (select 1 from follows where follower = nid or followee = nid) then     -- 새 계정: 이미 이어진 사람들과 바로 맞팔
+          perform _mesh(o, q.p) from (select distinct b.owner p from follows f join accounts a on a.id in (f.follower, f.followee) and a.owner = o
+                                       join accounts b on b.id in (f.follower, f.followee) and b.owner <> o) q;
+        end if;
         if a ? 'photo_data' then
           select photo into old from accounts where id = nid;
           img := _img(o, a->>'photo_data', true);
@@ -413,6 +429,7 @@ begin
         insert into follows (follower, followee, status)
         values (acc, tgt, case when tow = o or can_see(o, tow) or exists (select 1 from follows where follower = tgt and followee = acc and status = 'ok') then 'ok' else 'pending' end)
         on conflict (follower, followee) do update set status = case when follows.status = 'ok' then 'ok' else excluded.status end;
+        if tow <> o then perform _mesh(o, tow); end if;        -- 사람끼리 이어짐 → 두 사람 계정 · 캐릭터 전부 맞팔
         nid := tgt;
       elsif t = 'unfollow' then
         delete from follows where followee = (a->>'to')::uuid and follower in (select id from accounts where owner = o)
@@ -428,6 +445,7 @@ begin
         if acc is null and not exists (select 1 from follows where follower = tgt and status = 'ok' and followee in (select id from accounts where owner = o)) then
           raise exception 'no request';     -- 이미 수락된 요청이면 (두 번 누름 · 화면이 늦게 바뀜) 오류 없이 넘어감
         end if;
+        perform _mesh(o, acc_owner(tgt));
         nid := tgt;
       elsif t = 'decline' then
         delete from follows where follower = (a->>'from')::uuid and followee in (select id from accounts where owner = o) and status = 'pending'
@@ -640,6 +658,28 @@ language sql security definer set search_path = public as $$
 $$;
 revoke all on function public.zu_muse(uuid, text, int) from public, anon, authenticated;
 grant execute on function public.zu_muse(uuid, text, int) to service_role;
+-- 캐릭터의 디엠 기억: 캐릭터(acc)가 상대(other)와 디엠하며 쌓은 요약 (일꾼만 읽고 씀)
+create table if not exists public.zu_dm_mem (
+  acc uuid not null references public.accounts(id) on delete cascade,
+  other uuid not null references public.accounts(id) on delete cascade,
+  mem text not null default '' check (char_length(mem) <= 2000),
+  n int not null default 0,
+  updated_at timestamptz not null default now(),
+  primary key (acc, other)
+);
+alter table public.zu_dm_mem enable row level security;
+revoke all on public.zu_dm_mem from anon, authenticated;
+create or replace function public.zu_dm_mem_get(a uuid) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_object_agg(m.other, m.mem), '{}') from zu_dm_mem m where m.acc = a
+$$;
+create or replace function public.zu_dm_mem_set(a uuid, b uuid, t text) returns void
+language sql security definer set search_path = public as $$
+  insert into zu_dm_mem (acc, other, mem, n) values (a, b, left(coalesce(t, ''), 2000), 1)
+  on conflict (acc, other) do update set mem = excluded.mem, n = zu_dm_mem.n + 1, updated_at = now()
+$$;
+revoke all on function public.zu_dm_mem_get(uuid), public.zu_dm_mem_set(uuid, uuid, text) from public, anon, authenticated;
+grant execute on function public.zu_dm_mem_get(uuid), public.zu_dm_mem_set(uuid, uuid, text) to service_role;
 -- 설정 → 내 AI 키 · 모델 (키 내용은 절대 안 나감)
 create or replace function public.zu_ai_get() returns jsonb
 language sql stable security definer set search_path = public as $$
@@ -667,8 +707,11 @@ insert into public.zu_ai_pref (owner, model, img_model) select c.owner, c.model,
  where c.model <> '' or c.img_model <> '' on conflict (owner) do nothing;
 update public.zu_chars set model = '', img_model = '' where model <> '' or img_model <> '';
 
--- 내 캐릭터(zu-ai) 설정 보기 · 바꾸기 (로그인한 사람)
-create or replace function public.zu_char_get() returns jsonb
+-- 내 캐릭터 설정 보기 · 바꾸기 (로그인한 사람). ck = 캐릭터 계정 (zu-ai, zu-ai2 …, 안 주면 zu-ai)
+drop function if exists public.zu_char_get();
+drop function if exists public.zu_char_set(jsonb);
+drop function if exists public.zu_char_ask(text, boolean);
+create or replace function public.zu_char_get(ck text default 'zu-ai') returns jsonb
 language sql stable security definer set search_path = public as $$
   select jsonb_build_object('account', a.id, 'persona', coalesce(c.persona, ''), 'auto_post', coalesce(c.auto_post, true),
     'auto_reply', coalesce(c.auto_reply, true), 'auto_img', coalesce(c.auto_img, false), 'world_id', c.world_id, 'lang', coalesce(c.lang, 'ko'), 'look', coalesce(c.look, ''),
@@ -683,13 +726,13 @@ language sql stable security definer set search_path = public as $$
     'mhist', (select coalesce(jsonb_agg(jsonb_build_object('day', m.day, 'model', m.model, 'n', m.n, 'tok', m.tok) order by m.day desc, m.n desc), '[]')
               from zu_model_use m where m.owner = _me() and m.day > _zu_day() - 14))
   from accounts a left join zu_chars c on c.account = a.id
-  where a.owner = _me() and a.ckey = 'zu-ai'
+  where a.owner = _me() and a.ckey = coalesce(nullif(ck, ''), 'zu-ai') and coalesce(nullif(ck, ''), 'zu-ai') ~ '^zu-ai[0-9]*$'
 $$;
-create or replace function public.zu_char_set(v jsonb) returns void
+create or replace function public.zu_char_set(v jsonb, ck text default 'zu-ai') returns void
 language plpgsql security definer set search_path = public as $$
 declare a uuid; old uuid[]; nr uuid[]; x jsonb;
 begin
-  select id into a from accounts where owner = _me() and ckey = 'zu-ai';
+  select id into a from accounts where owner = _me() and ckey = coalesce(nullif(ck, ''), 'zu-ai') and coalesce(nullif(ck, ''), 'zu-ai') ~ '^zu-ai[0-9]*$';
   if a is null then raise exception 'no char'; end if;
   insert into zu_chars (account, owner, persona, auto_post, auto_reply, auto_img, world_id, lang, look, relations, model, img_model)
   values (a, _me(), left(coalesce(v->>'persona', ''), 4000), coalesce((v->>'auto_post')::boolean, true),
@@ -713,31 +756,31 @@ begin
   end if;
 end $$;
 -- 지금 게시물 부탁 (note 가 null 이면 부탁 취소)
-create or replace function public.zu_char_ask(note text, img boolean) returns boolean
+create or replace function public.zu_char_ask(note text, img boolean, ck text default 'zu-ai') returns boolean
 language plpgsql security definer set search_path = public as $$
 declare a uuid;
 begin
-  select id into a from accounts where owner = _me() and ckey = 'zu-ai';
+  select id into a from accounts where owner = _me() and ckey = coalesce(nullif(ck, ''), 'zu-ai') and coalesce(nullif(ck, ''), 'zu-ai') ~ '^zu-ai[0-9]*$';
   if a is null then raise exception 'no char'; end if;
   if note is null then update zu_chars set ask_at = null where account = a; return false; end if;
   insert into zu_chars (account, owner, ask_at, ask_post, ask_img) values (a, _me(), now(), left(btrim(note), 300), coalesce(img, false))
   on conflict (account) do update set ask_at = now(), ask_post = excluded.ask_post, ask_img = excluded.ask_img;
   return true;
 end $$;
-revoke all on function public.zu_char_ask(text, boolean) from public, anon;
-grant execute on function public.zu_char_ask(text, boolean) to authenticated;
+revoke all on function public.zu_char_ask(text, boolean, text) from public, anon;
+grant execute on function public.zu_char_ask(text, boolean, text) to authenticated;
 
 -- 일꾼용 (service_role 만)
 create or replace function public.zu_work_list() returns jsonb
 language sql stable security definer set search_path = public as $$
-  select coalesce(jsonb_agg(jsonb_build_object('account', a.id, 'owner', a.owner, 'handle', a.handle, 'name', a.name, 'bio', a.bio,
+  select coalesce(jsonb_agg(jsonb_build_object('account', a.id, 'ckey', a.ckey, 'owner', a.owner, 'handle', a.handle, 'name', a.name, 'bio', a.bio,
     'persona', coalesce(c.persona, ''), 'auto_post', coalesce(c.auto_post, true), 'auto_reply', coalesce(c.auto_reply, true),
     'auto_img', coalesce(c.auto_img, false), 'world_id', c.world_id, 'lang', coalesce(c.lang, 'ko'), 'look', coalesce(c.look, ''), 'relations', coalesce(c.relations, ''),
     'model', coalesce(nullif((select p.model from zu_ai_pref p where p.owner = a.owner), ''), c.model, ''),
     'img_model', coalesce(nullif((select p.img_model from zu_ai_pref p where p.owner = a.owner), ''), c.img_model, ''),
     'has_key', exists(select 1 from zu_keys k where k.owner = a.owner), 'admin', exists(select 1 from zu_admins d where d.uid = a.owner),
     'ask_at', c.ask_at, 'ask_post', coalesce(c.ask_post, ''), 'ask_img', coalesce(c.ask_img, false), 'look_refs', to_jsonb(coalesce(c.look_refs, '{}')), 'last_post', c.last_post, 'seen', coalesce(c.seen, a.created_at))), '[]')
-  from accounts a left join zu_chars c on c.account = a.id where a.ckey = 'zu-ai'
+  from accounts a left join zu_chars c on c.account = a.id where a.ckey ~ '^zu-ai[0-9]*$'
 $$;
 create or replace function public.zu_work_imgs(o uuid, ids uuid[]) returns jsonb
 language sql stable security definer set search_path = public as $$ select _imgs(o, ids) $$;
@@ -751,7 +794,7 @@ declare lim int; cur int;
 begin
   select n into lim from zu_limits where kind = split_part(k, ':', 1); if lim is null then return false; end if;
   -- 내 구글 열쇠가 있으면 넉넉하게 (그래도 끝없이는 아님: 구글 무료 한도를 다 쓰지 않게). 'spont'(먼저 말 걸기)는 그대로
-  if exists(select 1 from zu_keys where owner = o) then
+  if exists(select 1 from zu_keys where owner = o) or exists(select 1 from zu_admins where uid = o) then
     lim := case split_part(k, ':', 1) when 'comment' then 2147483647 when 'post' then 2147483647 when 'img' then 2147483647 else lim end;
   end if;
   insert into zu_usage (owner, day, kind, n) values (o, _zu_day(), k, 0) on conflict do nothing;
@@ -778,8 +821,8 @@ revoke all on function public._zu_day(), public.zu_work_list(), public.zu_work_s
   public.zu_use(uuid, text), public.zu_unuse(uuid, text), public.zu_work_done(uuid, timestamptz, boolean) from public, anon, authenticated;
 grant execute on function public.zu_work_list(), public.zu_work_state(uuid, timestamptz), public.zu_work_act(uuid, jsonb), public.zu_work_imgs(uuid, uuid[]),
   public.zu_use(uuid, text), public.zu_unuse(uuid, text), public.zu_work_done(uuid, timestamptz, boolean) to service_role;
-revoke all on function public.zu_char_get(), public.zu_char_set(jsonb) from public, anon;
-grant execute on function public.zu_char_get(), public.zu_char_set(jsonb) to authenticated;
+revoke all on function public.zu_char_get(text), public.zu_char_set(jsonb, text) from public, anon;
+grant execute on function public.zu_char_get(text), public.zu_char_set(jsonb, text) to authenticated;
 
 -- ---------------------------------------------------------------- 관리자 · 오류 제보 · 공용 세계관
 create or replace function public._is_admin(u uuid) returns boolean
@@ -797,6 +840,20 @@ begin
   insert into zu_admins values (_me()); return true;
 end $$;
 
+-- 관리자: 내 AI 키를 등록한 사람들 (키 내용은 절대 안 나감 · 종류 · 날짜 · 계정만)
+create or replace function public.zu_admin_keys() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not _is_admin(_me()) then raise exception 'not admin'; end if;
+  return (select coalesce(jsonb_agg(jsonb_build_object(
+    'kind', case when left(k.key, 1) = '{' then 'json' else 'key' end, 'at', k.updated_at, 'model', coalesce(p.model, ''),
+    'use14', (select coalesce(sum(m.n), 0) from zu_model_use m where m.owner = k.owner and m.day > _zu_day() - 14),
+    'accs', (select coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'handle', a.handle, 'name', a.name, 'photo', a.photo, 'ckey', a.ckey, 'site', a.site)
+              order by (a.ckey ~ '-me(_[0-9a-z]+)?$') desc, a.created_at), '[]') from accounts a where a.owner = k.owner)
+    ) order by k.updated_at desc), '[]') from zu_keys k left join zu_ai_pref p on p.owner = k.owner);
+end $$;
+revoke all on function public.zu_admin_keys() from public, anon;
+grant execute on function public.zu_admin_keys() to authenticated;
 create table if not exists public.reports (
   id bigserial primary key,
   uid uuid references auth.users(id) on delete set null,
@@ -1214,3 +1271,9 @@ grant execute on function public.zz_fl(uuid, text) to authenticated;
 
 -- 새로 만든 함수가 바로 보이게 (API 함수 목록 새로고침)
 notify pgrst, 'reload schema';
+
+-- 이미 이어진 사람들도 한 번 전부 맞팔로
+do $$ begin
+  perform _mesh(x.a, x.b) from (select distinct least(acc_owner(f.follower), acc_owner(f.followee)) a, greatest(acc_owner(f.follower), acc_owner(f.followee)) b from follows f) x
+   where x.a is not null and x.b is not null and x.a <> x.b;
+end $$;

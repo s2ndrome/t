@@ -1453,7 +1453,7 @@ def make_chat(store, cfg):
     turns = chat_turns(store, cfg, int(C(cfg, 'history')), pending)
     # 대화 자체는 주고받기로 넘기고, 상황·기억·쓰는 법은 시스템 쪽 뒷부분(매번 바뀌는 곳)에
     prompt = (fix_josa(f"# 지금\n{date_label(day)} {t.strftime('%H:%M')}. 너는 {C(cfg, 'ai_name')}이고, 지금 {u}와(과) 카톡 중이야. 마지막에 온 {u}의 메시지에 이어서 답장해.\n\n") +
-              weather_block(cfg) + couple_block(store, cfg) + todo_block(store, cfg) + feed_block(store, cfg) +
+              weather_block(cfg) + couple_block(store, cfg) + todo_block(store, cfg) + feed_block(store, cfg) + dm_block(store, cfg) +
               f"# 기억 (지금까지 알게 된 것)\n{memory(store)}\n\n"
               f"# 최근 편지\n{clip((store['letters'].get(max(store['letters'] or [''])) or {}).get('body'), 400) or '(없음)'}\n\n"
               f"{recent_rp(store, cfg)}"
@@ -1834,7 +1834,7 @@ def make_nudge(store, cfg, decided=False):
     rule = P(cfg, 'nudge', NUDGE_FREE_RULE if free else NUDGE_RULE)
     if str(C(cfg, 'call_ai')) != 'off':
         rule += '\n' + CALL_RULE
-    prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}. {situation}\n\n") + weather_block(cfg) + couple_block(store, cfg) + todo_block(store, cfg) + feed_block(store, cfg) +
+    prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}. {situation}\n\n") + weather_block(cfg) + couple_block(store, cfg) + todo_block(store, cfg) + feed_block(store, cfg) + dm_block(store, cfg) +
               f"# 기억\n{memory(store)}\n\n# 마지막 대화\n{history(store, cfg)}\n\n"
               f"# 쓰는 법\n{names(cfg, rule)}\n"
               f"- 말풍선마다 줄을 바꿔. 메시지 본문만. 이번엔 말풍선 {random.choice([1, 1, 2, 2, 3])}개 정도.\n"
@@ -3218,6 +3218,62 @@ def sb_dm_write(cfg, store, ak, other, thread, start_why=''):
     return []
 
 
+def dm_sb(cfg):
+    """이 캐릭터의 공용 서버 설정과 계정 키 (디엠 읽을 때)"""
+    return (cfg, f"{sb_tag(cfg)}-ai") if sb_key(cfg) else (None, None)
+def dm_lines(cfg, after='', days=14):
+    """이 캐릭터가 주고받은 인스타 디엠 (서버에만 있어서 따로 읽음) → [{at, from, who, text}] 오래된 순"""
+    try:
+        sbc, ck = dm_sb(cfg)
+        st = sb_state(sbc) if sbc is not None else None
+    except Exception as e:
+        print(f'[디엠 못 읽음] {type(e).__name__}')
+        return []
+    if not st:
+        return []
+    accs = {a['id']: a for a in st.get('accounts') or []}
+    me = next((i for i, a in accs.items() if a.get('ckey') == ck), None)
+    if not me:
+        return []
+    ppl = {p['id']: p for p in st.get('people') or []}
+    is_user = lambda x: bool(re.search(r'(^|-)me(_[a-z0-9]+)?$', str(x.get('ckey') or '')))
+    lo = max(at_ts(after) if after else 0, time.time() - days * 86400)
+    u, a = C(cfg, 'user_name'), real_name(cfg)
+    out = []
+    for d in st.get('dms') or []:
+        if me not in (d.get('from_acc'), d.get('to_acc')) or at_ts(d.get('created_at')) <= lo:
+            continue
+        oid = d['to_acc'] if d['from_acc'] == me else d['from_acc']
+        o = ppl.get(oid) or accs.get(oid)
+        if not o:
+            continue
+        if oid in accs and is_user(o):
+            nm = u                                   # 유저 본인의 다른 계정
+        else:
+            nm = names(cfg, sb_who(cfg, o)[0])
+        mine = d['from_acc'] == me
+        try:
+            at = datetime.fromisoformat(str(d['created_at']).replace('Z', '+00:00')).astimezone(TZ).isoformat(timespec='seconds')
+        except ValueError:
+            continue
+        out.append({'at': at, 'from': 'ai' if mine else 'dm', 'dm': True, 'with': nm,
+                    'who': (f'{a} → {nm}' if mine else f'{nm} → {a}') + ' (인스타 디엠)',
+                    'text': clip(str(d.get('text') or '(사진)'), 400)})
+    out.sort(key=lambda r: r['at'])
+    return out
+
+
+def dm_block(store, cfg, n=14):
+    """카톡 · 먼저 연락할 때: 아직 기억으로 정리 안 된 최근 인스타 디엠 (디엠에서 한 얘기를 카톡에서도 알게)"""
+    m = store.get('memory') or {}
+    upto = max([m.get('upto') or ''] + [b.get('upto') or '' for b in store.get('short') or []])
+    rows = dm_lines(cfg, upto, days=3)[-n:]
+    if not rows:
+        return ''
+    return ('# 최근 인스타 디엠 (네가 인스타에서 직접 주고받은 것. 기억처럼 알고 있어. 먼저 꺼낼 필요는 없지만 이어지는 얘기면 자연스럽게)\n' +
+            '\n'.join(f"[{r['at'][5:16].replace('T', ' ')}] {r['who']}: {r['text']}" for r in rows) + '\n\n')
+
+
 def sb_dm_run(cfg, store, aks=('ai',), as_char=None, ck=None, start=None):
     """캐릭터 디엠: 먼저 보내기(start = {to, why, c}) · 온 디엠에 답장. 서버에 바로 올림 (내 저장소엔 안 남김)"""
     st = sb_state(cfg)
@@ -3708,16 +3764,18 @@ def make_memory(store, cfg, extra_chat=(), letter=None, force=False):
         return None
     out = {}
     u, a = C(cfg, 'user_name'), real_name(cfg)          # 기억엔 카톡 이름(예: 오빠) 말고 실제 이름으로
+    rows = sorted(rows + dm_lines(cfg, upto), key=lambda r: r['at'])     # 인스타 디엠도 같이 (서버에만 있어서 여기서 읽음)
     nick = C(cfg, 'ai_name')
     mdl = models(cfg, 'light')
     call = f"- 캐릭터 이름: {a} (카톡 이름 '{nick}' 대신 꼭 이 이름으로 적기. 대화 속에서 누가 '{nick}'라고 부른 말은 인용해도 됨)\n" if a != nick else ''
     if rows or letter:
-        convo = '\n'.join(f"[{r['at'][5:16].replace('T', ' ')}] {a if r['from'] == 'ai' else u}: {r.get('text') or ('(음성)' if r.get('audio') else '(영상)' if r.get('video') else '(사진)')}" for r in rows[-300:])
+        convo = '\n'.join(f"[{r['at'][5:16].replace('T', ' ')}] {r.get('who') or (a if r['from'] == 'ai' else u)}: {r.get('text') or ('(음성)' if r.get('audio') else '(영상)' if r.get('video') else '(사진)')}" for r in rows[-300:])
         lt = f"\n\n# 이 날 쓴 편지\n{letter[1]}" if letter else ''
         size = min(3000, max(150, int(C(cfg, 'short_chars')) * max(turns, 1)))
         prompt = (fix_josa(f"아래는 {a}와(과) {u}이(가) 나눈 대화의 한 구간이야. 이 구간에 있었던 일을 {size}자 안쪽으로 요약해 줘.\n") +
                   f"- 무슨 일이 있었는지, {u}에 대해 새로 알게 된 것, 약속·앞으로 있을 일(날짜 포함), 감정·관계의 변화 위주.\n"
-                  "- 짧은 문장 목록으로, 대화에 실제로 나온 것만. 지어내지 마.\n" + call + "\n"
+                  "- 짧은 문장 목록으로, 대화에 실제로 나온 것만. 지어내지 마.\n" +
+                  (f"- '(인스타 디엠)' 줄은 인스타그램 디엠이야. 다른 사람과 주고받은 디엠이면 그 사람이 누군지, 어떤 사이인지, 무슨 얘기를 했는지도 적어.\n" if any(r.get('dm') for r in rows) else '') + call + "\n"
                   f"# 대화\n{convo or '(없음)'}{lt}")
         try:
             summary, _ = gemini(mdl, '너는 대화 기록을 간결하게 정리하는 비서야.', prompt, temperature=0.3, think_level='low')
@@ -3732,7 +3790,7 @@ def make_memory(store, cfg, extra_chat=(), letter=None, force=False):
         over = over or short[:]                      # '지금 다시 정리'인데 새 대화가 없으면: 단기 기억을 전부 장기 기억으로
         merged = '\n'.join(f"- [{b['from'][5:10]}~{b['upto'][5:10]}] {b['summary']}" for b in over)
         prompt = (fix_josa(f"{a}이(가) {u}와(과) 대화할 때 참고할 장기 기억을 {C(cfg, 'memory_chars')}자 안쪽으로 다시 정리해 줘.\n") +
-                  f"- 기존 장기 기억에 아래 지난 일들을 합쳐. {u}에 대한 사실, 관계, 약속, 중요한 사건 위주로.\n"
+                  f"- 기존 장기 기억에 아래 지난 일들을 합쳐. {u}에 대한 사실, 관계, 약속, 중요한 사건 위주로. 인스타 디엠으로 알게 된 다른 사람들과의 사이도 짧게 남겨.\n"
                   "- 오래되고 덜 중요한 건 과감히 빼. 기존 기억에 사람이 직접 고친 내용은 존중해. 지어내지 마.\n" + call +
                   (f"- 기존 기억에서 캐릭터를 가리키는 '{nick}' → '{a}' 로 바꿔 적기\n" if a != nick else '') + "\n"
                   f"# 기존 장기 기억\n{m.get('summary') or '(없음)'}\n\n# 합칠 지난 일들\n{merged}")
