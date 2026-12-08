@@ -181,6 +181,13 @@ create index if not exists dms_to on public.dms (to_acc, created_at);
 create index if not exists dms_from on public.dms (from_acc, created_at);
 create unique index if not exists dms_lid on public.dms (owner, lid);
 alter table public.dms enable row level security;      -- 직접 접근 없음 (아래 함수로만)
+create table if not exists public.dm_reads (           -- 디엠 읽음 (내 계정 me 가 other 와의 대화를 at 까지 읽음) — zzunsta · t · cotalk · 기기 모두 같이
+  me uuid not null references public.accounts(id) on delete cascade,
+  other uuid not null references public.accounts(id) on delete cascade,
+  at timestamptz not null,
+  primary key (me, other)
+);
+alter table public.dm_reads enable row level security;
 
 create table if not exists public.bot_keys2 (
   hash text primary key,
@@ -266,7 +273,8 @@ begin
       'likes', (select coalesce(jsonb_agg(jsonb_build_array(case when p.owner = o then coalesce(p.lid, p.id::text) else p.id::text end, a.ckey, p.owner = o)), '[]') from likes l join posts p on p.id = l.post join accounts a on a.id = l.account
                 where l.owner = o and l.created_at > now() - interval '120 days'),
       'dms', (select coalesce(jsonb_agg(d.lid), '[]') from dms d where d.owner = o and d.lid is not null and d.created_at > now() - interval '30 days')),
-    'dms', (select coalesce(jsonb_agg(to_jsonb(d) order by d.created_at), '[]') from dm d)
+    'dms', (select coalesce(jsonb_agg(to_jsonb(d) order by d.created_at), '[]') from dm d),
+    'dm_reads', (select coalesce(jsonb_object_agg(r.me::text || ':' || r.other::text, r.at), '{}') from dm_reads r where r.me = any(acc_ids))
   ) into res;
   return res;
 end $$;
@@ -337,7 +345,7 @@ begin
         delete from accounts where owner = o and ckey = a->>'ckey'; res := res || jsonb_build_array('ok'); continue;
       end if;
       select id into acc from accounts where owner = o and ckey = coalesce(a->>'ckey', 'me');
-      if acc is null and t not in ('del_post', 'del_comment', 'accept', 'decline', 'del_dm') then raise exception 'no account'; end if;
+      if acc is null and t not in ('del_post', 'del_comment', 'accept', 'decline', 'del_dm', 'dm_read') then raise exception 'no account'; end if;
       if t = 'post' then
         select id into nid from posts where owner = o and lid = a->>'lid';
         if nid is null then
@@ -404,6 +412,9 @@ begin
           insert into dms (owner, from_acc, to_acc, text, image, bot, lid, created_at, tr)
           values (o, acc, tgt, left(coalesce(a->>'text', ''), 2000), img, bot, a->>'lid', _ts(a->>'at'), left(coalesce(a->>'tr', ''), 3000)) returning id into nid;
         end if;
+      elsif t = 'dm_read' then        -- 디엠 읽음 표시 (내 계정만)
+        insert into dm_reads (me, other, at) select x.id, (a->>'to')::uuid, _ts(a->>'at') from accounts x where x.id = (a->>'me')::uuid and x.owner = o
+        on conflict (me, other) do update set at = greatest(dm_reads.at, excluded.at) returning me into nid;
       elsif t = 'del_dm' then
         delete from dms where owner = o and (id::text = a->>'lid' or lid = a->>'lid') returning id into nid;
       else

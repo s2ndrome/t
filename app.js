@@ -3583,7 +3583,14 @@
     function dmStoreGet(n) { try { return JSON.parse(localStorage.getItem(n + ':' + Core.repo()) || '{}') || {}; } catch (e) { return {}; } }
     function dmStoreSet(n, v) { try { localStorage.setItem(n + ':' + Core.repo(), JSON.stringify(v)); } catch (e) {} }
     function dmSeenAt(k) { return dmStoreGet('dm_seen')[k] || ''; }
-    function dmMarkSeen(k, at) { var m = dmStoreGet('dm_seen'); if (at && at > (m[k] || '')) { m[k] = at; dmStoreSet('dm_seen', m); } }
+    function dmMarkSeen(k, at) {
+        var m = dmStoreGet('dm_seen'); if (at && at > (m[k] || '')) { m[k] = at; dmStoreSet('dm_seen', m); }
+        var rd = (sbSt && sbSt.dm_reads) || {}, pr = k.split(':');     // 서버에도 읽음 표시 → zzunsta · 다른 기기에서도 읽은 걸로
+        if (!at || tms(rd[k]) >= tms(at) || dmReadSent[k] === at || !sbOn()) return;
+        dmReadSent[k] = at;
+        sbRpc('zz_act', { acts: [{ t: 'dm_read', me: pr[0], to: pr[1], at: at }] }).then(function () { if (sbSt) { sbSt.dm_reads = sbSt.dm_reads || {}; sbSt.dm_reads[k] = at; } }).catch(function () { delete dmReadSent[k]; });
+    }
+    var dmReadSent = {};
     function dmMine() { var m = {}; ((sbSt || {}).accounts || []).forEach(function (a) { var lk = sbLk(a.ckey); if (lk) m[a.id] = { id: a.id, lk: lk, ckey: a.ckey, handle: a.handle, name: a.name }; }); return m; }
     var dmExtra = {};             // 검색으로 고른 사람 (아직 서버 목록에 없을 수 있음)
     function dmPpl() { var m = Object.assign({}, dmExtra); ((sbSt || {}).people || []).forEach(function (p) { m[p.id] = p; }); return m; }
@@ -3605,7 +3612,7 @@
         });
         return Object.keys(th).map(function (k) {
             var t = th[k]; t.l.sort(function (a, b) { return dmAt(a) < dmAt(b) ? -1 : 1; }); t.last = t.l[t.l.length - 1];
-            t.user = dmIsUser(t.lk); t.unread = t.user && t.last.from_acc === t.to && dmAt(t.last) > dmSeenAt(k);
+            t.user = dmIsUser(t.lk); t.unread = t.user && t.last.from_acc === t.to && dmAt(t.last) > dmSeenAt(k) && tms(dmAt(t.last)) > tms(((sbSt && sbSt.dm_reads) || {})[k]);
             return t;
         }).sort(function (a, b) { return dmAt(a.last) < dmAt(b.last) ? 1 : -1; });
     }
