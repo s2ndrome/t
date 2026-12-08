@@ -2814,7 +2814,7 @@ def sb_fdata(cfg, st=None):
     cmap = {}
     for p in st.get('posts') or []:
         for c in p.get('comments') or []:
-            cmap[c['id']] = c['lid'] if c.get('mine') and c.get('lid') else c['id']
+            cmap[c['id']] = c.get('lid') or c['id']
     nd = {}
 
     def D(g):
@@ -3115,7 +3115,12 @@ def friend_pending(store, cfg, fdata, rec=None, aks=('ai',)):
                 ak = ok(c) and ai_by.get(c.get('to'))
                 if ak:
                     out.setdefault(('theirs', fid, q['id'], ak), (q, []))[1].append(c)
-    return [(k[0], k[1], p, new, k[3]) for k, (p, new) in out.items()][-4:]
+    seen, res = set(), []
+    for k, (p, new) in out.items():
+        new = [c for c in new if c.get('id') not in seen and not seen.add(c.get('id'))]
+        if new:
+            res.append((k[0], k[1], p, new, k[3]))
+    return res[-4:]
 
 
 def make_feed_friends(store, cfg, fdata=None, rec=None, aks=('ai',), as_char=None):
