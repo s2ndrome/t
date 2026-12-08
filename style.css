@@ -1858,3 +1858,17 @@ b.fd-tag { cursor: pointer; }
 .ff-ps-st { margin: 0; font-size: 12px; opacity: .75; }
 .ff-ps-st.on { color: #1fa34a; opacity: 1; }
 .ff-ps-st.warn { color: #e0245e; opacity: 1; }
+
+/* 친분도 게이지 */
+.bonds { margin-top: 8px; }
+.bond-h { margin: 6px 0 4px; font-weight: 600; font-size: 12px; }
+.bond-h small { font-weight: 400; opacity: .6; margin-left: 4px; }
+.bond { display: grid; grid-template-columns: minmax(64px, 30%) 1fr 40px; grid-template-rows: auto auto; column-gap: 8px; align-items: center; padding: 4px 0; }
+.bond-n { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bond-v { text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; }
+.bond-w { grid-column: 2 / 4; font-size: 11px; opacity: .6; }
+.bond input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 8px; border-radius: 4px; margin: 0; border: 0; padding: 0;
+  background: linear-gradient(90deg, var(--accent) var(--p, 50%), rgba(128,128,128,.22) var(--p, 50%)); }
+.bond input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
+.bond input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 0; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
+.bond.unset input[type=range] { opacity: .45; }

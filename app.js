@@ -5176,7 +5176,7 @@
             fld('prompt.post', '게시물 쓰는 법', '비우면 기본 (일상 · SNS 말투 · 해시태그 0~3개)', 'area', { ph: '예: 사진은 주로 카페 · 하늘 · 고양이. 해시태그는 안 씀.' }) +
             fld('prompt.feed', '댓글 쓰는 법', '비우면 기본', 'area', { ph: '예: 댓글엔 이모지를 자주 씀.' }) +
             fld('feed_look', '{ai}의 고정 외형', 'AI 사진에 {ai}이(가) 나올 때 늘 이 모습으로 그려요. 게시물 사진 설명에도 써요.', 'area', { ph: '예: 20대 중반 한국인 남자, 키 180cm, 검은 단발 웨이브 머리, 쌍꺼풀 없는 눈, 왼쪽 눈 밑 점, 마른 체형, 주로 오버핏 니트 · 검은 슬랙스, 은색 반지' }) +
-            fld('feed_rel', '{ai}의 인스타 관계', '한 줄에 한 명: @아이디 : 관계. 댓글 · 디엠 · 태그에서 이 아이디를 보면 {ai}이(가) 누군지 알아보고 이 관계대로 대해요 (zzunsta · 친구 사이트 계정 모두).', 'area', { ph: '@syndrome : 뱅가드 2팀 팀장, 동경함, 잔소리꾼' }) +
+            fld('feed_rel', '{ai}의 인스타 관계', '한 줄에 한 명: @아이디 : 관계. 댓글 · 디엠 · 태그에서 이 아이디를 보면 {ai}이(가) 누군지 알아보고 이 관계대로 대해요 (zzunsta · 친구 사이트 계정 모두).', 'area', { ph: '@syndrome : 뱅가드 2팀 팀장, 동경함, 잔소리꾼' }) + '<div class="bonds" data-bfor="f_feed_rel"></div>' +
             '<div class="fld"><span class="lbl">외형 참고 사진 <small class="cnt">최대 3장</small></span><p class="desc">얼굴 · 머리 · 분위기를 이 사진들과 같게 만들어요. 비우면 프사를 써요. 그림 · 애니 사진이어도 결과는 실사로 나와요.</p>' +
             '<div class="ref-grid" id="refGrid"></div><input type="file" id="refIn" accept="image/*" multiple hidden></div>' + '</details>'));
 
@@ -5544,8 +5544,48 @@
         if (kind === 'csv') return v.split(/[,，]/).map(function (s) { return s.trim(); }).filter(Boolean);
         return v;
     }
+
+    // ---- 친분도: 관계 글 한 줄 (@아이디 : 관계 · 친분 80%) ↔ 게이지
+    var BOND_RX = /친분\s*(\d{1,3})\s*%/;
+    function bondRows(txt) {
+        return String(txt || '').split('\n').map(function (ln, i) {
+            var m = ln.match(/^\s*@([A-Za-z0-9._]+)/); if (!m) return null;
+            var p = ln.match(BOND_RX); return { i: i, h: m[1], p: p ? Math.min(100, +p[1]) : null };
+        }).filter(Boolean);
+    }
+    function bondSet(txt, i, p) {
+        var ls = String(txt).split('\n'), ln = ls[i] || '';
+        ls[i] = BOND_RX.test(ln) ? ln.replace(BOND_RX, '친분 ' + p + '%') : ln.replace(/\s+$/, '') + ' · 친분 ' + p + '%';
+        return ls.join('\n');
+    }
+    function bondWord(p) { return p == null ? '안 정함 (보통)' : p < 15 ? '거의 모름' : p < 35 ? '아는 사이' : p < 60 ? '친한 편' : p < 85 ? '친함' : '아주 가까움'; }
+    function mountBonds(box, ta) {
+        if (!box || !ta || box.dataset.on) return; box.dataset.on = '1';
+        var busy = false, last = null;
+        var draw = function () {
+            if (ta.value === last) return; last = ta.value;
+            var rs = bondRows(ta.value);
+            box.innerHTML = rs.length ? '<p class="bond-h">친분도 <small>높을수록 마음 · 댓글을 자주, 더 친하게 해요. 0% 면 아는 척 안 해요</small></p>' + rs.map(function (r) {
+                var v = r.p == null ? 50 : r.p;
+                return '<div class="bond' + (r.p == null ? ' unset' : '') + '"><span class="bond-n">@' + esc(r.h) + '</span>' +
+                    '<input type="range" min="0" max="100" step="5" value="' + v + '" data-bi="' + r.i + '" style="--p:' + v + '%" aria-label="@' + esc(r.h) + ' 친분도">' +
+                    '<b class="bond-v">' + (r.p == null ? '–' : r.p + '%') + '</b><small class="bond-w">' + bondWord(r.p) + '</small></div>';
+            }).join('') : '<p class="bond-h"><small>@아이디로 시작하는 줄을 쓰면 여기에 친분도 게이지가 생겨요</small></p>';
+            Array.prototype.forEach.call(box.querySelectorAll('[data-bi]'), function (s) {
+                s.oninput = function () {
+                    var p = +s.value, row = s.closest('.bond'); s.style.setProperty('--p', p + '%');
+                    row.classList.remove('unset'); row.querySelector('.bond-v').textContent = p + '%'; row.querySelector('.bond-w').textContent = bondWord(p);
+                    busy = true; ta.value = bondSet(ta.value, +s.dataset.bi, p); last = ta.value;
+                    ta.dispatchEvent(new Event('input', { bubbles: true })); busy = false;
+                };
+            });
+        };
+        ta.addEventListener('input', function () { if (!busy) draw(); });
+        draw(); setTimeout(draw, 0);
+    }
     function bindSettings() {
         var body = $('#setBody');
+        $$('.bonds', body).forEach(function (b) { mountBonds(b, document.getElementById(b.dataset.bfor)); });
         body.oninput = body.onchange = function (e) {
             var el = e.target; if (!el.dataset || !el.dataset.k) return;
             setP(draft, el.dataset.k, readField(el));

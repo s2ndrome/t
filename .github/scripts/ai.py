@@ -411,6 +411,16 @@ def lore_handles(e):
     return [x.strip().lstrip('@').lower() for x in v if x.strip().lstrip('@')]
 
 
+def bond_hint(txt):
+    """관계 글 안의 '친분 80%' → 거리감 설명 (없으면 빈칸)"""
+    m = re.search(r'친분\s*(\d{1,3})\s*%', str(txt or ''))
+    if not m:
+        return ''
+    p = min(100, int(m.group(1)))
+    w = '거의 모름' if p < 15 else '아는 사이' if p < 35 else '친한 편' if p < 60 else '친함' if p < 85 else '아주 가까움'
+    return f" 친분도 {p}% ({w}): 이 거리감에 맞는 말투 · 태도로."
+
+
 def lore_insta(cfg, handle):
     """인스타 아이디가 같은 로어북 항목 (팔로우한 친구 계정을 로어북 속 인물로 알아봄)"""
     h = str(handle or '').strip().lstrip('@').lower()
@@ -3148,7 +3158,7 @@ def sb_who(cfg, p):
     nm = str(p.get('name') or p.get('handle') or '친구')[:30]
     is_char = not re.search(r'(^|-)me(_[a-z0-9]+)?$', str(p.get('ckey') or ''))
     if e and e.get('rel'):
-        return f"{nm} (@{p.get('handle')})", fix_josa(f"{C(cfg, 'ai_name')}와(과)의 관계: {clip(names(cfg, str(e.get('content') or '')), 600)}. 이 관계대로 대해.")
+        return f"{nm} (@{p.get('handle')})", fix_josa(f"{C(cfg, 'ai_name')}와(과)의 관계: {clip(names(cfg, str(e.get('content') or '')), 600)}. 이 관계대로 대해." + bond_hint(e.get('content')))
     if e:
         return f"{e.get('name') or nm} (@{p.get('handle')})", f"로어북에 있는 그 인물이야: {clip(names(cfg, str(e.get('content') or '')), 600)}"
     return f"{nm} (@{p.get('handle')})", ("{user}의 친구가 만든 캐릭터야. 처음 보는 사이처럼, 캐릭터 성격대로 대해." if is_char else
@@ -3224,7 +3234,7 @@ def fr_name(cfg, d, k):
     e = lore_insta(cfg, a.get('handle'))
     if e and e.get('rel'):
         nm = str(a.get('name') or a.get('handle'))[:30]
-        _KNOWN[f"{nm} (@{a['handle']})"] = names(cfg, f"{{ai}}와(과)의 관계: {e['content']}")
+        _KNOWN[f"{nm} (@{a['handle']})"] = names(cfg, f"{{ai}}와(과)의 관계: {e['content']}" + bond_hint(e['content']))
         return f"{nm} (@{a['handle']}, 아는 사람)"
     if e:
         nm = str(e.get('name') or a.get('name') or a.get('handle'))[:30]
