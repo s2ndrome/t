@@ -627,7 +627,7 @@ language sql stable security definer set search_path = public as $$
   select jsonb_build_object('account', a.id, 'persona', coalesce(c.persona, ''), 'auto_post', coalesce(c.auto_post, true),
     'auto_reply', coalesce(c.auto_reply, true), 'auto_img', coalesce(c.auto_img, false), 'world_id', c.world_id, 'lang', coalesce(c.lang, 'ko'), 'look', coalesce(c.look, ''),
     'relations', coalesce(c.relations, ''), 'model', coalesce(c.model, ''), 'img_model', coalesce(c.img_model, ''),
-    'has_key', exists(select 1 from zu_keys k where k.owner = _me()),
+    'has_key', exists(select 1 from zu_keys k where k.owner = _me()), 'admin', exists(select 1 from zu_admins d where d.uid = _me()),
     'ask_at', c.ask_at, 'ask_post', coalesce(c.ask_post, ''), 'ask_img', coalesce(c.ask_img, false), 'ask_res', coalesce(c.ask_res, ''), 'ask_done', c.ask_done,
     'look_refs', to_jsonb(coalesce(c.look_refs, '{}')),
     'worlds', (select coalesce(jsonb_agg(jsonb_build_object('id', w.id, 'name', w.name) order by w.id), '[]') from zu_worlds w),
@@ -687,7 +687,7 @@ language sql stable security definer set search_path = public as $$
   select coalesce(jsonb_agg(jsonb_build_object('account', a.id, 'owner', a.owner, 'handle', a.handle, 'name', a.name, 'bio', a.bio,
     'persona', coalesce(c.persona, ''), 'auto_post', coalesce(c.auto_post, true), 'auto_reply', coalesce(c.auto_reply, true),
     'auto_img', coalesce(c.auto_img, false), 'world_id', c.world_id, 'lang', coalesce(c.lang, 'ko'), 'look', coalesce(c.look, ''), 'relations', coalesce(c.relations, ''), 'model', coalesce(c.model, ''), 'img_model', coalesce(c.img_model, ''),
-    'has_key', exists(select 1 from zu_keys k where k.owner = a.owner),
+    'has_key', exists(select 1 from zu_keys k where k.owner = a.owner), 'admin', exists(select 1 from zu_admins d where d.uid = a.owner),
     'ask_at', c.ask_at, 'ask_post', coalesce(c.ask_post, ''), 'ask_img', coalesce(c.ask_img, false), 'look_refs', to_jsonb(coalesce(c.look_refs, '{}')), 'last_post', c.last_post, 'seen', coalesce(c.seen, a.created_at))), '[]')
   from accounts a left join zu_chars c on c.account = a.id where a.ckey = 'zu-ai'
 $$;
