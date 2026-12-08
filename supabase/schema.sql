@@ -628,6 +628,10 @@ begin
   update zu_usage set n = n + 1 where owner = o and day = _zu_day() and kind = k and n < lim returning n into cur;
   return cur is not null;
 end $$;
+create or replace function public.zu_unuse(o uuid, k text) returns void        -- 못 한 일(오류 · 안 올라감)은 한도 돌려줌
+language sql security definer set search_path = public as $$
+  update zu_usage set n = greatest(n - 1, 0) where owner = o and day = _zu_day() and kind = k
+$$;
 create or replace function public.zu_work_done(acc uuid, seen timestamptz, posted boolean) returns void
 language sql security definer set search_path = public as $$
   insert into zu_chars (account, owner, seen, last_post) select a.id, a.owner, seen, case when posted then now() end from accounts a where a.id = acc
@@ -641,9 +645,9 @@ $$;
 revoke all on function public.zu_work_ask_done(uuid, text) from public, anon, authenticated;
 grant execute on function public.zu_work_ask_done(uuid, text) to service_role;
 revoke all on function public._zu_day(), public.zu_work_list(), public.zu_work_state(uuid, timestamptz), public.zu_work_act(uuid, jsonb),
-  public.zu_use(uuid, text), public.zu_work_done(uuid, timestamptz, boolean) from public, anon, authenticated;
+  public.zu_use(uuid, text), public.zu_unuse(uuid, text), public.zu_work_done(uuid, timestamptz, boolean) from public, anon, authenticated;
 grant execute on function public.zu_work_list(), public.zu_work_state(uuid, timestamptz), public.zu_work_act(uuid, jsonb),
-  public.zu_use(uuid, text), public.zu_work_done(uuid, timestamptz, boolean) to service_role;
+  public.zu_use(uuid, text), public.zu_unuse(uuid, text), public.zu_work_done(uuid, timestamptz, boolean) to service_role;
 revoke all on function public.zu_char_get(), public.zu_char_set(jsonb) from public, anon;
 grant execute on function public.zu_char_get(), public.zu_char_set(jsonb) to authenticated;
 
