@@ -2846,9 +2846,9 @@ def world_prof_block(handle, profs):
         return ''
     out = '\n# 이 세계 사람들의 프로필 (인스타 디엠 · 댓글에서 이 아이디를 만나면 이 사람인 줄 알고 나이 · 성격 · 호칭에 맞게)\n' + '\n'.join(rows)[:8000]
     if me_:
-        out += '\n# 인스타에서 너의 프로필\n' + me_[0] + ('\n' + me_[1] if me_[1] else '') + ('\n# 네가 남을 부르는 호칭 (꼭 이대로 불러)\n' + me_[2] if me_[2] else '')
+        out += '\n# 인스타에서 너의 프로필\n' + me_[0] + ('\n' + me_[1] if me_[1] else '') + ('\n# 네가 남을 부르는 호칭 (이 호칭으로 불러. 쉼표로 여러 개면 그때그때 분위기에 맞게 골라 써)\n' + me_[2] if me_[2] else '')
     if called:
-        out += '\n# 남들이 너를 부르는 호칭\n' + '\n'.join(called)[:1000]
+        out += '\n# 남들이 너를 부르는 호칭 (쉼표로 여러 개면 그중 아무거나)\n' + '\n'.join(called)[:1000]
     return out
 
 
