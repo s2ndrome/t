@@ -5168,7 +5168,7 @@
             fld('prompt.post', '게시물 쓰는 법', '비우면 기본 (일상 · SNS 말투 · 해시태그 0~3개)', 'area', { ph: '예: 사진은 주로 카페 · 하늘 · 고양이. 해시태그는 안 씀.' }) +
             fld('prompt.feed', '댓글 쓰는 법', '비우면 기본', 'area', { ph: '예: 댓글엔 이모지를 자주 씀.' }) +
             fld('feed_look', '{ai}의 고정 외형', 'AI 사진에 {ai}이(가) 나올 때 늘 이 모습으로 그려요. 게시물 사진 설명에도 써요.', 'area', { ph: '예: 20대 중반 한국인 남자, 키 180cm, 검은 단발 웨이브 머리, 쌍꺼풀 없는 눈, 왼쪽 눈 밑 점, 마른 체형, 주로 오버핏 니트 · 검은 슬랙스, 은색 반지' }) +
-            fld('feed_rel', '{ai}의 인스타 관계', '한 줄에 한 명: @아이디 : 관계. 댓글 · 디엠 · 태그에서 이 아이디를 보면 {ai}이(가) 누군지 알아보고 이 관계대로 대해요 (zzunsta · 친구 사이트 계정 모두).', 'area', { ph: '@romy_summer : 소꿉친구. 티격태격하지만 제일 친함\n@n.blackwood : 같은 팀 선배, 존댓말' }) +
+            fld('feed_rel', '{ai}의 인스타 관계', '한 줄에 한 명: @아이디 : 관계. 댓글 · 디엠 · 태그에서 이 아이디를 보면 {ai}이(가) 누군지 알아보고 이 관계대로 대해요 (zzunsta · 친구 사이트 계정 모두).', 'area', { ph: '@syndrome : 뱅가드 2팀 팀장, 동경함, 잔소리꾼' }) +
             '<div class="fld"><span class="lbl">외형 참고 사진 <small class="cnt">최대 3장</small></span><p class="desc">얼굴 · 머리 · 분위기를 이 사진들과 같게 만들어요. 비우면 프사를 써요. 그림 · 애니 사진이어도 결과는 실사로 나와요.</p>' +
             '<div class="ref-grid" id="refGrid"></div><input type="file" id="refIn" accept="image/*" multiple hidden></div>' + '</details>'));
 
