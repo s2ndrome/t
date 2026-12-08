@@ -2836,12 +2836,27 @@ def sb_fdata(cfg, st=None):
         return x
     for g in by:
         D(g)
+    # 내 다른 계정(zzunsta 등)으로 내 게시물에 단 댓글도 캐릭터가 보고 답하게: 'self' 묶음으로.
+    # 이 사이트 계정이 쓴 건 zzunsta 에서 쓴 것(lid 가 z 로 시작)만 — 앱 · 캐릭터가 쓴 건 이미 내 피드에 있음
+    tag, SELF = sb_tag(cfg), 'self'
+    selfa = {}
+    for a in st.get('accounts') or []:
+        ck_ = str(a.get('ckey') or '')
+        k = 'self-' + (re.sub(r'[^a-z0-9_-]', '-', ck_.lower()) or 'x')
+        selfa[a['id']] = (k, ck_.startswith(tag + '-'), bool(re.match(r'me(_|$)', re.sub(r'^[^-]+-', '', ck_))))   # (별명, 이 사이트 계정, 유저 본인 계정)
+        alias.setdefault(a['id'], k)
     for p in st.get('posts') or []:
         if p.get('mine'):
             pid = p.get('lid') or p['id']
             for c in p.get('comments') or []:
                 if not c.get('mine') and c['account'] in alias:
                     act(c['fid'], my, pid)['comments'].append(cm(c))
+                elif c.get('mine') and c['account'] in selfa and (not selfa[c['account']][1] or (str(c.get('lid') or '').startswith('z') and selfa[c['account']][2])):
+                    if SELF not in nd:
+                        nd[SELF] = {'sb': 1, 'self': 1, 'posts': [], 'acts': [],
+                                    'accounts': {k: {'name': a.get('name') or '', 'handle': a.get('handle') or '', 'aid': a['id'], 'me': selfa[a['id']][2]}
+                                                 for a in st.get('accounts') or [] for k in [selfa[a['id']][0]]}}
+                    act(SELF, my, pid)['comments'].append(cm(c))
             continue
         if p['account'] not in alias:
             continue
@@ -3072,6 +3087,8 @@ _KNOWN = {}
 
 def fr_name(cfg, d, k):
     a = (d.get('accounts') or {}).get(k) or {}
+    if d.get('self') and a.get('me'):              # 유저 본인이 다른 계정(zzunsta 등)으로 쓴 것
+        return f"{C(cfg, 'user_name')} (유저 본인" + (f", @{a['handle']} 계정으로" if a.get('handle') else '') + ')'
     e = lore_insta(cfg, a.get('handle'))
     if e:
         nm = str(e.get('name') or a.get('name') or a.get('handle'))[:30]
