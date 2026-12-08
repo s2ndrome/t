@@ -1854,3 +1854,7 @@ b.fd-tag { cursor: pointer; }
 .ff-ps-p small { opacity: .6; }
 .ff-ps-p p { margin: 4px 0 0; white-space: pre-wrap; }
 .ff-ps-p .ff-ps-cl { opacity: .6; font-size: 12px; }
+
+.ff-ps-st { margin: 0; font-size: 12px; opacity: .75; }
+.ff-ps-st.on { color: #1fa34a; opacity: 1; }
+.ff-ps-st.warn { color: #e0245e; opacity: 1; }
