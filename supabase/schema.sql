@@ -555,7 +555,7 @@ alter table public.zu_usage enable row level security;
 create table if not exists public.zu_limits (kind text primary key, n int not null);
 alter table public.zu_limits enable row level security;
 -- reply 는 대화(상대)마다 하루 n 번 (kind = 'reply:<상대 계정>')
-insert into public.zu_limits values ('reply', 10), ('comment', 20), ('post', 3), ('img', 3) on conflict (kind) do update set n = excluded.n;
+insert into public.zu_limits values ('reply', 10), ('comment', 20), ('post', 3), ('img', 5) on conflict (kind) do update set n = excluded.n;
 
 create or replace function public._zu_day() returns date language sql stable as $$ select (now() at time zone 'Asia/Seoul')::date $$;
 
