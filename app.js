@@ -3435,6 +3435,25 @@
                 part.forEach(function (a, n) { if (res[n] && res[n].error) sbBad[a._b || a.lid] = 1; else sent++; });
             }
             if (rfix) { try { localStorage.setItem(rfixK, '1'); } catch (e) {} }
+            // 여기서 지운 게시물이 서버(zzunsta)에 남아 있으면 지움: 지운 표시가 있거나, 내 피드 기간 안인데 피드에 없는 이 피드 계정 게시물
+            var feedAll = Array.isArray(store.feed) ? store.feed : null, tomb = sbTomb();
+            if (Array.isArray(sbSt.posts) && (Object.keys(tomb).length || (feedAll && feedAll.length))) {
+                var fIds = {}, tOld = Infinity, tNew = 0, siteAcc = {}, dels = [], myCk = {};
+                (feedAll || []).forEach(function (p) { fIds[p.id] = 1; var t = tms(p.at); if (t) { tOld = Math.min(tOld, t); tNew = Math.max(tNew, t); } });
+                keys.forEach(function (k) { myCk[ck(k)] = 1; });
+                (sbSt.accounts || []).forEach(function (a) { if (myCk[a.ckey]) siteAcc[a.id] = 1; });
+                sbSt.posts.forEach(function (q) {
+                    if (!q.mine || !q.lid || fIds[q.lid] || bad('del:' + q.lid)) return;
+                    var t = tms(q.at);
+                    if (tomb[q.lid] || (feedAll && feedAll.length && siteAcc[q.account] && t && t > tOld && t < tNew - 60000)) dels.push(q.lid);
+                });
+                for (var di = 0; di < Math.min(dels.length, 30); di++) {
+                    var dr = (await sbRpc('zz_act', { acts: [{ t: 'del_post', lid: dels[di] }] }))[0];
+                    if (dr && dr.error) sbBad['del:' + dels[di]] = 1; else sent++;
+                }
+                var still = {}; sbSt.posts.forEach(function (q) { if (q.mine && q.lid) still[q.lid] = 1; });
+                var keepT = {}; Object.keys(tomb).forEach(function (k) { if (still[k] && dels.indexOf(k) < 0) keepT[k] = 1; }); sbTomb(keepT);
+            }
         } catch (e) { console.warn('feed server push', e.code || 'error'); }
         sbPushing = false;
         if (sent) { sbAt = 0; setTimeout(function () { sbLoad(true); }, 400); }
@@ -3554,6 +3573,7 @@
     function sbCfg() { var c = C('feed_sb'); return c && typeof c === 'object' ? c : {}; }
     function sbPhoto(k) { return FP(k).photo || (k === 'ai' ? (cfg && cfg.ai_photo) || '' : ''); }
     function sbMyFeed() { return store.feed || []; }
+    function sbTomb(v) { var k = 'sb_tomb:' + Core.repo(); if (v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} return v; } try { return JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch (e) { return {}; } }
     function sbActs() { return store.feed_acts || []; }
     // ---------------------------------------------------------------- 디엠 (공용 서버) : 내 계정 ↔ 다른 사람 계정 (유저 · 캐릭터 상관없이)
     //   내 유저 계정 디엠은 내가 쓰고, 내 캐릭터 계정 디엠은 캐릭터(ai.py)가 답함. 내 계정끼리는 채팅 탭이 있으니 여기 안 보임
@@ -4379,7 +4399,7 @@
                     if (!ok) return;
                     if (feedPage && feedPage.p === 'post' && feedPage.id === pid) feedBack();
                     feedSave(function (d) { d.feed = (d.feed || []).filter(function (y) { return y.id !== pid; }); }, '게시물');
-                    sbDo([{ t: 'del_post', lid: pid }]);
+                    var tb = sbTomb(); tb[pid] = 1; sbTomb(tb); sbDo([{ t: 'del_post', lid: pid }]);
                 });
             }]);
             menu(r.right - 170, r.bottom + 4, items);
