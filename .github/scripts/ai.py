@@ -496,7 +496,11 @@ def lang_rule(cfg):
 def system_prompt(cfg, scan=''):
     sp = _system_prompt0(cfg, scan)
     wb = world_block(cfg, 'ai')
-    return sp + ('\n\n' + wb if wb else '')
+    if not wb:
+        return sp
+    if hasattr(sp, 'stable'):                       # SysPrompt 모양 그대로 (세계관은 매번 같은 앞부분에)
+        return SysPrompt(sp.stable + '\n\n' + wb, getattr(sp, 'rest', ''))
+    return sp + '\n\n' + wb
 
 
 def _system_prompt0(cfg, scan=''):
