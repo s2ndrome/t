@@ -571,9 +571,15 @@ alter table public.zu_keys drop constraint if exists zu_keys_key_check;
 alter table public.zu_keys add constraint zu_keys_key_check check (char_length(key) between 20 and 300);   -- 새 모양 키 (AQ.…) 도
 alter table public.zu_keys enable row level security;
 revoke all on public.zu_keys from anon, authenticated;
--- 고른 모델도 키와 같이 (로그인한 사람 단위 → 내 모든 캐릭터에 같이 적용)
-alter table public.zu_keys add column if not exists model text not null default '' check (char_length(model) <= 80);
-alter table public.zu_keys add column if not exists img_model text not null default '' check (char_length(img_model) <= 80);
+-- 고른 모델 (로그인한 사람 단위 → 내 모든 캐릭터에 같이 적용). 내 키가 있거나 관리자일 때만 씀
+create table if not exists public.zu_ai_pref (
+  owner uuid primary key references auth.users(id) on delete cascade,
+  model text not null default '' check (char_length(model) <= 80),
+  img_model text not null default '' check (char_length(img_model) <= 80),
+  updated_at timestamptz not null default now()
+);
+alter table public.zu_ai_pref enable row level security;
+revoke all on public.zu_ai_pref from anon, authenticated;
 create or replace function public.zu_key_set(k text) returns boolean
 language plpgsql security definer set search_path = public as $$
 begin
@@ -626,22 +632,27 @@ grant execute on function public.zu_muse(uuid, text, int) to service_role;
 -- 설정 → 내 AI 키 · 모델 (키 내용은 절대 안 나감)
 create or replace function public.zu_ai_get() returns jsonb
 language sql stable security definer set search_path = public as $$
-  select jsonb_build_object('has_key', k.owner is not null, 'model', coalesce(k.model, ''), 'img_model', coalesce(k.img_model, ''),
+  select jsonb_build_object('has_key', exists(select 1 from zu_keys k where k.owner = x.me), 'model', coalesce(p.model, ''), 'img_model', coalesce(p.img_model, ''),
     'admin', exists(select 1 from zu_admins d where d.uid = x.me),
     'mhist', (select coalesce(jsonb_agg(jsonb_build_object('day', m.day, 'model', m.model, 'n', m.n, 'tok', m.tok) order by m.day desc, m.n desc), '[]')
               from zu_model_use m where m.owner = x.me and m.day > _zu_day() - 14))
-  from (select _me() me) x left join zu_keys k on k.owner = x.me
+  from (select _me() me) x left join zu_ai_pref p on p.owner = x.me
   where x.me is not null
 $$;
 create or replace function public.zu_ai_model(m text, im text) returns boolean
-language sql security definer set search_path = public as $$
-  update zu_keys set model = left(btrim(coalesce(m, '')), 80), img_model = left(btrim(coalesce(im, '')), 80), updated_at = now() where owner = _me() returning true
-$$;
+language plpgsql security definer set search_path = public as $$
+begin
+  if _me() is null then raise exception 'login'; end if;
+  if not (exists(select 1 from zu_keys where owner = _me()) or exists(select 1 from zu_admins where uid = _me())) then raise exception 'no key'; end if;
+  insert into zu_ai_pref (owner, model, img_model) values (_me(), left(btrim(coalesce(m, '')), 80), left(btrim(coalesce(im, '')), 80))
+  on conflict (owner) do update set model = excluded.model, img_model = excluded.img_model, updated_at = now();
+  return true;
+end $$;
 revoke all on function public.zu_ai_get(), public.zu_ai_model(text, text) from public, anon;
 grant execute on function public.zu_ai_get(), public.zu_ai_model(text, text) to authenticated;
 -- 예전에 캐릭터 설정에서 고른 모델 → 키 쪽으로 옮김 (한 번)
-update public.zu_keys k set model = c.model, img_model = c.img_model from public.zu_chars c
- where c.owner = k.owner and k.model = '' and k.img_model = '' and (c.model <> '' or c.img_model <> '');
+insert into public.zu_ai_pref (owner, model, img_model) select c.owner, c.model, c.img_model from public.zu_chars c
+ where c.model <> '' or c.img_model <> '' on conflict (owner) do nothing;
 update public.zu_chars set model = '', img_model = '' where model <> '' or img_model <> '';
 
 -- 내 캐릭터(zu-ai) 설정 보기 · 바꾸기 (로그인한 사람)
@@ -710,8 +721,8 @@ language sql stable security definer set search_path = public as $$
   select coalesce(jsonb_agg(jsonb_build_object('account', a.id, 'owner', a.owner, 'handle', a.handle, 'name', a.name, 'bio', a.bio,
     'persona', coalesce(c.persona, ''), 'auto_post', coalesce(c.auto_post, true), 'auto_reply', coalesce(c.auto_reply, true),
     'auto_img', coalesce(c.auto_img, false), 'world_id', c.world_id, 'lang', coalesce(c.lang, 'ko'), 'look', coalesce(c.look, ''), 'relations', coalesce(c.relations, ''),
-    'model', coalesce(nullif((select k.model from zu_keys k where k.owner = a.owner), ''), c.model, ''),
-    'img_model', coalesce(nullif((select k.img_model from zu_keys k where k.owner = a.owner), ''), c.img_model, ''),
+    'model', coalesce(nullif((select p.model from zu_ai_pref p where p.owner = a.owner), ''), c.model, ''),
+    'img_model', coalesce(nullif((select p.img_model from zu_ai_pref p where p.owner = a.owner), ''), c.img_model, ''),
     'has_key', exists(select 1 from zu_keys k where k.owner = a.owner), 'admin', exists(select 1 from zu_admins d where d.uid = a.owner),
     'ask_at', c.ask_at, 'ask_post', coalesce(c.ask_post, ''), 'ask_img', coalesce(c.ask_img, false), 'look_refs', to_jsonb(coalesce(c.look_refs, '{}')), 'last_post', c.last_post, 'seen', coalesce(c.seen, a.created_at))), '[]')
   from accounts a left join zu_chars c on c.account = a.id where a.ckey = 'zu-ai'
