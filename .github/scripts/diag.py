@@ -48,3 +48,18 @@ print('fids', len(fd), 'self_fids', sum(1 for d in fd.values() if d.get('self'))
 print('fdata comments tagging ai', n, 'already_done', nd, 'before_cut', nc, 'bad_by', nb)
 safe('pending', lambda: print('pending kinds', [k[0] for k in ai.friend_pending(store, cfg, fd, None, ('ai',))]))
 safe('due', lambda: print('friend_due', ai.friend_due(store, cfg)))
+# 답글이 내 저장소엔 있는데 서버엔 없는지
+tag = ai.sb_tag(cfg)
+ackey = {a['id']: str(a.get('ckey') or '') for a in accs}
+sb_ids = {p['id'] for p in st.get('posts') or [] if not p.get('mine') or not ackey.get(p.get('account'), tag + '-').startswith(tag + '-')}
+my = st.get('my') or {}
+Cm = set(my.get('comments') or [])
+tagged_ids = {c.get('id') for d in fd.values() for q in d.get('posts') or [] for c in q.get('comments') or [] if isinstance(c, dict) and rx.search(str(c.get('text') or ''))}
+tagged_pids = {q.get('id') for d in fd.values() for q in d.get('posts') or [] for c in q.get('comments') or [] if isinstance(c, dict) and rx.search(str(c.get('text') or ''))}
+acts = store.get('feed_acts') or []
+r = [(a, c) for a in acts for c in a.get('comments') or [] if isinstance(c, dict) and c.get('by') == 'ai' and c.get('to') in tagged_ids]
+print('feed_acts', len(acts), 'ai replies to tagged', len(r), 'pid_in_sb_ids', sum(a.get('pid') in sb_ids for a, c in r), 'pushed', sum(c.get('id') in Cm for a, c in r))
+print('tagged posts', len(tagged_pids), 'tagged pid in sb_ids', len(tagged_pids & sb_ids), 'acts on tagged posts', sum(1 for a in acts if a.get('pid') in tagged_pids))
+srv_ids = {p['id'] for p in st.get('posts') or []}
+print('tagged pid on server', len(tagged_pids & srv_ids), 'mine flag on those', sum(1 for p in st.get('posts') or [] if p['id'] in tagged_pids and p.get('mine')))
+print('my keys', sorted(my.keys()))
