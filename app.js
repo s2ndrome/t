@@ -42,7 +42,7 @@
     };
 
     // ---------------------------------------------------------------- 상태
-    var cfg = null, cfgExists = false, store = STORE0();
+    var cfg = null, cfgExists = false, store = STORE0(), storeAt = 0;
     var local = [];               // 아직 저장 안 끝난 내 메시지
     var shown = 200;
     var running = false, again = false, needReply = false, saving = 0, lastSend = 0, lastType = 0, timer = null, failed = false, restarting = false;
@@ -334,7 +334,7 @@
         setStore(r[1].data);
     }
     function setStore(d) {
-        store = d || STORE0();
+        store = d || STORE0(); storeAt = Date.now();
         store.chat = store.chat || []; store.letters = store.letters || {}; store.memory = store.memory || { summary: '', upto: '' };
         var have = {}; store.chat.forEach(function (m) { have[m.id] = 1; });
         local = local.filter(function (m) { return !have[m.id]; });
@@ -3445,7 +3445,7 @@
                 sbSt.posts.forEach(function (q) {
                     if (!q.mine || !q.lid || fIds[q.lid] || bad('del:' + q.lid)) return;
                     var t = tms(q.at);
-                    if (tomb[q.lid] || (feedAll && feedAll.length && siteAcc[q.account] && t && t > tOld && t < tNew - 60000)) dels.push(q.lid);
+                    if (tomb[q.lid] || (feedAll && feedAll.length && siteAcc[q.account] && t && (feedAll.length < 180 || t > tOld) && t < Math.min(Date.now(), storeAt || 0) - 1800000)) dels.push(q.lid);
                 });
                 for (var di = 0; di < Math.min(dels.length, 30); di++) {
                     var dr = (await sbRpc('zz_act', { acts: [{ t: 'del_post', lid: dels[di] }] }))[0];
