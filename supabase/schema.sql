@@ -567,6 +567,8 @@ create table if not exists public.zu_keys (
   key text not null check (char_length(key) between 20 and 200),
   updated_at timestamptz not null default now()
 );
+alter table public.zu_keys drop constraint if exists zu_keys_key_check;
+alter table public.zu_keys add constraint zu_keys_key_check check (char_length(key) between 20 and 300);   -- 새 모양 키 (AQ.…) 도
 alter table public.zu_keys enable row level security;
 revoke all on public.zu_keys from anon, authenticated;
 create or replace function public.zu_key_set(k text) returns boolean
@@ -574,7 +576,7 @@ language plpgsql security definer set search_path = public as $$
 begin
   if _me() is null then raise exception 'login'; end if;
   if coalesce(k, '') = '' then delete from zu_keys where owner = _me(); return false; end if;
-  if k !~ '^[A-Za-z0-9_-]{20,200}$' then raise exception 'bad key'; end if;
+  if k !~ '^[A-Za-z0-9._-]+$' or char_length(k) not between 20 and 300 then raise exception 'bad key'; end if;     -- AIza… 와 새 모양 AQ.… 둘 다
   insert into zu_keys (owner, key) values (_me(), k) on conflict (owner) do update set key = excluded.key, updated_at = now();
   return true;
 end $$;
