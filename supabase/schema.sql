@@ -412,13 +412,17 @@ begin
           and (a->>'ckey' is null or follower = acc);
         nid := (a->>'to')::uuid;
       elsif t = 'accept' then          -- 요청 수락 = 서로 팔로우 (내 계정 → 상대 계정도 바로 ok)
-        tgt := (a->>'from')::uuid;
-        update follows set status = 'ok' where follower = tgt and followee in (select id from accounts where owner = o) returning followee into acc;
+        tgt := (a->>'from')::uuid;      -- 같은 사람이 내 계정 여러 개에 요청했으면: 'to' 가 있으면 그 계정만, 없으면 전부
+        with u as (update follows set status = 'ok' where follower = tgt and followee in (select id from accounts where owner = o)
+                     and (a->>'to' is null or followee = (a->>'to')::uuid) returning followee),
+             i as (insert into follows (follower, followee, status) select followee, tgt, 'ok' from u
+                     on conflict (follower, followee) do update set status = 'ok' returning follower)
+        select min(follower::text)::uuid into acc from i;
         if acc is null then raise exception 'no request'; end if;
-        insert into follows (follower, followee, status) values (acc, tgt, 'ok') on conflict (follower, followee) do update set status = 'ok';
         nid := tgt;
       elsif t = 'decline' then
-        delete from follows where follower = (a->>'from')::uuid and followee in (select id from accounts where owner = o) and status = 'pending';
+        delete from follows where follower = (a->>'from')::uuid and followee in (select id from accounts where owner = o) and status = 'pending'
+          and (a->>'to' is null or followee = (a->>'to')::uuid);
         nid := (a->>'from')::uuid;
       elsif t = 'dm' then
         tgt := (a->>'to')::uuid; tow := acc_owner(tgt);
