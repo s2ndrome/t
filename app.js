@@ -4135,7 +4135,7 @@
             var links = fLinks(k);
             var html2 = '<div class="fp">' +
                 '<div class="fp-head">' + fRing(k, 'huge', false) +
-                '<div class="fp-stats"><span><b>' + mine.length + '</b>게시물</span>' + (function () { var c = fFollow(k), m = !fParse(k) || !!fPeople(k); return c ? '<span' + (m ? ' data-fl="fol" data-flk="' + esc(k) + '"' : '') + '><b>' + c[0] + '</b>팔로워</span><span' + (m ? ' data-fl="ing" data-flk="' + esc(k) + '"' : '') + '><b>' + c[1] + '</b>팔로잉</span>' : ''; })() + '</div></div>' +
+                '<div class="fp-stats"><span><b>' + mine.length + '</b>게시물</span>' + (function () { var c = fFollow(k), m = !fParse(k) || !!fPeople(k) || !!sbAid(k); return c ? '<span' + (m ? ' data-fl="fol" data-flk="' + esc(k) + '"' : '') + '><b>' + c[0] + '</b>팔로워</span><span' + (m ? ' data-fl="ing" data-flk="' + esc(k) + '"' : '') + '><b>' + c[1] + '</b>팔로잉</span>' : ''; })() + '</div></div>' +
                 '<b class="fp-name">' + esc(fName(k)) + '</b>' +
                 (pr.category ? '<p class="fp-cat">' + esc(pr.category) + '</p>' : '') +
                 (pr.bio ? '<p class="fp-bio">' + esc(pr.bio) + '</p>' : '') +
@@ -4629,7 +4629,21 @@
         ffReqs().forEach(function (q) { fol.push({ name: q.handle || q.name || q.r, req: 1 }); });
         return { fol: fol, ing: one(mk.concat(ing)) };
     }
+    function sbAid(k) {            // 이 계정의 공용 서버 계정 id (없으면 '')
+        if (!sbSt || !sbSt.fc) return '';
+        var f = fParse(k);
+        if (f) { var d = friendData[f.id], a = d && d.sb && (d.accounts || {})[f.a]; return (a && a.aid) || ''; }
+        var x = (sbSt.accounts || []).filter(function (a) { return sbLk(a.ckey) === k; })[0]; return x ? x.id : '';
+    }
+    function sbKeyOf(r) {          // 서버 계정 → 이 앱의 계정 키 (모르면 '')
+        if (sbMine && sbMine[r.id]) return sbMine[r.id];
+        var al = sbAlias && sbAlias[r.id]; if (!al) return '';
+        var g = r.mine ? 'self' + String((sbSt || {}).me || 'x').replace(/[^a-z0-9]/gi, '') : r.fid;
+        return friendData[g] ? 'f.' + g + '.' + al : '';
+    }
     function fFollow(k) {
+        var aid = sbAid(k), c = aid && sbSt.fc[aid];       // 공용 서버 계정이면 서버 숫자 (zzunsta · t · cotalk 모두 같은 숫자)
+        if (Array.isArray(c)) return [+c[0] || 0, +c[1] || 0];
         var f = fParse(k);
         if (f) { var pp = fPeople(k); if (pp) return [pp.fol.length, pp.ing.length]; var d = friendData[f.id], x = d && d.stat && d.stat[f.a]; return Array.isArray(x) ? [+x[0] || 0, +x[1] || 0] : null; }
         var l = fLists(k); return [l.fol.length, l.ing.length];
@@ -4672,6 +4686,21 @@
         };
     }
     function fListSheet(k, w) {    // 팔로워 · 팔로잉 숫자 누르면 목록
+        var aid = sbAid(k);
+        if (aid) {                     // 공용 서버 계정: 서버 목록 그대로
+            var bx = sheet(w === 'fol' ? '팔로워' : '팔로잉', '<p class="ff-none">불러오는 중…</p>'); $('#sheet').classList.add('fd-sheet');
+            sbRpc('zz_fl', { aid: aid, w: w }).then(function (r) {
+                r = r || [];
+                var t = $('#sheetTitle'); if (t) t.textContent = (w === 'fol' ? '팔로워 ' : '팔로잉 ') + r.length;
+                bx.innerHTML = '<div class="ff"><div class="ff-grp">' + (r.map(function (x) {
+                    var kk = sbKeyOf(x), why = x.mine ? '내 계정' : !/(^|-)me(_|$)/.test(String(x.ckey || '').replace(/^[a-z0-9]+-/, '')) ? '캐릭터' : '';
+                    return '<div class="ff-row"' + (kk ? ' data-prof="' + esc(kk) + '"' : '') + '>' + (kk ? fAv(kk, 'sm') : '<span class="fd-av sm">' + esc(String(x.handle || '?')[0]) + '</span>') +
+                        '<span class="ff-t"><b>' + esc(x.handle || '') + '</b><small>' + esc([x.name, why].filter(Boolean).join(' · ')) + '</small></span></div>';
+                }).join('') || '<p class="ff-none">아무도 없어요</p>') + '</div></div>';
+            }).catch(function (e) { bx.innerHTML = '<p class="ff-none">' + (e && e.status === 400 ? '비공개 계정이에요. 서로 팔로우하면 볼 수 있어요' : '못 불러왔어요') + '</p>'; });
+            bx.onclick = function (e) { var r = e.target.closest('[data-prof]'); if (!r) return; $('#sheet').hidden = true; feedGo({ p: 'prof', who: r.dataset.prof }); };
+            return;
+        }
         var pp = fPeople(k); if (pp) return fPeopleSheet(k, w, pp[w], fParse(k).id);
         var l = fLists(k)[w];
         var rows = l.map(function (x) {

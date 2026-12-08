@@ -273,6 +273,10 @@ begin
                   'bio', a.bio, 'category', a.category, 'links', a.links, 'photo', a.photo, 'site', a.site, 'private', a.private,
                   'see', can_see(o, a.owner), 'seesme', can_see(a.owner, o))), '[]') from ppl a),
     'follows', (select coalesce(jsonb_agg(to_jsonb(f)), '[]') from fol f),
+    'fc', (select coalesce(jsonb_object_agg(x.id, jsonb_build_array(                -- 계정마다 [팔로워 수, 팔로잉 수] (서버 기준, 모든 사이트 같은 숫자)
+             (select count(*) from follows f where f.followee = x.id and f.status = 'ok'),
+             (select count(*) from follows f where f.follower = x.id and f.status = 'ok'))), '{}')
+           from (select id from accounts where owner = o union select id from ppl) x),
     'posts', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'fid', hexid(p.owner), 'mine', p.owner = o, 'lid', p.lid, 'account', p.account,
                   'text', p.text, 'tr', p.tr, 'photo', p.photo, 'photo_desc', p.photo_desc, 'at', p.created_at,
                   'comments', (select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'lid', c.lid, 'fid', hexid(c.owner), 'mine', c.owner = o, 'account', c.account,
@@ -404,8 +408,11 @@ begin
       elsif t = 'follow' then
         tgt := (a->>'to')::uuid; tow := acc_owner(tgt);
         if tow is null then raise exception 'no such account'; end if;
-        insert into follows (follower, followee, status) values (acc, tgt, case when tow = o or can_see(o, tow) then 'ok' else 'pending' end)
-        on conflict (follower, followee) do nothing;
+        -- 맞팔: 상대(그 계정)가 내 계정에 보낸 요청이 있으면 팔로우 = 그 요청 수락
+        update follows set status = 'ok' where follower = tgt and followee = acc and status = 'pending';
+        insert into follows (follower, followee, status)
+        values (acc, tgt, case when tow = o or can_see(o, tow) or exists (select 1 from follows where follower = tgt and followee = acc and status = 'ok') then 'ok' else 'pending' end)
+        on conflict (follower, followee) do update set status = case when follows.status = 'ok' then 'ok' else excluded.status end;
         nid := tgt;
       elsif t = 'unfollow' then
         delete from follows where followee = (a->>'to')::uuid and follower in (select id from accounts where owner = o)
@@ -418,7 +425,9 @@ begin
              i as (insert into follows (follower, followee, status) select followee, tgt, 'ok' from u
                      on conflict (follower, followee) do update set status = 'ok' returning follower)
         select min(follower::text)::uuid into acc from i;
-        if acc is null then raise exception 'no request'; end if;
+        if acc is null and not exists (select 1 from follows where follower = tgt and status = 'ok' and followee in (select id from accounts where owner = o)) then
+          raise exception 'no request';     -- 이미 수락된 요청이면 (두 번 누름 · 화면이 늦게 바뀜) 오류 없이 넘어감
+        end if;
         nid := tgt;
       elsif t = 'decline' then
         delete from follows where follower = (a->>'from')::uuid and followee in (select id from accounts where owner = o) and status = 'pending'
@@ -1082,6 +1091,53 @@ revoke all on function public.zu_world_orgs(bigint, jsonb), public.zz_prof_org(t
 grant execute on function public.zu_world_orgs(bigint, jsonb), public.zz_prof_org(text, text) to authenticated;
 revoke all on function public.zu_work_worlds() from public, anon, authenticated;
 grant execute on function public.zu_work_worlds() to service_role;
+
+-- ---------------------------------------------------------------- 팔로우 규칙을 서버 한곳에서 (t · cotalk · zzunsta 숫자가 똑같게)
+--   ① 같은 사람의 계정끼리(나 ↔ 내 캐릭터)는 서로 팔로우  ② 캐릭터는 자기를 팔로우한 사람을 바로 맞팔 (수락된 팔로우만)
+create or replace function public._is_char_ck(ck text) returns boolean
+language sql immutable as $$ select not (regexp_replace(coalesce(ck, ''), '^[^-]+-', '') ~ '^me(_|$)') $$;
+create or replace function public._fol_auto() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if pg_trigger_depth() > 2 then return new; end if;
+  if tg_table_name = 'accounts' then
+    insert into follows (follower, followee, status)
+      select new.id, b.id, 'ok' from accounts b where b.owner = new.owner and b.id <> new.id
+      union all select b.id, new.id, 'ok' from accounts b where b.owner = new.owner and b.id <> new.id
+    on conflict (follower, followee) do update set status = 'ok';
+  elsif new.status = 'ok' and exists (select 1 from accounts where id = new.followee and _is_char_ck(ckey)) then
+    insert into follows (follower, followee, status) values (new.followee, new.follower, 'ok')
+    on conflict (follower, followee) do update set status = 'ok';
+  end if;
+  return new;
+end $$;
+drop trigger if exists acc_fol_auto on public.accounts;
+create trigger acc_fol_auto after insert on public.accounts for each row execute function public._fol_auto();
+drop trigger if exists fol_auto on public.follows;
+create trigger fol_auto after insert or update of status on public.follows for each row execute function public._fol_auto();
+revoke all on function public._fol_auto() from public, anon, authenticated;
+-- 예전 것도 맞춰 둠 (한 번만 해도 되고 여러 번 해도 같음)
+insert into public.follows (follower, followee, status)
+  select a.id, b.id, 'ok' from public.accounts a join public.accounts b on a.owner = b.owner and a.id <> b.id
+on conflict (follower, followee) do update set status = 'ok';
+insert into public.follows (follower, followee, status)
+  select f.followee, f.follower, 'ok' from public.follows f join public.accounts c on c.id = f.followee
+  where f.status = 'ok' and public._is_char_ck(c.ckey)
+on conflict (follower, followee) do update set status = 'ok';
+-- 팔로워 · 팔로잉 목록 (비공개 계정은 맞팔인 사람 · 주인만)
+create or replace function public.zz_fl(aid uuid, w text) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare o uuid := _me(); ow uuid := acc_owner(aid);
+begin
+  if ow is null then raise exception 'no account'; end if;
+  if (select private from accounts where id = aid) and not (ow = o or (can_see(o, ow) and can_see(ow, o))) then raise exception 'private'; end if;
+  return (select coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'fid', hexid(a.owner), 'mine', a.owner = o, 'ckey', a.ckey, 'handle', a.handle, 'name', a.name,
+                  'photo', a.photo, 'site', a.site) order by f.created_at desc), '[]')
+          from follows f join accounts a on a.id = case when w = 'ing' then f.followee else f.follower end
+          where f.status = 'ok' and (case when w = 'ing' then f.follower else f.followee end) = aid);
+end $$;
+revoke all on function public.zz_fl(uuid, text) from public, anon;
+grant execute on function public.zz_fl(uuid, text) to authenticated;
 
 -- 새로 만든 함수가 바로 보이게 (API 함수 목록 새로고침)
 notify pgrst, 'reload schema';
