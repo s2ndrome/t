@@ -3286,7 +3286,7 @@
     setTimeout(function () { if (sbOn() && cfgReady()) sbLoad(true); }, 7000);
     // 서버 내용 → 친구 공유 파일과 같은 모양 (friendData[친구 id] = {accounts, posts, acts, following, stat, people})
     function phSig(v) { v = String(v || ''); var h = 0; for (var i = 0; i < v.length; i += 7) h = (h * 31 + v.charCodeAt(i)) | 0; return v.length + '.' + h; }   // 프로필 사진 바뀜 확인용 (사진 자체는 기기에 안 둠)
-    var sbXMine = {};
+    var sbXMine = {}, sbCid = {};      // sbCid: 서버 댓글 id → 원래(lid) id (답글이 어느 쪽 id 로 가리켜도 찾게)
     function sbBuild() {
         var st = sbSt || {}, my = shareCfg().id, mine = {}, acc = {}, byFid = {}, alias = {}, cmap = {}, nd = {};
         (st.accounts || []).forEach(function (a) { var lk = sbLk(a.ckey); if (lk) mine[a.id] = lk; });
@@ -3315,7 +3315,9 @@
             return nd[g];
         };
         Object.keys(byFid).forEach(D);
-        (st.posts || []).forEach(function (p) { (p.comments || []).forEach(function (c) { cmap[c.id] = loc(c) && c.lid ? c.lid : c.id; }); });
+        var cid = {};
+        (st.posts || []).forEach(function (p) { (p.comments || []).forEach(function (c) { cmap[c.id] = loc(c) && c.lid ? c.lid : c.id; if (c.lid) cid[c.id] = c.lid; }); });
+        sbCid = cid;
         var locIds = {}, xMine = {};
         (store.feed || []).concat(store.feed_acts || []).forEach(function (x) { (x.comments || []).forEach(function (c) { if (c && c.id) locIds[c.id] = 1; }); });
         (st.posts || []).forEach(function (p) {
@@ -3418,11 +3420,15 @@
                 var fr2 = (await sbRpc('zz_act', { acts: [{ t: 'post_img', ckey: ck(fp.by), lid: fp.id, image: fb }] }))[0];
                 if (fr2 && fr2.error) sbBad['img:' + fp.id] = 1; else sent++;
             }
-            var rfixK = 'sb_rfix1:' + Core.repo(), rfix = false;
+            var rfixK = 'sb_rfix2:' + Core.repo(), rfix = false;
             try { rfix = !localStorage.getItem(rfixK); } catch (e) {}
             if (rfix) {                                   // 한 번만: 서버에 이미 있는 내 답글의 '누구에게 단 답글인지' 다시 알려 줌
                 var seenR = {}; acts.forEach(function (a) { if (a.lid) seenR[a.lid] = 1; });
                 sbMyFeed().slice(-60).forEach(function (p) { (p.comments || []).forEach(function (c) { if (c.to && has(c.by) && Cm[c.id] && !seenR[c.id]) acts.push({ t: 'comment', ckey: ck(c.by), post_lid: p.id, lid: c.id, reply_to: c.to, text: c.text, at: c.at, _b: 'r:' + c.id }); }); });
+                sbActs().forEach(function (a) {
+                    var pid = sbData[a.f] && /^[0-9a-f-]{36}$/.test(a.pid || '') ? a.pid : (!sbData[a.f] && a.pid && !dupLid[a.pid] ? byLid[a.pid] : '');
+                    if (pid) (a.comments || []).forEach(function (c) { if (c.to && has(c.by) && Cm[c.id] && !seenR[c.id]) acts.push({ t: 'comment', ckey: ck(c.by), post: pid, lid: c.id, reply_to: c.to, text: c.text, at: c.at, _b: 'r:' + c.id }); });
+                });
             }
             for (var j = 0; j < acts.length; j += 100) {
                 var part = acts.slice(j, j + 100), res = await sbRpc('zz_act', { acts: part.map(function (a) { var o = Object.assign({}, a); delete o._b; return o; }) });
@@ -4098,6 +4104,8 @@
         var ta0 = $('#fcIn'); if (keep && ta0) feedDraft = ta0.value;
         var cm = p.comments || [], byId = {};
         cm.forEach(function (c) { byId[c.id] = c; });
+        cm.forEach(function (c) { if (c.lid && !byId[c.lid]) byId[c.lid] = c; });      // 서버 쪽 댓글을 원래 id 로도
+        cm = cm.map(function (c) { if (!c.to || byId[c.to]) return c; var t2 = sbCid[c.to]; return t2 && byId[t2] ? Object.assign({}, c, { to: t2 }) : c; });
         var root = function (c) { var n = 0; while (c.to && byId[c.to] && n++ < 50) c = byId[c.to]; return c; };      // 답글의 답글도 맨 위 댓글 밑에 (인스타처럼)
         var tops = cm.filter(function (c) { return root(c) === c; });
         var kids = function (id) { return cm.filter(function (c) { return c.id !== id && root(c).id === id; }); };
