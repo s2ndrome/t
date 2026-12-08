@@ -1009,5 +1009,75 @@ grant execute on function public.zu_work_worlds() to service_role;
 revoke all on function public.bot_worlds(text) from public;
 grant execute on function public.bot_worlds(text) to anon, authenticated;
 
+-- ---------------------------------------------------------------- 소속: 관리자가 세계관마다 소속 목록을 만들고, 프로필 · 공유 소개에서 하나 고름 (같은 소속끼리 서로 앎)
+alter table public.zu_worlds add column if not exists orgs jsonb not null default '[]' check (jsonb_typeof(orgs) = 'array' and pg_column_size(orgs) <= 20000);
+alter table public.acc_profs add column if not exists org text not null default '' check (char_length(org) <= 40);
+create or replace function public.zu_worlds_get() returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not _is_admin(_me()) then raise exception 'not admin'; end if;
+  return (select coalesce(jsonb_agg(jsonb_build_object('id', w.id, 'name', w.name, 'text', w.text, 'rels', w.rels, 'profs', w.profs, 'orgs', w.orgs, 'at', w.updated_at,
+    'used', (select count(*) from zu_chars c where c.world_id = w.id)) order by w.id), '[]') from zu_worlds w);
+end $$;
+create or replace function public.zu_world_orgs(wid bigint, og jsonb) returns boolean      -- 소속 목록 (관리자만)
+language plpgsql security definer set search_path = public as $$
+begin
+  if not _is_admin(_me()) then raise exception 'not admin'; end if;
+  if og is null or jsonb_typeof(og) <> 'array' then raise exception 'bad orgs'; end if;
+  update zu_worlds set orgs = (select coalesce(jsonb_agg(v order by i), '[]') from (
+      select distinct on (lower(left(trim(e), 40))) left(trim(e), 40) v, i from jsonb_array_elements_text(og) with ordinality t(e, i)
+      where trim(e) <> '' order by lower(left(trim(e), 40)), i) s), updated_at = now()
+    where id = wid;
+  return found;
+end $$;
+create or replace function public._world_profs(wid bigint) returns jsonb     -- 관리자가 적은 프로필 + 주인이 공유한 소개 (같은 아이디면 관리자 것)
+language sql stable security definer set search_path = public as $$
+  with adm as (select coalesce((select profs from zu_worlds where id = wid), '[]') j),
+  sh as (select jsonb_build_object('h', a.handle, 'name', coalesce(nullif(p.name, ''), a.name, ''), 'age', p.age, 'prof', p.prof, 'calls', p.calls, 'org', p.org, 'shared', true) x
+         from acc_profs p join accounts a on a.id = p.account
+         where p.share and _acc_world(p.account) = wid
+           and not exists (select 1 from jsonb_array_elements((select j from adm)) e where lower(e->>'h') = lower(a.handle)))
+  select (select j from adm) || coalesce((select jsonb_agg(x) from sh), '[]')
+$$;
+create or replace function public.zz_prof_get(ck text) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('world', _acc_world(a.id), 'share', coalesce(p.share, false), 'name', coalesce(p.name, ''), 'age', coalesce(p.age, ''), 'prof', coalesce(p.prof, ''), 'calls', coalesce(p.calls, ''),
+    'org', coalesce(p.org, ''), 'orgs', coalesce((select orgs from zu_worlds where id = _acc_world(a.id)), '[]'))
+  from accounts a left join acc_profs p on p.account = a.id where a.owner = _me() and a.ckey = ck
+$$;
+create or replace function public.zz_prof_org(ck text, og text) returns boolean        -- 내 계정 소속 고르기 (그 세계관의 소속 목록 안에서만)
+language plpgsql security definer set search_path = public as $$
+declare a uuid; v text := left(trim(coalesce(og, '')), 40);
+begin
+  select id into a from accounts where owner = _me() and ckey = ck;
+  if a is null then raise exception 'no account'; end if;
+  if v <> '' and not exists (select 1 from zu_worlds w, jsonb_array_elements_text(w.orgs) e where w.id = _acc_world(a) and e = v) then raise exception 'no such org'; end if;
+  insert into acc_profs (account, org) values (a, v) on conflict (account) do update set org = excluded.org, updated_at = now();
+  return true;
+end $$;
+create or replace function public.zz_world_people(wid bigint) returns jsonb   -- 이 세계관을 쓰는 사람만 볼 수 있음
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not exists (select 1 from accounts a where a.owner = _me() and _acc_world(a.id) = wid) and not _is_admin(_me()) then raise exception 'not in world'; end if;
+  return jsonb_build_object('name', (select name from zu_worlds where id = wid), 'orgs', (select orgs from zu_worlds where id = wid), 'people', _world_profs(wid));
+end $$;
+create or replace function public.zu_work_worlds() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_object_agg(id::text, jsonb_build_object('name', name, 'text', text, 'rels', rels, 'orgs', orgs, 'profs', _world_profs(id))), '{}') from zu_worlds
+$$;
+create or replace function public.bot_worlds(k text) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare o uuid := bot_owner(k);
+begin
+  if o is null then raise exception 'bad key'; end if;
+  return (select coalesce(jsonb_object_agg(a.ckey, jsonb_build_object('name', z.name, 'text', z.text, 'rels', z.rels, 'orgs', z.orgs, 'profs', _world_profs(z.id), 'handle', a.handle)), '{}')
+          from acc_worlds w join accounts a on a.id = w.account join zu_worlds z on z.id = w.world_id where a.owner = o);
+end $$;
+revoke all on function public._world_profs(bigint) from public, anon, authenticated;
+revoke all on function public.zu_world_orgs(bigint, jsonb), public.zz_prof_org(text, text) from public, anon;
+grant execute on function public.zu_world_orgs(bigint, jsonb), public.zz_prof_org(text, text) to authenticated;
+revoke all on function public.zu_work_worlds() from public, anon, authenticated;
+grant execute on function public.zu_work_worlds() to service_role;
+
 -- 새로 만든 함수가 바로 보이게 (API 함수 목록 새로고침)
 notify pgrst, 'reload schema';

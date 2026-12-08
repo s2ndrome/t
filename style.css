@@ -1872,3 +1872,4 @@ b.fd-tag { cursor: pointer; }
 .bond input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
 .bond input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 0; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
 .bond.unset input[type=range] { opacity: .45; }
+.ff-ps-o { width: 100%; margin: 4px 0; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: inherit; font: inherit; }

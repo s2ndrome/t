@@ -3576,6 +3576,8 @@
         var wn = ((sbWl && sbWl.list || []).filter(function (w) { return String(w.id) === String(d.world); })[0] || {}).name || '';
         el.innerHTML = '<label class="ff-ps-row"><input type="checkbox" class="ff-ps-sh"' + (d.share ? ' checked' : '') + '><span>이 소개를 같은 세계관 쓰는 사람들과 공유</span></label><p class="ff-ps-st"></p>' +
             '<div class="ff-ps-2"><input class="ff-ps-n" maxlength="40" placeholder="이름" value="' + esc(d.name || '') + '"><input class="ff-ps-a" maxlength="20" placeholder="나이" value="' + esc(d.age || '') + '"></div>' +
+            '<select class="ff-ps-o" aria-label="소속">' + ['<option value="">소속: 없음</option>'].concat((d.orgs || []).concat(d.org && (d.orgs || []).indexOf(d.org) < 0 ? [d.org] : []).map(function (o) { return '<option value="' + esc(o) + '"' + (o === d.org ? ' selected' : '') + '>소속: ' + esc(o) + '</option>'; })).join('') + '</select>' +
+            ((d.orgs || []).length ? '' : '<p class="ff-ps-st">' + (d.world ? '이 세계관에는 아직 소속이 없어요 (관리자가 zzunsta 에서 만들어요)' : '세계관을 고르면 소속을 고를 수 있어요') + '</p>') +
             '<textarea class="ff-ps-p" rows="3" maxlength="1500" placeholder="소개: 직업 · 성격 · 말투 · 이 세계에서의 위치 (다른 사람에게 보여요)">' + esc(d.prof || '') + '</textarea>' +
             '<textarea class="ff-ps-c" rows="2" maxlength="800" placeholder="호칭: 한 줄에 하나씩  @아이디 : 오빠">' + esc(d.calls || '') + '</textarea>' +
             '<div class="ff-ps-act">' + (d.world ? '<button type="button" class="ff-rm ff-ps-l">이 세계관 사람들</button>' : '') + '<button type="button" class="ff-paste ff-ps-go">소개 저장</button></div><div class="ff-ps-list"></div>';
@@ -3590,12 +3592,17 @@
             x.textContent = !d.world ? '이 계정이 고른 세계관이 없어서 공유해도 아무도 못 봐요. 오른쪽에서 세계관을 먼저 골라 주세요' : on ? '\u2018' + (wn || '세계관') + '\u2019 사람들에게 공유 중' : '\u2018' + (wn || '세계관') + '\u2019 에 공유 안 함';
         };
         stat();
+        el.querySelector('.ff-ps-o').onchange = async function () {
+            var o = this, v = o.value;
+            try { await sbRpc('zz_prof_org', { ck: ck, og: v }); d.org = v; toast(v ? '소속: ' + v : '소속을 뺐어요'); }
+            catch (e) { o.value = d.org || ''; toast('소속을 못 바꿨어요. 서버 SQL 을 다시 실행해야 할 수도 있어요', 2800); }
+        };
         el.querySelector('.ff-ps-go').onclick = save; el.querySelector('.ff-ps-sh').onchange = function () { stat(); save(); };
         var l = el.querySelector('.ff-ps-l'); if (l) l.onclick = async function () {
             var out = el.querySelector('.ff-ps-list');
             try {
                 var r = await sbRpc('zz_world_people', { wid: d.world }) || {}, pp = r.people || [];
-                out.innerHTML = pp.length ? pp.map(function (x) { return '<div class="ff-ps-p"><b>@' + esc(x.h) + '</b> <small>' + esc([x.name, x.age ? x.age + '살' : ''].filter(Boolean).join(' · ')) + '</small>' + (x.prof ? '<p>' + esc(x.prof) + '</p>' : '') + (x.calls ? '<p class="ff-ps-cl">호칭: ' + esc(String(x.calls).replace(/\n/g, ' / ')) + '</p>' : '') + '</div>'; }).join('') : '<p class="ff-none">아직 공유한 소개가 없어요</p>';
+                out.innerHTML = pp.length ? pp.map(function (x) { return '<div class="ff-ps-p"><b>@' + esc(x.h) + '</b> <small>' + esc([x.name, x.age ? x.age + '살' : '', x.org].filter(Boolean).join(' · ')) + '</small>' + (x.prof ? '<p>' + esc(x.prof) + '</p>' : '') + (x.calls ? '<p class="ff-ps-cl">호칭: ' + esc(String(x.calls).replace(/\n/g, ' / ')) + '</p>' : '') + '</div>'; }).join('') : '<p class="ff-none">아직 공유한 소개가 없어요</p>';
             } catch (e) { out.innerHTML = '<p class="ff-none">못 불러왔어요</p>'; }
         };
     }

@@ -2839,19 +2839,23 @@ def sb_worlds(cfg):
 
 def world_prof_block(handle, profs):
     h = str(handle or '').lower().lstrip('@')
-    rows, me_, called = [], None, []
+    rows, me_, called, orgs, my_org = [], None, [], {}, ''
     for x in (profs or [])[:40]:
         if not isinstance(x, dict):
             continue
         xh = str(x.get('h') or '').strip().lower().lstrip('@')
         if not xh:
             continue
-        head = '@' + xh + ''.join(f' / {k} {str(x.get(f)).strip()[:40]}' for k, f in (('이름', 'name'), ('나이', 'age')) if str(x.get(f) or '').strip())
+        head = '@' + xh + ''.join(f' / {k} {str(x.get(f)).strip()[:40]}' for k, f in (('이름', 'name'), ('나이', 'age'), ('소속', 'org')) if str(x.get(f) or '').strip())
+        og = str(x.get('org') or '').strip()[:40]
+        if og:
+            orgs.setdefault(og, []).append('@' + xh)
         body = str(x.get('prof') or '').strip()[:1500]
         calls = str(x.get('calls') or '').strip()[:800]
         rows.append(head + (('\n  ' + body.replace('\n', '\n  ')) if body else '') + (('\n  호칭(이 사람이 남을 부르는 말): ' + calls.replace('\n', ' / ')) if calls else ''))
         if xh == h:
             me_ = (head, body, calls)
+            my_org = str(x.get('org') or '').strip()[:40]
         else:
             for ln in calls.splitlines():
                 if h and re.search(r'@' + re.escape(h) + r'(?![a-z0-9._])', ln, re.I):
@@ -2861,6 +2865,11 @@ def world_prof_block(handle, profs):
     out = '\n# 이 세계 사람들의 프로필 (인스타 디엠 · 댓글에서 이 아이디를 만나면 이 사람인 줄 알고 나이 · 성격 · 호칭에 맞게)\n' + '\n'.join(rows)[:8000]
     if me_:
         out += '\n# 인스타에서 너의 프로필\n' + me_[0] + ('\n' + me_[1] if me_[1] else '') + ('\n# 네가 남을 부르는 호칭 (이 호칭으로 불러. 쉼표로 여러 개면 그때그때 분위기에 맞게 골라 써)\n' + me_[2] if me_[2] else '')
+    if orgs:                                        # 소속: 같은 소속끼리는 서로 같은 소속인 걸 앎
+        out += '\n# 소속별 사람들\n' + '\n'.join(f'{k}: ' + ', '.join(v) for k, v in orgs.items())[:1500]
+        mates = [m for m in orgs.get(my_org, []) if m != '@' + h]
+        if my_org:
+            out += (f'\n# 너의 소속: {my_org}' + (f" (같은 소속: {', '.join(mates)}. 서로 같은 소속인 걸 알아. 디엠 · 댓글에서 만나면 같은 소속 동료로 대해)" if mates else ' (아직 같은 소속인 사람이 없어)'))
     if called:
         out += '\n# 남들이 너를 부르는 호칭 (쉼표로 여러 개면 그중 아무거나)\n' + '\n'.join(called)[:1000]
     return out
@@ -2937,7 +2946,8 @@ def sb_fdata(cfg, st=None):
 
     def D(g):
         if g not in nd:
-            nd[g] = {'sb': 1, 'accounts': {alias[p['id']]: {'name': p.get('name') or '', 'handle': p.get('handle') or '', 'aid': p['id']} for p in by.get(g, [])},
+            nd[g] = {'sb': 1, 'accounts': {alias[p['id']]: {'name': p.get('name') or '', 'handle': p.get('handle') or '', 'aid': p['id'],
+                                       'bot': not re.match(r'me(_|$)', re.sub(r'^[^-]+-', '', str(p.get('ckey') or '')))} for p in by.get(g, [])},
                      'posts': [], 'acts': []}
         return nd[g]
 
@@ -2966,7 +2976,7 @@ def sb_fdata(cfg, st=None):
     def self_grp():
         if SELF not in nd:
             nd[SELF] = {'sb': 1, 'self': 1, 'posts': [], 'acts': [],
-                        'accounts': {selfa[a['id']][0]: {'name': a.get('name') or '', 'handle': a.get('handle') or '', 'aid': a['id'], 'me': selfa[a['id']][2]}
+                        'accounts': {selfa[a['id']][0]: {'name': a.get('name') or '', 'handle': a.get('handle') or '', 'aid': a['id'], 'me': selfa[a['id']][2], 'bot': not selfa[a['id']][2]}
                                      for a in st.get('accounts') or []}}
         return nd[SELF]
     for p in st.get('posts') or []:
@@ -3250,6 +3260,8 @@ def friend_pending(store, cfg, fdata, rec=None, aks=('ai',)):
     if not my or not (share_cfg(cfg).get('on') or sb_key(cfg)) or share_cfg(cfg).get('ai') is False:
         return []
     done = set(rec.get('feed_fdone') or [])
+    BOTS = {k for d_ in fdata.values() for k, a_ in (d_.get('accounts') or {}).items() if isinstance(a_, dict) and a_.get('bot')}
+    is_bot = lambda k: k in BOTS                   # 친구의 캐릭터 (사람 계정 아님)
     cut = rec.get('feed_fstart') or stamp(now() - timedelta(days=1))   # 처음 켰을 때 예전 댓글까지 한꺼번에 답하지 않게
     ok = lambda c: isinstance(c, dict) and re.fullmatch(r'[a-z0-9_-]+', str(c.get('by') or ''), re.I) and c.get('id') not in done and at_ts(c.get('at')) > at_ts(cut)
     out = {}
@@ -3301,17 +3313,24 @@ def friend_pending(store, cfg, fdata, rec=None, aks=('ai',)):
             mine_c = [c for c in (a or {}).get('comments') or [] if isinstance(c, dict) and c.get('by') in aks]
             for k_, rx in hs.items():
                 if (not d.get('self') and ('tag:' + q['id']) not in done and at_ts(q.get('at')) > at_ts(cut)
-                        and rx.search(str(q.get('text') or '')) and not any(c.get('by') == k_ for c in mine_c)):
+                        and rx.search(str(q.get('text') or '')) and not is_bot(q.get('by')) and not any(c.get('by') == k_ for c in mine_c)):
                     out.setdefault(('tagp', fid, q['id'], k_), (q, [{'id': 'tag:' + q['id'], 'by': q.get('by'), 'text': '', 'at': q.get('at')}]))
                 if len(mine_c) >= 6:
                     continue
                 others = [c for dd in fdata.values() for x in dd.get('acts') or [] if x.get('f') == fid and x.get('pid') == q.get('id') for c in x.get('comments') or []]
                 for c in (q.get('comments') or []) + others:
-                    if ok(c) and c.get('by') not in aks and rx.search(str(c.get('text') or '')):
+                    if ok(c) and c.get('by') not in aks and not is_bot(c.get('by')) and rx.search(str(c.get('text') or '')):
                         out.setdefault(('tag', fid, q['id'], k_), (q, []))[1].append(c)
     seen, res = set(), []
+    def my_n(kind, fid, p):                        # 이 게시물에 내 캐릭터가 단 댓글 수
+        if kind in ('mine', 'pc'):
+            return sum(1 for c in p.get('comments') or [] if c.get('by') in aks)
+        a = next((x for x in acts if x.get('f') == fid and x.get('pid') == p.get('id')), None)
+        return sum(1 for c in (a or {}).get('comments') or [] if isinstance(c, dict) and c.get('by') in aks)
     for k, (p, new) in out.items():
         new = [c for c in new if c.get('id') not in seen and not seen.add(c.get('id'))]
+        if new and all(is_bot(c.get('by')) for c in new) and my_n(k[0], k[1], p) >= 2:
+            continue                               # 캐릭터끼리는 한 게시물에서 2번까지만 (끝없이 싸우지 않게). 사람이 말하면 다시
         if new:
             res.append((k[0], k[1], p, new, k[3]))
     return res[-4:]
