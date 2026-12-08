@@ -680,6 +680,54 @@ language sql security definer set search_path = public as $$
 $$;
 revoke all on function public.zu_dm_mem_get(uuid), public.zu_dm_mem_set(uuid, uuid, text) from public, anon, authenticated;
 grant execute on function public.zu_dm_mem_get(uuid), public.zu_dm_mem_set(uuid, uuid, text) to service_role;
+-- 새 게시물에 AI 사진 (내 AI 키 · 관리자만): 부탁을 넣으면 일꾼이 그 사람 키로 그려서 여기 넣어 둠 → 앱이 받아서 게시물에 붙임
+create table if not exists public.zu_img_req (
+  id bigserial primary key,
+  owner uuid not null references auth.users(id) on delete cascade,
+  prompt text not null check (char_length(prompt) between 1 and 600),
+  status text not null default 'wait' check (status in ('wait', 'ok', 'fail')),
+  data text,
+  ratio text not null default '1:1',
+  created_at timestamptz not null default now(),
+  done_at timestamptz
+);
+alter table public.zu_img_req enable row level security;
+alter table public.zu_img_req add column if not exists ratio text not null default '1:1';
+revoke all on public.zu_img_req from anon, authenticated;
+drop function if exists public.zu_img_ask(text);
+create or replace function public.zu_img_ask(p text, r text default '1:1') returns bigint
+language plpgsql security definer set search_path = public as $$
+declare v bigint;
+begin
+  if _me() is null then raise exception 'login'; end if;
+  if not (exists (select 1 from zu_keys where owner = _me()) or exists (select 1 from zu_admins where uid = _me())) then raise exception 'no key'; end if;
+  if coalesce(btrim(p), '') = '' then raise exception 'empty'; end if;
+  delete from zu_img_req where owner = _me() and created_at < now() - interval '1 day';
+  if (select count(*) from zu_img_req where owner = _me() and status = 'wait') >= 3 then raise exception 'busy'; end if;
+  insert into zu_img_req (owner, prompt, ratio) values (_me(), left(btrim(p), 600), case when r in ('1:1', '4:5', '3:4', '16:9', '9:16') then r else '1:1' end) returning id into v;
+  return v;
+end $$;
+create or replace function public.zu_img_get(rid bigint) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('status', r.status, 'data', case when r.status = 'ok' then r.data end) from zu_img_req r where r.id = rid and r.owner = _me()
+$$;
+revoke all on function public.zu_img_ask(text, text), public.zu_img_get(bigint) from public, anon;
+grant execute on function public.zu_img_ask(text, text), public.zu_img_get(bigint) to authenticated;
+create or replace function public.zu_work_img_list() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_agg(jsonb_build_object('id', r.id, 'owner', r.owner, 'prompt', r.prompt, 'ratio', r.ratio,
+    'has_key', exists (select 1 from zu_keys k where k.owner = r.owner), 'admin', exists (select 1 from zu_admins d where d.uid = r.owner),
+    'img_model', coalesce((select p.img_model from zu_ai_pref p where p.owner = r.owner), '')) order by r.id), '[]')
+  from (select * from zu_img_req where status = 'wait' and created_at > now() - interval '30 minutes' order by id limit 10) r
+$$;
+create or replace function public.zu_work_img_done(rid bigint, d text) returns void
+language sql security definer set search_path = public as $$
+  update zu_img_req set status = case when coalesce(d, '') = '' then 'fail' else 'ok' end, data = nullif(d, ''), done_at = now() where id = rid;
+  update zu_img_req set status = 'fail', done_at = now() where status = 'wait' and created_at < now() - interval '30 minutes';
+  delete from zu_img_req where created_at < now() - interval '1 day'
+$$;
+revoke all on function public.zu_work_img_list(), public.zu_work_img_done(bigint, text) from public, anon, authenticated;
+grant execute on function public.zu_work_img_list(), public.zu_work_img_done(bigint, text) to service_role;
 -- 설정 → 내 AI 키 · 모델 (키 내용은 절대 안 나감)
 create or replace function public.zu_ai_get() returns jsonb
 language sql stable security definer set search_path = public as $$
