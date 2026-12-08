@@ -3392,6 +3392,27 @@
             (my.posts || []).forEach(function (x) { P[x] = 1; }); (my.comments || []).forEach(function (x) { Cm[x] = 1; }); (my.likes || []).forEach(function (x) { L[x[0] + '|' + x[1]] = 1; });
             var keys = sbKeys(), has = function (k) { return keys.indexOf(k) >= 0; }, ck = function (k) { return sbCk(shareKey(k)); };
             var acts = [], posts = [], fixes = [], bad = function (id) { return sbBad[id]; };
+            try {
+                // 여기서 지운 게시물이 서버(zzunsta)에 남아 있으면 지움: 지운 표시가 있거나, 내 피드 기간 안인데 피드에 없는 이 피드 계정 게시물
+                var feedAll = Array.isArray(store.feed) ? store.feed : null, tomb = sbTomb();
+                if (Array.isArray(sbSt.posts) && (Object.keys(tomb).length || (feedAll && feedAll.length))) {
+                    var fIds = {}, tOld = Infinity, tNew = 0, siteAcc = {}, dels = [], myCk = {};
+                    (feedAll || []).forEach(function (p) { fIds[p.id] = 1; var t = tms(p.at); if (t) { tOld = Math.min(tOld, t); tNew = Math.max(tNew, t); } });
+                    keys.forEach(function (k) { myCk[ck(k)] = 1; });
+                    (sbSt.accounts || []).forEach(function (a) { if (myCk[a.ckey]) siteAcc[a.id] = 1; });
+                    sbSt.posts.forEach(function (q) {
+                        if (!q.mine || !q.lid || fIds[q.lid] || bad('del:' + q.lid)) return;
+                        var t = tms(q.at);
+                        if (tomb[q.lid] || (feedAll && feedAll.length && siteAcc[q.account] && t && (feedAll.length < 180 || t > tOld) && t < Math.min(Date.now(), storeAt || 0) - 1800000)) dels.push(q.lid);
+                    });
+                    for (var di = 0; di < Math.min(dels.length, 30); di++) {
+                        var dr = (await sbRpc('zz_act', { acts: [{ t: 'del_post', lid: dels[di] }] }))[0];
+                        if (dr && dr.error) sbBad['del:' + dels[di]] = 1; else sent++;
+                    }
+                    var still = {}; sbSt.posts.forEach(function (q) { if (q.mine && q.lid) still[q.lid] = 1; });
+                    var keepT = {}; Object.keys(tomb).forEach(function (k) { if (still[k] && dels.indexOf(k) < 0) keepT[k] = 1; }); sbTomb(keepT);
+                }
+            } catch (e) { console.warn('feed server clean', e.code || 'error'); }
             sbMyFeed().slice(-60).forEach(function (p) {
                 if (!has(p.by)) return;
                 if (!P[p.id] && !bad(p.id)) posts.push(p);
@@ -3435,25 +3456,6 @@
                 part.forEach(function (a, n) { if (res[n] && res[n].error) sbBad[a._b || a.lid] = 1; else sent++; });
             }
             if (rfix) { try { localStorage.setItem(rfixK, '1'); } catch (e) {} }
-            // 여기서 지운 게시물이 서버(zzunsta)에 남아 있으면 지움: 지운 표시가 있거나, 내 피드 기간 안인데 피드에 없는 이 피드 계정 게시물
-            var feedAll = Array.isArray(store.feed) ? store.feed : null, tomb = sbTomb();
-            if (Array.isArray(sbSt.posts) && (Object.keys(tomb).length || (feedAll && feedAll.length))) {
-                var fIds = {}, tOld = Infinity, tNew = 0, siteAcc = {}, dels = [], myCk = {};
-                (feedAll || []).forEach(function (p) { fIds[p.id] = 1; var t = tms(p.at); if (t) { tOld = Math.min(tOld, t); tNew = Math.max(tNew, t); } });
-                keys.forEach(function (k) { myCk[ck(k)] = 1; });
-                (sbSt.accounts || []).forEach(function (a) { if (myCk[a.ckey]) siteAcc[a.id] = 1; });
-                sbSt.posts.forEach(function (q) {
-                    if (!q.mine || !q.lid || fIds[q.lid] || bad('del:' + q.lid)) return;
-                    var t = tms(q.at);
-                    if (tomb[q.lid] || (feedAll && feedAll.length && siteAcc[q.account] && t && (feedAll.length < 180 || t > tOld) && t < Math.min(Date.now(), storeAt || 0) - 1800000)) dels.push(q.lid);
-                });
-                for (var di = 0; di < Math.min(dels.length, 30); di++) {
-                    var dr = (await sbRpc('zz_act', { acts: [{ t: 'del_post', lid: dels[di] }] }))[0];
-                    if (dr && dr.error) sbBad['del:' + dels[di]] = 1; else sent++;
-                }
-                var still = {}; sbSt.posts.forEach(function (q) { if (q.mine && q.lid) still[q.lid] = 1; });
-                var keepT = {}; Object.keys(tomb).forEach(function (k) { if (still[k] && dels.indexOf(k) < 0) keepT[k] = 1; }); sbTomb(keepT);
-            }
         } catch (e) { console.warn('feed server push', e.code || 'error'); }
         sbPushing = false;
         if (sent) { sbAt = 0; setTimeout(function () { sbLoad(true); }, 400); }
