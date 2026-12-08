@@ -1873,3 +1873,8 @@ b.fd-tag { cursor: pointer; }
 .bond input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border-radius: 50%; background: #fff; border: 0; box-shadow: 0 1px 3px rgba(0,0,0,.35); }
 .bond.unset input[type=range] { opacity: .45; }
 .ff-ps-o { width: 100%; margin: 4px 0; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: inherit; font: inherit; }
+
+/* 팔로워 · 팔로잉 목록: 맞팔 아님 */
+.ff-nm { margin: 4px 16px 8px; padding: 8px 12px; border-radius: 10px; background: rgba(255,59,48,.08); color: #d92d20; font-size: 12.5px; }
+.ff-nm b { font-weight: 700; }
+.nm-b { margin-left: auto; flex: none; padding: 3px 8px; border-radius: 999px; background: rgba(255,59,48,.1); color: #d92d20; font-size: 11px; font-weight: 600; white-space: nowrap; }

@@ -4692,10 +4692,11 @@
             sbRpc('zz_fl', { aid: aid, w: w }).then(function (r) {
                 r = r || [];
                 var t = $('#sheetTitle'); if (t) t.textContent = (w === 'fol' ? '팔로워 ' : '팔로잉 ') + r.length;
-                bx.innerHTML = '<div class="ff"><div class="ff-grp">' + (r.map(function (x) {
+                var nm = r.filter(function (x) { return x.mutual === false; }).length;
+                bx.innerHTML = (nm ? '<p class="ff-nm">맞팔 아님 <b>' + nm + '</b> · ' + (w === 'fol' ? '내가 팔로우 안 한 사람' : '나를 팔로우 안 하는 사람') + '</p>' : '') + '<div class="ff"><div class="ff-grp">' + (r.map(function (x) {
                     var kk = sbKeyOf(x), why = x.mine ? '내 계정' : !/(^|-)me(_|$)/.test(String(x.ckey || '').replace(/^[a-z0-9]+-/, '')) ? '캐릭터' : '';
                     return '<div class="ff-row"' + (kk ? ' data-prof="' + esc(kk) + '"' : '') + '>' + (kk ? fAv(kk, 'sm') : '<span class="fd-av sm">' + esc(String(x.handle || '?')[0]) + '</span>') +
-                        '<span class="ff-t"><b>' + esc(x.handle || '') + '</b><small>' + esc([x.name, why].filter(Boolean).join(' · ')) + '</small></span></div>';
+                        '<span class="ff-t"><b>' + esc(x.handle || '') + '</b><small>' + esc([x.name, why].filter(Boolean).join(' · ')) + '</small></span>' + (x.mutual === false ? '<span class="nm-b">맞팔 아님</span>' : '') + '</div>';
                 }).join('') || '<p class="ff-none">아무도 없어요</p>') + '</div></div>';
             }).catch(function (e) { bx.innerHTML = '<p class="ff-none">' + (e && e.status === 400 ? '비공개 계정이에요. 서로 팔로우하면 볼 수 있어요' : '못 불러왔어요') + '</p>'; });
             bx.onclick = function (e) { var r = e.target.closest('[data-prof]'); if (!r) return; $('#sheet').hidden = true; feedGo({ p: 'prof', who: r.dataset.prof }); };

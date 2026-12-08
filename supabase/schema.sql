@@ -1201,10 +1201,13 @@ declare o uuid := _me(); ow uuid := acc_owner(aid);
 begin
   if ow is null then raise exception 'no account'; end if;
   if (select private from accounts where id = aid) and not (ow = o or (can_see(o, ow) and can_see(ow, o))) then raise exception 'private'; end if;
-  return (select coalesce(jsonb_agg(jsonb_build_object('id', a.id, 'fid', hexid(a.owner), 'mine', a.owner = o, 'ckey', a.ckey, 'handle', a.handle, 'name', a.name,
-                  'photo', a.photo, 'site', a.site) order by f.created_at desc), '[]')
-          from follows f join accounts a on a.id = case when w = 'ing' then f.followee else f.follower end
-          where f.status = 'ok' and (case when w = 'ing' then f.follower else f.followee end) = aid);
+  -- mutual: 서로 팔로우인지 (아니면 목록 위쪽에 '맞팔 아님' 으로)
+  return (select coalesce(jsonb_agg(jsonb_build_object('id', x.id, 'fid', hexid(x.owner), 'mine', x.owner = o, 'ckey', x.ckey, 'handle', x.handle, 'name', x.name,
+                  'photo', x.photo, 'site', x.site, 'mutual', x.mutual) order by x.mutual, x.at desc), '[]')
+          from (select a.*, f.created_at at, exists(select 1 from follows g where g.status = 'ok'
+                  and g.follower = case when w = 'ing' then a.id else aid end and g.followee = case when w = 'ing' then aid else a.id end) mutual
+                from follows f join accounts a on a.id = case when w = 'ing' then f.followee else f.follower end
+                where f.status = 'ok' and (case when w = 'ing' then f.follower else f.followee end) = aid) x);
 end $$;
 revoke all on function public.zz_fl(uuid, text) from public, anon;
 grant execute on function public.zz_fl(uuid, text) to authenticated;
