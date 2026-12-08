@@ -940,13 +940,13 @@ INSTA_ASK = re.compile(r'인스타|insta|디엠|DM|dm|게시물|게시글|피드
 INSTA_CMD = re.compile(r'\[\s*(인스타글|인스타확인|디엠확인|디엠)\s*(?:[:：]\s*([^\]]*))?\]')
 INSTA_CMD_RULE = ('- {user}이(가) 인스타 일을 부탁하면 (글 올려 줘 · 댓글 확인해 줘 · 누구 게시물에 댓글 써 줘 · 디엠 확인해 줘 · 누구한테 디엠 보내 줘) '
                   '진짜로 하려면 답장 안에 아래 줄을 한 줄씩 통째로 써. 이 줄들은 채팅에 안 보이고, 답장을 보낸 바로 뒤에 실제로 돼:\n'
-                  '  [인스타글: 올릴 게시물 내용 · 분위기 한 줄] → 내 인스타에 새 게시물을 올림 (사진 포함)\n'
+                  '  [인스타글: 올릴 게시물 내용 · 분위기 한 줄] → 내 인스타에 새 게시물을 올림 (사진 포함). 긴 글(에세이 등)이면 그 글 전체를 넣어 (줄바꿈 없이, ] 없이)\n'
                   '  [인스타확인] → 내 게시물에 달린 댓글 · 마음을 확인하고 답글을 닮\n'
                   '  [인스타댓글: @아이디 | 댓글 내용] → 그 사람의 가장 최근 게시물에 댓글 ({user} 게시물이면 @아이디 없이 [인스타댓글: 내용])\n'
                   '  [디엠확인] → 나한테 온 인스타 디엠을 확인하고 답장함\n'
                   '  [디엠: @아이디 | 보낼 내용이나 이유] → 그 사람에게 디엠을 보냄\n'
                   '- @아이디는 아래 "인스타 사람들"에 있는 것만. 없는 사람이면 하지 말고 누군지 물어봐.\n'
-                  '- 부탁받은 게 아니면 쓰지 마. 쓰지 않았으면 "올렸어", "보냈어"라고 말하지 마. 쓸 때는 "올릴게", "지금 볼게"처럼 지금 하는 걸로 말해.\n'
+                  '- 전에 "올릴게"라고 약속하고 아직 안 올렸으면 이번 답장에서 줄을 써서 올려. 부탁받은 게 아니면 쓰지 마. 쓰지 않았으면 "올렸어", "보냈어", "확인해"라고 말하지 마. 쓸 때는 "올릴게", "지금 볼게"처럼 지금 하는 걸로 말해.\n'
                   '- 캐릭터가 하기 싫거나 어울리지 않으면 거절해도 돼 (그땐 줄을 쓰지 마).')
 
 
@@ -1466,7 +1466,8 @@ def make_chat(store, cfg):
     u = C(cfg, 'user_name')
     target = bubble_target(cfg, pending)
     turns = chat_turns(store, cfg, int(C(cfg, 'history')), pending)
-    ask = bool(INSTA_ASK.search(' '.join(str(r.get('text') or '') for r in pending)))   # 인스타 부탁일 수 있을 때만 (평소엔 안 넣음)
+    recent_ = [x for x in (store.get('view') or store.get('chat') or [])[-14:] if str(x.get('at') or '') >= stamp(now() - timedelta(hours=12))]
+    ask = bool(INSTA_ASK.search(' '.join(str(r.get('text') or '') for r in list(pending) + recent_)))   # 요즘 대화에 인스타 얘기가 있을 때만 (약속한 채로 넘어가는 것도 잡게)
     # 대화 자체는 주고받기로 넘기고, 상황·기억·쓰는 법은 시스템 쪽 뒷부분(매번 바뀌는 곳)에
     prompt = (fix_josa(f"# 지금\n{date_label(day)} {t.strftime('%H:%M')}. 너는 {C(cfg, 'ai_name')}이고, 지금 {u}와(과) 카톡 중이야. 마지막에 온 {u}의 메시지에 이어서 답장해.\n\n") +
               weather_block(cfg) + couple_block(store, cfg) + todo_block(store, cfg) + feed_block(store, cfg) + dm_block(store, cfg) +
@@ -1484,6 +1485,7 @@ def make_chat(store, cfg):
               + '\n' + names(cfg, REACT_RULE.replace('{set}', REACT_SET[IMSG[0]]))
               + (f"\n{names(cfg, FEED_CMD_RULE)}" if feed_cmd_target(store) else '')
               + (f"\n{names(cfg, INSTA_CMD_RULE)}" if ask else '')
+              + ('' if ask else '\n- 인스타에 글 올리기 · 디엠 보내기는 지금 여기선 안 돼. "올렸어", "보냈어", "인스타 확인해"처럼 한 척하지 마.')
               + (f"\n{names(cfg, CALL_RULE)}" if str(C(cfg, 'call_ai')) != 'off' else ''))
     if imgs:
         prompt += fix_josa(f'\n- {u}이(가) 사진을 보냈어 (첨부). 사진을 직접 보고 그 내용에 맞게 반응해.')
@@ -2613,7 +2615,7 @@ def make_post(store, cfg, hint=''):
               f"# 기억\n{memory(store)}\n\n# 최근 대화\n{history(store, cfg, 20, 3) or '(최근 대화 없음)'}\n\n" +
               (f"# {C(cfg, 'ai_name')}의 고정 외형 (사진에 {C(cfg, 'ai_name')}이(가) 나오면 이 모습 그대로)\n{clip(str(C(cfg, 'feed_look')), 800)}\n\n" if str(C(cfg, 'feed_look') or '').strip() else '') +
               f"# 이번 사진 종류 (꼭 이렇게)\n{names(cfg, shot[1])}. 지금 상황 · 하는 일에 어울리는 구체적인 장면으로. photo 설명도 이 종류에 맞게.\n\n" +
-              (f"# {C(cfg, 'user_name')}이(가) 채팅으로 부탁한 게시물 (꼭 이 내용으로, 캐릭터답게. 사진 종류보다 이게 먼저)\n{clip(hint, 300)}\n\n" if hint else '') +
+              (f"# {C(cfg, 'user_name')}이(가) 채팅으로 부탁한 게시물 (꼭 이 내용으로, 캐릭터답게. 사진 종류보다 이게 먼저. 긴 글 · 에세이를 부탁받았으면 caption에 그 글 전체를 다 써 (2000자까지). 최근 대화에 이미 쓴 글이 있으면 그대로 옮겨)\n{clip(hint, 2000)}\n\n" if hint else '') +
               f"# 예전에 올린 게시물 (최근 것이 위) — 이것들과 비슷하면 안 됨\n{old_block}\n\n"
               f"# 할 일\n{names(cfg, P_plus(cfg, 'post', POST_RULE))}{feed_lang_rule(cfg)}\n" + note(cfg))
     sp = system_prompt(cfg, scan_text(store, cfg))
@@ -2630,7 +2632,7 @@ def make_post(store, cfg, hint=''):
         if cap and not any(too_similar(cap, p.get('text') or '') for p in olds[-30:]):
             break
         d = {}
-    cap, desc = clip(str(d.get('caption') or '').strip(), 500), clip(str(d.get('photo') or '').strip(), 300)
+    cap, desc = clip(str(d.get('caption') or '').strip(), 2200 if hint else 500), clip(str(d.get('photo') or '').strip(), 300)
     if not cap and not desc:
         print('[게시물 못 올림] 빈 답이거나 예전 것과 너무 비슷함')
         return retry
