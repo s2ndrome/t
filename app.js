@@ -3385,10 +3385,14 @@
                 (p.comments || []).forEach(function (c) { if (has(c.by) && !Cm[c.id] && !bad(c.id) && String(c.text || '').trim()) acts.push({ t: 'comment', ckey: ck(c.by), post_lid: p.id, lid: c.id, reply_to: c.to || '', text: c.text, at: c.at }); });
                 (p.likes || []).forEach(function (k) { if (has(k) && !L[p.id + '|' + ck(k)] && !bad(p.id + '|' + k)) acts.push({ t: 'like', ckey: ck(k), post_lid: p.id, _b: p.id + '|' + k }); });
             });
+            // 친구 코드로 본 게시물에 단 것도: 같은 게시물이 서버에 있으면 (lid 로 찾음) 서버에도 올림 → zzunsta · 다른 사이트에서도 보임
+            var byLid = {}, dupLid = {};
+            Object.keys(sbData).forEach(function (g) { (sbData[g].posts || []).forEach(function (q) { if (!q.lid) return; if (byLid[q.lid] && byLid[q.lid] !== q.id) dupLid[q.lid] = 1; byLid[q.lid] = q.id; }); });
             sbActs().forEach(function (a) {
-                if (!sbData[a.f] || !/^[0-9a-f-]{36}$/.test(a.pid || '')) return;      // 서버 친구 게시물에 단 것만
-                (a.comments || []).forEach(function (c) { if (has(c.by) && !Cm[c.id] && !bad(c.id) && String(c.text || '').trim()) acts.push({ t: 'comment', ckey: ck(c.by), post: a.pid, lid: c.id, reply_to: c.to || '', text: c.text, at: c.at }); });
-                (a.likes || []).forEach(function (k) { if (has(k) && !L[a.pid + '|' + ck(k)] && !bad(a.pid + '|' + k)) acts.push({ t: 'like', ckey: ck(k), post: a.pid, _b: a.pid + '|' + k }); });
+                var pid = sbData[a.f] && /^[0-9a-f-]{36}$/.test(a.pid || '') ? a.pid : (!sbData[a.f] && a.pid && !dupLid[a.pid] ? byLid[a.pid] : '');
+                if (!pid) return;
+                (a.comments || []).forEach(function (c) { if (has(c.by) && !Cm[c.id] && !bad(c.id) && String(c.text || '').trim()) acts.push({ t: 'comment', ckey: ck(c.by), post: pid, lid: c.id, reply_to: c.to || '', text: c.text, at: c.at }); });
+                (a.likes || []).forEach(function (k) { if (has(k) && !L[pid + '|' + ck(k)] && !bad(pid + '|' + k)) acts.push({ t: 'like', ckey: ck(k), post: pid, _b: pid + '|' + k }); });
             });
             for (var i = 0; i < posts.length; i++) {
                 var p = posts[i], x = { t: 'post', ckey: ck(p.by), lid: p.id, text: p.text || '', photo_desc: p.photo || '', at: p.at };
@@ -3402,10 +3406,17 @@
                 var fr2 = (await sbRpc('zz_act', { acts: [{ t: 'post_img', ckey: ck(fp.by), lid: fp.id, image: fb }] }))[0];
                 if (fr2 && fr2.error) sbBad['img:' + fp.id] = 1; else sent++;
             }
+            var rfixK = 'sb_rfix1:' + Core.repo(), rfix = false;
+            try { rfix = !localStorage.getItem(rfixK); } catch (e) {}
+            if (rfix) {                                   // 한 번만: 서버에 이미 있는 내 답글의 '누구에게 단 답글인지' 다시 알려 줌
+                var seenR = {}; acts.forEach(function (a) { if (a.lid) seenR[a.lid] = 1; });
+                sbMyFeed().slice(-60).forEach(function (p) { (p.comments || []).forEach(function (c) { if (c.to && has(c.by) && Cm[c.id] && !seenR[c.id]) acts.push({ t: 'comment', ckey: ck(c.by), post_lid: p.id, lid: c.id, reply_to: c.to, text: c.text, at: c.at, _b: 'r:' + c.id }); }); });
+            }
             for (var j = 0; j < acts.length; j += 100) {
                 var part = acts.slice(j, j + 100), res = await sbRpc('zz_act', { acts: part.map(function (a) { var o = Object.assign({}, a); delete o._b; return o; }) });
                 part.forEach(function (a, n) { if (res[n] && res[n].error) sbBad[a._b || a.lid] = 1; else sent++; });
             }
+            if (rfix) { try { localStorage.setItem(rfixK, '1'); } catch (e) {} }
         } catch (e) { console.warn('feed server push', e.code || 'error'); }
         sbPushing = false;
         if (sent) { sbAt = 0; setTimeout(function () { sbLoad(true); }, 400); }

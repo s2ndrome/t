@@ -1831,3 +1831,6 @@ b.fd-tag { cursor: pointer; }
 .trw [hidden] { display: none !important; }
 .trb { display: inline-block; background: none; border: 0; padding: 0; margin: 0 0 0 6px; font: inherit; font-size: 12px; font-weight: 600; color: #8e8e93; cursor: pointer; vertical-align: baseline; }
 .fd-textpost .trb { margin-left: 0; display: block; margin-top: 8px; }
+/* 피드 디엠: 입력칸이 아래 탭 바로 위에 붙게 (목록 아래 여백 · 홈 바 여백 겹치던 것) */
+#feedList:has(.dm-bar) { padding-bottom: 0; }
+#feedList .dm-bar { padding-bottom: 8px; }

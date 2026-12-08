@@ -279,13 +279,17 @@ begin
   select id into v from posts where owner = o and lid = coalesce(a->>'post_lid', a->>'post'); return v;
 end $$;
 
+-- 답글이 가리키는 댓글이 아직 서버에 없을 때를 위해 원래 값(lid)을 남겨 둠 → 그 댓글이 올라오면 이어 줌
+alter table public.comments add column if not exists reply_lid text;
 create or replace function public._cm_id(o uuid, v text) returns uuid
 language plpgsql stable security definer set search_path = public as $$
 declare x uuid;
 begin
   if coalesce(v, '') = '' then return null; end if;
   if v ~ '^[0-9a-f-]{36}$' then select id into x from comments where id = v::uuid; if x is not null then return x; end if; end if;
-  select id into x from comments where owner = o and lid = v; return x;
+  select id into x from comments where owner = o and lid = v;
+  if x is null then select id into x from comments where lid = v order by created_at limit 1; end if;   -- 친구 댓글에 단 답글
+  return x;
 end $$;
 
 create or replace function public._img(o uuid, data text, pub boolean) returns uuid
@@ -357,8 +361,13 @@ begin
         if t = 'comment' then
           select id into nid from comments where owner = o and lid = a->>'lid';
           if nid is null then
-            insert into comments (post, account, owner, reply_to, text, created_at, lid, tr)
-            values (pid, acc, o, _cm_id(o, a->>'reply_to'), left(a->>'text', 1000), _ts(a->>'at'), a->>'lid', left(coalesce(a->>'tr', ''), 3000)) returning id into nid;
+            insert into comments (post, account, owner, reply_to, text, created_at, lid, tr, reply_lid)
+            values (pid, acc, o, _cm_id(o, a->>'reply_to'), left(a->>'text', 1000), _ts(a->>'at'), a->>'lid', left(coalesce(a->>'tr', ''), 3000), nullif(a->>'reply_to', '')) returning id into nid;
+          elsif coalesce(a->>'reply_to', '') <> '' then     -- 이미 있는 답글: 끊긴 답글 연결만 다시
+            update comments set reply_lid = coalesce(reply_lid, a->>'reply_to'), reply_to = coalesce(reply_to, _cm_id(o, a->>'reply_to')) where id = nid;
+          end if;
+          if coalesce(a->>'lid', '') <> '' then              -- 이 댓글을 기다리던 답글들 이어 주기
+            update comments set reply_to = nid where post = pid and reply_to is null and reply_lid = a->>'lid' and id <> nid;
           end if;
         elsif t = 'like' then
           insert into likes (post, account, owner, created_at) values (pid, acc, o, _ts(a->>'at')) on conflict do nothing; nid := pid;
