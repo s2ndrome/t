@@ -1842,3 +1842,15 @@ b.fd-tag { cursor: pointer; }
 /* 공용 세계관 고르기 */
 .ff-wl { cursor: default; }
 .ff-wsel { flex: none; max-width: 46%; height: 32px; padding: 0 26px 0 10px; border-radius: 8px; border: 1px solid var(--line, rgba(0,0,0,.12)); background: transparent; color: inherit; font: inherit; font-size: 13px; }
+
+/* 세계관 소개 공유 */
+.ff-psb { margin-right: 6px; }
+.ff-ps { padding: 10px 14px 14px; display: grid; gap: 8px; border-top: 1px solid var(--line, rgba(0,0,0,.08)); }
+.ff-ps-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.ff-ps-2 { display: grid; grid-template-columns: 1fr 80px; gap: 8px; }
+.ff-ps input:not([type]), .ff-ps textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line, rgba(0,0,0,.12)); background: transparent; color: inherit; font: inherit; font-size: 13px; resize: vertical; }
+.ff-ps-act { display: flex; justify-content: flex-end; gap: 8px; }
+.ff-ps-p { padding: 8px 0; border-top: 1px solid var(--line, rgba(0,0,0,.08)); font-size: 13px; }
+.ff-ps-p small { opacity: .6; }
+.ff-ps-p p { margin: 4px 0 0; white-space: pre-wrap; }
+.ff-ps-p .ff-ps-cl { opacity: .6; font-size: 12px; }

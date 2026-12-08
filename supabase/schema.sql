@@ -943,3 +943,68 @@ revoke all on function public.bot_worlds(text) from public;
 grant execute on function public.bot_worlds(text) to anon, authenticated;
 revoke all on function public.zu_work_accworlds() from public, anon, authenticated;
 grant execute on function public.zu_work_accworlds() to service_role;
+
+-- ---------------------------------------------------------------- 세계관 프로필 공유: 캐릭터 주인이 고르면 같은 세계관 쓰는 사람 · 캐릭터들이 소개를 봄
+create table if not exists public.acc_profs (
+  account uuid primary key references public.accounts(id) on delete cascade,
+  share boolean not null default false,
+  name text not null default '' check (char_length(name) <= 40),
+  age text not null default '' check (char_length(age) <= 20),
+  prof text not null default '' check (char_length(prof) <= 1500),
+  calls text not null default '' check (char_length(calls) <= 800),
+  updated_at timestamptz not null default now()
+);
+alter table public.acc_profs enable row level security;
+create or replace function public._acc_world(acc uuid) returns bigint
+language sql stable security definer set search_path = public as $$
+  select coalesce((select world_id from acc_worlds where account = acc), (select world_id from zu_chars where account = acc))
+$$;
+create or replace function public._world_profs(wid bigint) returns jsonb     -- 관리자가 적은 프로필 + 주인이 공유한 소개 (같은 아이디면 관리자 것)
+language sql stable security definer set search_path = public as $$
+  with adm as (select coalesce((select profs from zu_worlds where id = wid), '[]') j),
+  sh as (select jsonb_build_object('h', a.handle, 'name', coalesce(nullif(p.name, ''), a.name, ''), 'age', p.age, 'prof', p.prof, 'calls', p.calls, 'shared', true) x
+         from acc_profs p join accounts a on a.id = p.account
+         where p.share and _acc_world(p.account) = wid
+           and not exists (select 1 from jsonb_array_elements((select j from adm)) e where lower(e->>'h') = lower(a.handle)))
+  select (select j from adm) || coalesce((select jsonb_agg(x) from sh), '[]')
+$$;
+create or replace function public.zz_prof_get(ck text) returns jsonb
+language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('world', _acc_world(a.id), 'share', coalesce(p.share, false), 'name', coalesce(p.name, ''), 'age', coalesce(p.age, ''), 'prof', coalesce(p.prof, ''), 'calls', coalesce(p.calls, ''))
+  from accounts a left join acc_profs p on p.account = a.id where a.owner = _me() and a.ckey = ck
+$$;
+create or replace function public.zz_prof_save(ck text, sh boolean, nm text, ag text, pr text, cl text) returns boolean
+language plpgsql security definer set search_path = public as $$
+declare a uuid;
+begin
+  select id into a from accounts where owner = _me() and ckey = ck;
+  if a is null then raise exception 'no account'; end if;
+  insert into acc_profs (account, share, name, age, prof, calls) values (a, coalesce(sh, false), left(coalesce(nm, ''), 40), left(coalesce(ag, ''), 20), left(coalesce(pr, ''), 1500), left(coalesce(cl, ''), 800))
+  on conflict (account) do update set share = excluded.share, name = excluded.name, age = excluded.age, prof = excluded.prof, calls = excluded.calls, updated_at = now();
+  return true;
+end $$;
+create or replace function public.zz_world_people(wid bigint) returns jsonb   -- 이 세계관을 쓰는 사람만 볼 수 있음
+language plpgsql stable security definer set search_path = public as $$
+begin
+  if not exists (select 1 from accounts a where a.owner = _me() and _acc_world(a.id) = wid) and not _is_admin(_me()) then raise exception 'not in world'; end if;
+  return jsonb_build_object('name', (select name from zu_worlds where id = wid), 'people', _world_profs(wid));
+end $$;
+create or replace function public.zu_work_worlds() returns jsonb
+language sql stable security definer set search_path = public as $$
+  select coalesce(jsonb_object_agg(id::text, jsonb_build_object('name', name, 'text', text, 'rels', rels, 'profs', _world_profs(id))), '{}') from zu_worlds
+$$;
+create or replace function public.bot_worlds(k text) returns jsonb
+language plpgsql stable security definer set search_path = public as $$
+declare o uuid := bot_owner(k);
+begin
+  if o is null then raise exception 'bad key'; end if;
+  return (select coalesce(jsonb_object_agg(a.ckey, jsonb_build_object('name', z.name, 'text', z.text, 'rels', z.rels, 'profs', _world_profs(z.id), 'handle', a.handle)), '{}')
+          from acc_worlds w join accounts a on a.id = w.account join zu_worlds z on z.id = w.world_id where a.owner = o);
+end $$;
+revoke all on function public._acc_world(uuid), public._world_profs(bigint) from public, anon, authenticated;
+revoke all on function public.zz_prof_get(text), public.zz_prof_save(text, boolean, text, text, text, text), public.zz_world_people(bigint) from public, anon;
+grant execute on function public.zz_prof_get(text), public.zz_prof_save(text, boolean, text, text, text, text), public.zz_world_people(bigint) to authenticated;
+revoke all on function public.zu_work_worlds() from public, anon, authenticated;
+grant execute on function public.zu_work_worlds() to service_role;
+revoke all on function public.bot_worlds(text) from public;
+grant execute on function public.bot_worlds(text) to anon, authenticated;

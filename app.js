@@ -3538,7 +3538,7 @@
             '<p class="ff-h">다른 앱과 연동</p><div class="ff-grp"><div class="ff-li"><span><b id="sbLkCode">코드 만들기</b><small>zzunsta · t · cotalk 을 다른 로그인(카카오 · 이메일 등)으로 썼으면, 코드로 한 사람으로 묶어요. 만든 코드는 30분 동안 다른 앱의 ‘다른 앱과 연동’에 넣어요.</small></span><button type="button" class="ff-rm" id="sbLkMk">만들기</button></div></div>' +
             '<div class="ff-add"><input id="sbLkIn" maxlength="12" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="다른 앱에서 만든 코드 넣기"><button type="button" class="ff-paste" id="sbLkGo">연결</button></div>' +
             '<p class="ff-h">공용 세계관</p><div class="ff-grp" id="sbWl"><p class="ff-none">불러오는 중…</p></div>' +
-            '<p class="ff-note">zzunsta 관리자가 만든 세계관 중 하나를 고르면, 그 캐릭터는 채팅 · 인스타 모두 그 세계 안의 사람처럼 말하고, 같은 세계관 캐릭터들과 관계 · 호칭을 알아요. 내 계정도 고를 수 있어요.</p>' +
+            '<p class="ff-note">zzunsta 관리자가 만든 세계관 중 하나를 고르면, 그 캐릭터는 채팅 · 인스타 모두 그 세계 안의 사람처럼 말하고, 같은 세계관 캐릭터들과 관계 · 호칭을 알아요. 내 계정도 고를 수 있어요. ‘소개’ 를 눌러 공유를 켜면 같은 세계관 쓰는 사람들과 그 캐릭터들이 소개 · 나이 · 호칭을 알아요.</p>' +
             '<div class="ff-add"><input id="sbQ" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="아이디나 이름으로 찾기"><button type="button" class="ff-paste" id="sbFind">찾기</button></div><div class="ff-grp" id="sbRes" hidden></div>';
     }
     var sbWl = null, sbWlAt = 0;
@@ -3554,9 +3554,11 @@
         if (!accs.length) { box.innerHTML = '<p class="ff-none">계정 만드는 중…</p>'; return; }
         box.innerHTML = accs.map(function (a) {
             var cur = String((sbWl.mine || {})[a.ckey] || ''), me = /^me(_|$)/.test(sbLk(a.ckey));
-            return '<label class="ff-li ff-wl"><span><b>@' + esc(a.handle) + '</b><small>' + (me ? '내 계정' : esc(a.name || '캐릭터')) + '</small></span><select class="ff-wsel" data-wck="' + esc(a.ckey) + '"><option value="">안 씀</option>' +
-                sbWl.list.map(function (w) { return '<option value="' + w.id + '"' + (String(w.id) === cur ? ' selected' : '') + '>' + esc(w.name) + '</option>'; }).join('') + '</select></label>';
+            return '<div class="ff-li ff-wl"><span><b>@' + esc(a.handle) + '</b><small>' + (me ? '내 계정' : esc(a.name || '캐릭터')) + '</small></span><button type="button" class="ff-rm ff-psb" data-psk="' + esc(a.ckey) + '">소개</button><select class="ff-wsel" data-wck="' + esc(a.ckey) + '"><option value="">안 씀</option>' +
+                sbWl.list.map(function (w) { return '<option value="' + w.id + '"' + (String(w.id) === cur ? ' selected' : '') + '>' + esc(w.name) + '</option>'; }).join('') + '</select></div>' +
+                '<div class="ff-ps" data-psbox="' + esc(a.ckey) + '" hidden></div>';
         }).join('');
+        $$('[data-psk]', box).forEach(function (b) { b.onclick = function () { sbPsOpen(b.dataset.psk); }; });
         $$('[data-wck]', box).forEach(function (sel) {
             sel.onchange = async function () {
                 var ck = sel.dataset.wck, v = sel.value;
@@ -3564,6 +3566,30 @@
                 catch (e) { toast('못 바꿨어요. 서버 SQL 을 다시 실행해야 할 수도 있어요', 2800); sel.value = String((sbWl.mine || {})[ck] || ''); }
             };
         });
+    }
+    async function sbPsOpen(ck) {              // 세계관에 소개 공유 (같은 세계관 쓰는 사람 · 캐릭터들이 봄)
+        var el = $$('[data-psbox]').filter(function (x) { return x.dataset.psbox === ck; })[0]; if (!el) return;
+        if (!el.hidden) { el.hidden = true; return; }
+        el.hidden = false; el.innerHTML = '<p class="ff-none">불러오는 중…</p>';
+        var d; try { d = await sbRpc('zz_prof_get', { ck: ck }) || {}; } catch (e) { el.innerHTML = '<p class="ff-none">못 불러왔어요. 서버 SQL 을 다시 실행해야 할 수도 있어요</p>'; return; }
+        el.innerHTML = '<label class="ff-ps-row"><input type="checkbox" class="ff-ps-sh"' + (d.share ? ' checked' : '') + '><span>이 소개를 같은 세계관 쓰는 사람들과 공유</span></label>' +
+            '<div class="ff-ps-2"><input class="ff-ps-n" maxlength="40" placeholder="이름" value="' + esc(d.name || '') + '"><input class="ff-ps-a" maxlength="20" placeholder="나이" value="' + esc(d.age || '') + '"></div>' +
+            '<textarea class="ff-ps-p" rows="3" maxlength="1500" placeholder="소개: 직업 · 성격 · 말투 · 이 세계에서의 위치 (다른 사람에게 보여요)">' + esc(d.prof || '') + '</textarea>' +
+            '<textarea class="ff-ps-c" rows="2" maxlength="800" placeholder="호칭: 한 줄에 하나씩  @아이디 : 오빠">' + esc(d.calls || '') + '</textarea>' +
+            '<div class="ff-ps-act">' + (d.world ? '<button type="button" class="ff-rm ff-ps-l">이 세계관 사람들</button>' : '') + '<button type="button" class="ff-paste ff-ps-go">소개 저장</button></div><div class="ff-ps-list"></div>';
+        var v = function (c) { return el.querySelector(c).value.trim(); };
+        var save = async function () {
+            try { await sbRpc('zz_prof_save', { ck: ck, sh: el.querySelector('.ff-ps-sh').checked, nm: v('.ff-ps-n'), ag: v('.ff-ps-a'), pr: v('.ff-ps-p'), cl: v('.ff-ps-c') }); toast(el.querySelector('.ff-ps-sh').checked ? '소개를 공유했어요' : '저장했어요 (공유 안 함)'); }
+            catch (e) { toast('저장을 못 했어요. 서버 SQL 을 다시 실행해야 할 수도 있어요', 2800); }
+        };
+        el.querySelector('.ff-ps-go').onclick = save; el.querySelector('.ff-ps-sh').onchange = save;
+        var l = el.querySelector('.ff-ps-l'); if (l) l.onclick = async function () {
+            var out = el.querySelector('.ff-ps-list');
+            try {
+                var r = await sbRpc('zz_world_people', { wid: d.world }) || {}, pp = r.people || [];
+                out.innerHTML = pp.length ? pp.map(function (x) { return '<div class="ff-ps-p"><b>@' + esc(x.h) + '</b> <small>' + esc([x.name, x.age ? x.age + '살' : ''].filter(Boolean).join(' · ')) + '</small>' + (x.prof ? '<p>' + esc(x.prof) + '</p>' : '') + (x.calls ? '<p class="ff-ps-cl">호칭: ' + esc(String(x.calls).replace(/\n/g, ' / ')) + '</p>' : '') + '</div>'; }).join('') : '<p class="ff-none">아직 공유한 소개가 없어요</p>';
+            } catch (e) { out.innerHTML = '<p class="ff-none">못 불러왔어요</p>'; }
+        };
     }
     function sbBoxWire() {
         $$('[data-sbin]').forEach(function (x) { x.onclick = function () { sbLogin(x.dataset.sbin); }; });
