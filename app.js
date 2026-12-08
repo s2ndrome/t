@@ -3403,7 +3403,7 @@
                     sbSt.posts.forEach(function (q) {
                         if (!q.mine || !q.lid || fIds[q.lid] || bad('del:' + q.lid)) return;
                         var t = tms(q.at);
-                        if (tomb[q.lid] || (feedAll && feedAll.length && siteAcc[q.account] && t && (feedAll.length < 180 || t > tOld) && t < Math.min(Date.now(), storeAt || 0) - 1800000)) dels.push(q.lid);
+                        if (tomb[q.lid] || (feedAll && feedAll.length && siteAcc[q.account] && t && (feedAll.length < 180 || t > tOld) && (t < Math.min(Date.now(), storeAt || 0) - 1800000 || t < tNew - 60000))) dels.push(q.lid);
                     });
                     for (var di = 0; di < Math.min(dels.length, 30); di++) {
                         var dr = (await sbRpc('zz_act', { acts: [{ t: 'del_post', lid: dels[di] }] }))[0];
