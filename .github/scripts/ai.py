@@ -2678,6 +2678,16 @@ FRIEND_RULE = ('인스타그램에서 {user}의 친구 {friend}이(가) {ai}에�
                '- 새로 온 댓글마다 하나씩 답글 (to 에 그 댓글 id).\n'
                '- {friend}은(는) {user}의 친구야. 캐릭터 성격대로 (로어북에 둘의 관계가 있으면 그 관계대로, 없으면 {user}에게보다는 조금 거리를 둔 말투로). 짧게 (한두 문장), 인스타 댓글 말투로.\n'
                '- 이미 한 말을 되풀이하지 마.')
+SELF_RULE = ('인스타그램에서 {user}이(가) (다른 계정으로) {ai}의 게시물이나 댓글에 댓글을 달았어. {ai}로서 답글을 달아.\n'
+             'JSON 하나만 출력: {"comments": [{"to": "답할 댓글 id", "text": "답글"}]}\n'
+             '- 새로 온 댓글마다 하나씩 답글 (to 에 그 댓글 id).\n'
+             '- {user} 본인이야. 평소 {user}를 대하는 그대로, 캐릭터 말투로. 짧게 (한두 문장), 인스타 댓글 말투로.\n'
+             '- 이미 한 말을 되풀이하지 마.')
+SELF_POST_RULE = ('인스타그램에서 {user}이(가) (다른 계정으로) 새 게시물을 올렸어. {ai}가 보고 반응해.\n'
+                  'JSON 하나만 출력: {"like": true, "comments": [{"text": "댓글"}]}\n'
+                  '- 댓글은 보통 1개 (정말 할 말이 많을 때만 2개). 굳이 안 달아도 될 것 같으면 comments 를 빈 목록으로 (마음만).\n'
+                  '- {user} 본인 게시물이야. 평소 {user}를 대하는 그대로, 캐릭터 말투로. 짧게 (한두 문장), 인스타 댓글 말투로. 사진이 있으면 사진 얘기도.\n'
+                  '- 다른 사람 댓글이 이미 있으면 그것도 보고, 같은 말은 되풀이하지 마.')
 FRIEND_PC_RULE = ('인스타그램에서 {user}의 게시물에 {user}의 친구 {friend}이(가) 댓글을 달았어. {ai}도 이 게시물을 보고 있어.\n'
                   'JSON 하나만 출력: {"comments": [{"to": "답할 댓글 id", "text": "답글"}]}\n'
                   '- {ai}가 끼어들 만한 댓글에만 답글 (to 에 그 댓글 id): {ai}를 부르거나 {ai} 얘기를 하거나, {user}를 놀리거나 챙기거나, {ai}도 한마디 할 만한 것.\n'
@@ -2852,17 +2862,32 @@ def sb_fdata(cfg, st=None):
         k = 'self-' + (re.sub(r'[^a-z0-9_-]', '-', ck_.lower()) or 'x')
         selfa[a['id']] = (k, ck_.startswith(tag + '-'), bool(re.match(r'me(_|$)', re.sub(r'^[^-]+-', '', ck_))))   # (별명, 이 사이트 계정, 유저 본인 계정)
         alias.setdefault(a['id'], k)
+    def self_grp():
+        if SELF not in nd:
+            nd[SELF] = {'sb': 1, 'self': 1, 'posts': [], 'acts': [],
+                        'accounts': {selfa[a['id']][0]: {'name': a.get('name') or '', 'handle': a.get('handle') or '', 'aid': a['id'], 'me': selfa[a['id']][2]}
+                                     for a in st.get('accounts') or []}}
+        return nd[SELF]
     for p in st.get('posts') or []:
+        sa_ = selfa.get(p.get('account'))
+        if p.get('mine') and sa_ and not sa_[1]:      # 내 다른 사이트 계정 게시물 (zzunsta 등): 친구 게시물처럼 (캐릭터가 마음 · 댓글)
+            q = {'id': p['id'], 'by': sa_[0], 'at': p.get('at') or '', 'text': p.get('text') or '', 'photo': p.get('photo_desc') or '',
+                 'img': ('sb:' + p['photo']) if p.get('photo') else '', 'likes': [], 'comments': []}
+            for c in p.get('comments') or []:
+                ca = selfa.get(c['account'])
+                if ca and ca[1]:
+                    continue                          # 이 사이트 계정(캐릭터)이 단 건 feed_acts 에 이미 있음
+                if c['account'] in alias:
+                    q['comments'].append(cm(c))
+            self_grp()['posts'].append(q)
+            continue
         if p.get('mine'):
             pid = p.get('lid') or p['id']
             for c in p.get('comments') or []:
                 if not c.get('mine') and c['account'] in alias:
                     act(c['fid'], my, pid)['comments'].append(cm(c))
                 elif c.get('mine') and c['account'] in selfa and (not selfa[c['account']][1] or (str(c.get('lid') or '').startswith('z') and selfa[c['account']][2])):
-                    if SELF not in nd:
-                        nd[SELF] = {'sb': 1, 'self': 1, 'posts': [], 'acts': [],
-                                    'accounts': {k: {'name': a.get('name') or '', 'handle': a.get('handle') or '', 'aid': a['id'], 'me': selfa[a['id']][2]}
-                                                 for a in st.get('accounts') or [] for k in [selfa[a['id']][0]]}}
+                    self_grp()
                     act(SELF, my, pid)['comments'].append(cm(c))
             continue
         if p['account'] not in alias:
@@ -2920,7 +2945,8 @@ def sb_push(posts, acts, keys, cfg, ck=None):
     my = st.get('my') or {}
     P, Cm, NP = set(my.get('posts') or []), set(my.get('comments') or []), set(my.get('nophoto') or [])
     L = {f'{x[0]}|{x[1]}' for x in my.get('likes') or []}
-    sb_ids = {p['id'] for p in st.get('posts') or [] if not p.get('mine')}
+    ack = {a['id']: str(a.get('ckey') or '') for a in st.get('accounts') or []}
+    sb_ids = {p['id'] for p in st.get('posts') or [] if not p.get('mine') or not ack.get(p.get('account'), tag + '-').startswith(tag + '-')}
     out, new_posts, fix = [], [], []
     for p in (posts or [])[-60:]:
         if p.get('by') not in keys or C_(p['by']) not in have:
@@ -3145,6 +3171,16 @@ def friend_pending(store, cfg, fdata, rec=None, aks=('ai',)):
                 ak = ok(c) and ai_by.get(c.get('to'))
                 if ak:
                     out.setdefault(('theirs', fid, q['id'], ak), (q, []))[1].append(c)
+    for fid, d in fdata.items():                   # ③ 유저 본인이 다른 계정(zzunsta)으로 올린 새 게시물 → 캐릭터가 마음 · 댓글
+        if not d.get('self'):
+            continue
+        for q in d.get('posts') or []:
+            if ('post:' + q['id']) in done or at_ts(q.get('at')) <= at_ts(cut) or not ((d.get('accounts') or {}).get(q.get('by')) or {}).get('me'):
+                continue
+            a = next((x for x in acts if x.get('f') == fid and x.get('pid') == q['id']), None)
+            if a and any(c.get('by') in aks for c in a.get('comments') or []):
+                continue
+            out.setdefault(('post', fid, q['id'], aks[0]), (q, [{'id': 'post:' + q['id'], 'by': q.get('by'), 'text': '', 'at': q.get('at')}]))
     seen, res = set(), []
     for k, (p, new) in out.items():
         new = [c for c in new if c.get('id') not in seen and not seen.add(c.get('id'))]
@@ -3187,13 +3223,14 @@ def make_feed_friends(store, cfg, fdata=None, rec=None, aks=('ai',), as_char=Non
         lines = '\n'.join(f"[{c.get('id')}] {nm}" + (f" (↳ {c['to']}에 답글)" if c.get('to') else '') + f": {clip(str(c.get('text') or ''), 300)}" for c, nm in cms[-30:])
         ph = f"(사진: {p['photo']})" if p.get('photo') else ('(사진)' if p.get('img') else '(사진 없음)')
         pc_rule = FRIEND_PC_ALL if share_cfg(cfg0).get('pc') is not False else FRIEND_PC_RULE   # 기본: 전부 답글 · 끄면 끼어들 만할 때만
-        rule = names(cfg, pc_rule if kind == 'pc' else FRIEND_RULE).replace('{friend}', friend)
+        rule = names(cfg, SELF_POST_RULE if kind == 'post' else SELF_RULE if d.get('self') and kind != 'pc' else pc_rule if kind == 'pc' else FRIEND_RULE).replace('{friend}', friend)
         prompt = (fix_josa(f"# 지금\n{date_label(t.strftime('%Y-%m-%d'))} {t.strftime('%H:%M')}\n\n") +
                   f"# 기억\n{memory(store)}\n\n" +
                   (f"# 아는 사람 (로어북: 이 인스타 계정이 바로 이 인물이야. 설정대로 알아보고 대해)\n{known}" if known else '') +
                   f"# 게시물 (올린 사람: {owner}, {str(p.get('at') or '')[:16].replace('T', ' ')})\n글: {clip(str(p.get('text') or '(글 없음)'), 600)}\n사진: {ph}\n\n"
                   f"# 댓글 (오래된 것부터, [id] 이름: 내용)\n{lines or '(없음)'}\n\n# 새로 온 것 (여기에 답글)\n" +
-                  '\n'.join(f"- [{c['id']}] {nm_of[c['id']]}" + (f" (↳ {c['to']}에 답글)" if c.get('to') else '') + f": {clip(str(c.get('text') or ''), 300)}" for c in new) + '\n\n'
+                  (fix_josa(f"- {owner}이(가) 이 게시물을 새로 올렸어") if kind == 'post' else
+                   '\n'.join(f"- [{c['id']}] {nm_of[c['id']]}" + (f" (↳ {c['to']}에 답글)" if c.get('to') else '') + f": {clip(str(c.get('text') or ''), 300)}" for c in new)) + '\n\n'
                   f"# 할 일\n{fix_josa(rule)}\n" + note(cfg))
         out = None
         for _ in range(3):
@@ -3226,12 +3263,15 @@ def make_feed_friends(store, cfg, fdata=None, rec=None, aks=('ai',), as_char=Non
             txt = clip(re.sub(r'(@[\w.가-힣]+)(\s+\1)+(?![\w.가-힣])', r'\1', re.sub(r'\s+', ' ', str((c or {}).get('text') or ''))).strip(), 300) if isinstance(c, dict) else ''
             if txt:
                 to = str(c.get('to') or '').strip().strip('[]')
-                cm.append({'id': new_id('c'), 'by': ak, 'text': txt, 'at': stamp(), 'to': to if to in ids else new[-1]['id']})
+                cm.append({'id': new_id('c'), 'by': ak, 'text': txt, 'at': stamp(), 'to': '' if kind == 'post' else to if to in ids else new[-1]['id']})
         for c, tr in zip(cm, feed_tr(cfg, [c['text'] for c in cm])):
             if tr:
                 c['tr'] = tr
-        if cm:
-            res.append({'kind': 'mine' if kind == 'pc' else kind, 'f': fid, 'pid': p['id'], 'comments': cm, 'ak': ak})
+        if kind == 'post':
+            cm = cm[:2]
+        if cm or kind == 'post':
+            res.append({'kind': 'mine' if kind == 'pc' else 'theirs' if kind == 'post' else kind, 'f': fid, 'pid': p['id'], 'comments': cm, 'ak': ak,
+                        **({'like': ak} if kind == 'post' and out.get('like', True) is not False else {})})
             done += [c['id'] for c in new]
         elif kind == 'pc':                         # 끼어들 필요 없다고 판단 → 다시 묻지 않게
             done += [c['id'] for c in new]
@@ -3264,6 +3304,8 @@ def apply_feed_friends(store, patch, rec=None):
                 acts.append(a)
             ids = {c['id'] for c in a.get('comments') or []}
             a.setdefault('comments', []).extend(c for c in x['comments'] if c['id'] not in ids and not feed_dup(a.get('comments'), c))
+            if x.get('like') and x['like'] not in (a.get('likes') or []):
+                a.setdefault('likes', []).append(x['like'])
             rec['feed_acts'] = acts[-500:]
     if patch.get('feed_ftry'):
         rec['feed_ftry'] = patch['feed_ftry']
