@@ -3276,7 +3276,7 @@
             sbSt = await sbRpc('zz_state', {});
             if (await sbAccounts()) sbSt = await sbRpc('zz_state', {});
             var sig = JSON.stringify(sbSt); same = force === 'poll' && sig === sbSig; sbSig = sig;
-            if (!same) { sbBuild(); sbErr = ''; sbWhy(''); sbArm(); sbBridge(); }
+            if (!same) { sbBuild(); sbZImport(); sbErr = ''; sbWhy(''); sbArm(); sbBridge(); }
         } catch (e) { sbErr = e.code || 'error'; console.warn('feed server', e.code || 'error', e.status || ''); }
         sbBusy = false;
         if (same) return;
@@ -3294,6 +3294,24 @@
     // 서버 내용 → 친구 공유 파일과 같은 모양 (friendData[친구 id] = {accounts, posts, acts, following, stat, people})
     function phSig(v) { v = String(v || ''); var h = 0; for (var i = 0; i < v.length; i += 7) h = (h * 31 + v.charCodeAt(i)) | 0; return v.length + '.' + h; }   // 프로필 사진 바뀜 확인용 (사진 자체는 기기에 안 둠)
     var sbXMine = {}, sbCid = {};      // sbCid: 서버 댓글 id → 원래(lid) id (답글이 어느 쪽 id 로 가리켜도 찾게)
+    // zzunsta 에서 이 사이트 계정(나 · 캐릭터)으로 올린 글 → 내 피드에 (최근 3일). 캐릭터가 반응하면서 대화 파일에도 저장됨
+    var sbZAsked = {};
+    function sbZImport() {
+        var st = sbSt || {}, who = {}, have = {}, cut = Date.now() - 3 * 864e5, add = [];
+        (st.accounts || []).forEach(function (a) { var lk = sbLk(a.ckey); if (lk === 'me' || lk === 'ai') who[a.id] = lk; });
+        (store.feed || []).forEach(function (x) { have[x.id] = 1; });
+        var tomb = sbTomb();
+        (st.posts || []).forEach(function (q) {
+            var lid = String(q.lid || '');
+            if (!q.mine || !who[q.account] || lid.charAt(0) !== 'z' || have[lid] || tomb[lid] || !(tms(q.at) > cut)) return;
+            add.push({ id: lid, by: who[q.account], at: q.at, text: q.text || '', tr: q.tr || '', photo: q.photo_desc || '', fimg: q.photo ? 'zz|sb:' + q.photo : '', likes: [], comments: [], zz: 1 });
+        });
+        if (!add.length) return;
+        store.feed = (store.feed || []).concat(add).sort(function (a, b) { return tms(a.at) - tms(b.at); });
+        var nw = add.filter(function (x) { return !sbZAsked[x.id]; });
+        nw.forEach(function (x) { sbZAsked[x.id] = 1; });
+        if (nw.length) setTimeout(function () { feedRun('feed'); }, 1500);
+    }
     function sbBuild() {
         var st = sbSt || {}, my = shareCfg().id, mine = {}, acc = {}, byFid = {}, alias = {}, cmap = {}, nd = {};
         (st.accounts || []).forEach(function (a) { var lk = sbLk(a.ckey); if (lk) mine[a.id] = lk; });
@@ -3409,6 +3427,7 @@
                     (sbSt.accounts || []).forEach(function (a) { if (myCk[a.ckey]) siteAcc[a.id] = 1; });
                     sbSt.posts.forEach(function (q) {
                         if (!q.mine || !q.lid || fIds[q.lid] || bad('del:' + q.lid)) return;
+                        if (q.lid.charAt(0) === 'z' && !tomb[q.lid]) return;      // zzunsta 에서 올린 글: 지우지 않음 (내 피드로 가져옴)
                         var t = tms(q.at);
                         if (tomb[q.lid] || (feedAll && feedAll.length && siteAcc[q.account] && t && (feedAll.length < 180 || t > tOld) && (t < Math.min(Date.now(), storeAt || 0) - 1800000 || t < tNew - 60000))) dels.push(q.lid);
                     });

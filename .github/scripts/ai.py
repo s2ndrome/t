@@ -2678,6 +2678,27 @@ def make_feedprof(store, cfg):
     return {'feed_prof': {'ai': out}}
 
 
+def sb_zposts(store, cfg):
+    """zzunsta 에서 이 사이트 계정(유저 · 캐릭터)으로 올린 게시물 중 아직 내 피드에 없는 것 → 내 피드 모양으로"""
+    if not sb_key(cfg):
+        return []
+    st = sb_state(cfg)
+    if not st:
+        return []
+    tag = sb_tag(cfg)
+    who = {a['id']: a['ckey'][len(tag) + 1:] for a in st.get('accounts') or [] if str(a.get('ckey') or '') in (f'{tag}-me', f'{tag}-ai')}
+    have = {x.get('id') for x in feed_list(store)} | set(store.get('feed_zdel') or [])
+    cut = stamp(now() - timedelta(days=3))
+    out = []
+    for q in st.get('posts') or []:
+        lid = str(q.get('lid') or '')
+        if not (q.get('mine') and q.get('account') in who and lid.startswith('z') and lid not in have and (q.get('at') or '') > cut):
+            continue
+        out.append({'id': lid, 'by': who[q['account']], 'at': q.get('at') or stamp(), 'text': q.get('text') or '', 'tr': q.get('tr') or '',
+                    'photo': q.get('photo_desc') or '', 'fimg': ('zz|sb:' + q['photo']) if q.get('photo') else '', 'likes': [], 'comments': [], 'zz': 1})
+    return sorted(out, key=lambda x: x['at'])[-10:]
+
+
 def feed_pending(store):
     """캐릭터가 아직 반응 안 한 것: 내 새 게시물 · 내 새 댓글"""
     out = []
@@ -2731,6 +2752,14 @@ def feed_due(store, wait=240):
 def make_feed(store, cfg):
     """내 게시물 · 댓글 반응 + 친구가 내 캐릭터에게 단 댓글에 답글"""
     out = {}
+    try:                                            # zzunsta 에서 올린 내 글 → 내 피드로 가져와서 캐릭터가 바로 반응
+        imp = sb_zposts(store, cfg)
+    except Exception as e:
+        imp = []
+        print(f'[zzunsta 글 못 가져옴] {type(e).__name__}')
+    if imp:
+        store['feed'] = sorted(feed_list(store) + imp, key=lambda x: x.get('at') or '')
+        out['feed_imp'] = imp
     try:
         out.update(make_feed_friends(store, cfg))
     except Exception as e:
@@ -3736,6 +3765,10 @@ def apply_feed(store, patch):
     feed = store.setdefault('feed', [])
     if patch.get('post_new') and not any(p['id'] == patch['post_new']['id'] for p in feed):
         feed.append(patch['post_new'])
+    if patch.get('feed_imp'):                       # zzunsta 에서 올린 내 글
+        ids = {x['id'] for x in feed}
+        feed.extend(x for x in patch['feed_imp'] if x['id'] not in ids)
+        feed.sort(key=lambda x: x.get('at') or '')
     for f in patch.get('feed_ai') or []:
         p = next((x for x in feed if x['id'] == f['pid']), None)
         if not p:
@@ -4250,7 +4283,7 @@ def main():
                 return                                  # 사용량만 있으면 대화 파일은 안 건드림
         st = apply(load_store(), patch)
         write(STORE, st)
-        if any(k in patch for k in ('feed_ai', 'feed_fr', 'post_new', 'feed_prof')):
+        if any(k in patch for k in ('feed_ai', 'feed_fr', 'post_new', 'feed_prof', 'feed_imp')):
             try:
                 share_refresh(st, cfg)                  # 친구에게도 바로 보이게 공유 파일 새로
             except Exception as e:
@@ -4304,6 +4337,11 @@ def run_mode(a, store, cfg, decided):
         sg = not go and not st and not nw and song_due(store, cfg)
         ps = not go and not st and not nw and not sg and post_due(store, cfg)
         fr = feed_due(store)                         # 내 게시물 · 댓글에 아직 반응 안 했으면 (앱을 바로 닫아도) 알아서 반응
+        if not fr:
+            try:
+                fr = bool(sb_zposts(store, cfg))         # zzunsta 에서 올린 내 글이 있으면 가져와서 반응
+            except Exception as e:
+                print(f'[zzunsta 글 확인 못 함] {type(e).__name__}')
         if not fr:
             try:
                 fr = friend_due(store, cfg)              # 친구가 내 캐릭터 게시물 · 댓글에 댓글을 달았으면
