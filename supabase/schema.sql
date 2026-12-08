@@ -602,6 +602,24 @@ alter table public.zu_limits enable row level security;
 insert into public.zu_limits values ('reply', 10), ('comment', 20), ('post', 3), ('img', 5), ('spont', 6) on conflict (kind) do update set n = excluded.n;
 
 create or replace function public._zu_day() returns date language sql stable as $$ select (now() at time zone 'Asia/Seoul')::date $$;
+-- 모델 사용 내역 (주인 · 날짜 · 모델별 횟수 · 토큰). 일꾼만 쓰고, 주인은 zu_char_get 의 mhist 로 봄
+create table if not exists public.zu_model_use (
+  owner uuid not null references auth.users(id) on delete cascade,
+  day date not null,
+  model text not null check (char_length(model) <= 80),
+  n int not null default 0,
+  tok bigint not null default 0,
+  primary key (owner, day, model)
+);
+alter table public.zu_model_use enable row level security;
+create or replace function public.zu_muse(o uuid, m text, t int) returns void
+language sql security definer set search_path = public as $$
+  insert into zu_model_use (owner, day, model, n, tok) values (o, _zu_day(), left(m, 80), 1, greatest(coalesce(t, 0), 0))
+  on conflict (owner, day, model) do update set n = zu_model_use.n + 1, tok = zu_model_use.tok + excluded.tok;
+  delete from zu_model_use where owner = o and day < _zu_day() - 60
+$$;
+revoke all on function public.zu_muse(uuid, text, int) from public, anon, authenticated;
+grant execute on function public.zu_muse(uuid, text, int) to service_role;
 
 -- 내 캐릭터(zu-ai) 설정 보기 · 바꾸기 (로그인한 사람)
 create or replace function public.zu_char_get() returns jsonb
@@ -615,7 +633,9 @@ language sql stable security definer set search_path = public as $$
     'worlds', (select coalesce(jsonb_agg(jsonb_build_object('id', w.id, 'name', w.name) order by w.id), '[]') from zu_worlds w),
     'usage', (select coalesce(jsonb_object_agg(x.kind, x.n), '{}') from (select split_part(u.kind, ':', 1) kind, sum(u.n)::int n from zu_usage u
                where u.owner = _me() and u.day = _zu_day() group by 1) x),
-    'limits', (select coalesce(jsonb_object_agg(l.kind, l.n), '{}') from zu_limits l))
+    'limits', (select coalesce(jsonb_object_agg(l.kind, l.n), '{}') from zu_limits l),
+    'mhist', (select coalesce(jsonb_agg(jsonb_build_object('day', m.day, 'model', m.model, 'n', m.n, 'tok', m.tok) order by m.day desc, m.n desc), '[]')
+              from zu_model_use m where m.owner = _me() and m.day > _zu_day() - 14))
   from accounts a left join zu_chars c on c.account = a.id
   where a.owner = _me() and a.ckey = 'zu-ai'
 $$;
