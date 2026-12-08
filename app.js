@@ -2752,7 +2752,7 @@
         v.comments.sort(function (a, b) { return tms(a.at) - tms(b.at); });      // 시간으로 (친구 사이트는 시간대 표기가 달라 글자 순서가 틀림)
         var same = {}, into = {};                  // 같은 사람이 같은 말을 3분 안에 두 번 → 하나만 (답글은 남는 쪽으로)
         v.comments = v.comments.filter(function (c) {
-            var k = c.by + '\u0001' + String(c.text || '').trim(), x = same[k];
+            var k = (typeof fHandle === 'function' ? fHandle(c.by) : c.by) + '\u0001' + String(c.text || '').trim(), x = same[k];
             if (x && Math.abs(tms(c.at) - tms(x.at)) < 180000) { into[c.id] = x.id; if (c.lid) into[c.lid] = x.id; return false; }
             same[k] = c; return true;
         });
@@ -4150,7 +4150,13 @@
         var p = fPost(pid); if (!p) return;
         feedCm = pid;
         var ta0 = $('#fcIn'); if (keep && ta0) feedDraft = ta0.value;
-        var cm = p.comments || [], byId = {};
+        var cm = p.comments || [], byId = {}, sameC = {}, intoC = {};
+        cm = cm.filter(function (c) {            // 같은 사람(보이는 아이디)이 같은 말을 3분 안에 두 번 → 하나만
+            var k = fHandle(c.by) + '\u0001' + String(c.text || '').trim(), x = sameC[k];
+            if (x && Math.abs(tms(c.at) - tms(x.at)) < 180000) { intoC[c.id] = x.id; if (c.lid) intoC[c.lid] = x.id; return false; }
+            sameC[k] = c; return true;
+        });
+        cm = cm.map(function (c) { return c.to && intoC[c.to] ? Object.assign({}, c, { to: intoC[c.to] }) : c; });
         cm.forEach(function (c) { byId[c.id] = c; });
         cm.forEach(function (c) { if (c.lid && !byId[c.lid]) byId[c.lid] = c; });      // 서버 쪽 댓글을 원래 id 로도
         cm = cm.map(function (c) { if (!c.to || byId[c.to]) return c; var t2 = sbCid[c.to]; return t2 && byId[t2] ? Object.assign({}, c, { to: t2 }) : c; });
