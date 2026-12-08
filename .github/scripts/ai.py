@@ -2982,7 +2982,13 @@ def sb_fdata(cfg, st=None):
         q = {'id': p['id'], 'by': alias[p['account']], 'at': p.get('at') or '', 'text': p.get('text') or '', 'photo': p.get('photo_desc') or '',
              'img': ('sb:' + p['photo']) if p.get('photo') else '', 'likes': [], 'comments': []}
         for c in p.get('comments') or []:
-            if c.get('mine') or c['account'] not in alias:
+            if c.get('mine'):                         # 내 다른 계정(zzunsta 등)으로 친구 게시물에 단 댓글 → 캐릭터가 보고 답하게 (태그 등)
+                ca = selfa.get(c['account'])
+                if ca and (not ca[1] or (str(c.get('lid') or '').startswith('z') and ca[2])):
+                    self_grp()
+                    act(SELF, p['fid'], p['id'])['comments'].append(cm(c))
+                continue
+            if c['account'] not in alias:
                 continue
             if c['fid'] == p['fid']:
                 q['comments'].append(cm(c))
@@ -3285,8 +3291,9 @@ def friend_pending(store, cfg, fdata, rec=None, aks=('ai',)):
                     out.setdefault(('tagp', fid, q['id'], k_), (q, [{'id': 'tag:' + q['id'], 'by': q.get('by'), 'text': '', 'at': q.get('at')}]))
                 if len(mine_c) >= 6:
                     continue
-                for c in q.get('comments') or []:
-                    if ok(c) and rx.search(str(c.get('text') or '')):
+                others = [c for dd in fdata.values() for x in dd.get('acts') or [] if x.get('f') == fid and x.get('pid') == q.get('id') for c in x.get('comments') or []]
+                for c in (q.get('comments') or []) + others:
+                    if ok(c) and c.get('by') not in aks and rx.search(str(c.get('text') or '')):
                         out.setdefault(('tag', fid, q['id'], k_), (q, []))[1].append(c)
     seen, res = set(), []
     for k, (p, new) in out.items():
@@ -3319,11 +3326,15 @@ def make_feed_friends(store, cfg, fdata=None, rec=None, aks=('ai',), as_char=Non
             owner = feed_who(cfg, p['by'])
         else:
             cms = [(c, fr_name(cfg, d, c.get('by'))) for c in p.get('comments') or [] if isinstance(c, dict)]
+            for g, dd in fdata.items():                    # 다른 친구 · 내 다른 계정이 이 게시물에 단 댓글
+                for x in dd.get('acts') or []:
+                    if x.get('f') == fid and x.get('pid') == p.get('id'):
+                        cms += [(c, fr_name(cfg, dd, c.get('by'))) for c in x.get('comments') or [] if isinstance(c, dict)]
             a = next((x for x in rec.get('feed_acts') or [] if x.get('f') == fid and x.get('pid') == p.get('id')), {}) or {}
             cms += [(c, feed_who(cfg, c['by'])) for c in a.get('comments') or []]
             owner = fr_name(cfg, d, p.get('by'))
         cms.sort(key=lambda x: at_ts(x[0].get('at')))
-        nm_of = {c['id']: fr_name(cfg, d, c.get('by')) for c in new}
+        nm_of = {c['id']: next((nm for x, nm in cms if x.get('id') == c['id']), None) or fr_name(cfg, d, c.get('by')) for c in new}
         friend = ', '.join(dict.fromkeys(nm_of.values()))
         known = ''.join(f"[{k}]\n{v}\n\n" for k, v in _KNOWN.items() if v)
         _KNOWN.clear()
