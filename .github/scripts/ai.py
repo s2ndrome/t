@@ -2577,7 +2577,7 @@ def feed_tr(cfg, texts):
 def feed_due(store, wait=240):
     """tick: 반응 안 한 게 있고 앱이 먼저 처리할 틈(4분: Actions 가 늦게 뜨면 같이 답하게 돼서)이 지났으면"""
     cut = stamp(now() - timedelta(seconds=wait))
-    if (store.get('feed_try') or '') > stamp(now() - timedelta(minutes=20)):
+    if (store.get('feed_try') or '') > stamp(now() - timedelta(minutes=3)):
         return False                                 # 방금 해 봤는데 못 했으면 20분 쉬었다가
     for p, new_c in feed_pending(store):
         last = max([p['at']] + [c['at'] for c in new_c])
@@ -3351,7 +3351,7 @@ def friend_due(store, cfg, rec=None, aks=('ai',)):
     rec = rec if rec is not None else store
     if not ((cfg.get('feed_friends') and share_cfg(cfg).get('on')) or sb_key(cfg)):
         return False
-    if (rec.get('feed_ftry') or '') > stamp(now() - timedelta(minutes=20)):
+    if (rec.get('feed_ftry') or '') > stamp(now() - timedelta(minutes=3)):
         return False
     return bool(friend_pending(store, cfg, friends_fetch(cfg), rec, aks))
 

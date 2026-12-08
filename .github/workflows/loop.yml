@@ -1,0 +1,45 @@
+# 1분마다 확인: 디엠 · 피드 반응은 바로, 먼저 연락 · 게시물 등은 20분에 한 번 따져 봄 (할 게 있을 때만 ai.yml 실행)
+# 한 번 실행이 5시간 반 돌고 끝나면 스스로 다음 실행을 이어 붙임 (공개 저장소라 무료). tick.yml 은 예비로 그대로
+name: loop
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 */4 * * *'
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: loop
+  cancel-in-progress: false
+
+jobs:
+  loop:
+    if: github.ref_name == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            .github
+            data/chat.json
+            data/config.json
+            data/widget.json
+          sparse-checkout-cone-mode: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -q cryptography
+      - name: 1분마다 확인
+        env:
+          VAULT_KEY: ${{ secrets.VAULT_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/loop.sh
+      - name: 다음 실행 이어 붙이기 (끊기지 않게 계속)
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run loop.yml --ref main || true
