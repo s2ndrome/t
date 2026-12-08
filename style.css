@@ -1834,3 +1834,7 @@ b.fd-tag { cursor: pointer; }
 /* 피드 디엠: 입력칸이 아래 탭 바로 위에 붙게 (목록 아래 여백 · 홈 바 여백 겹치던 것) */
 #feedList:has(.dm-bar) { padding-bottom: 0; }
 #feedList .dm-bar { padding-bottom: 8px; }
+#feedList:has(.dm-bar) { display: flex; flex-direction: column; }
+#feedList:has(.dm-bar) > .dm-th { flex: 1 0 auto; min-height: 0; }
+#feedList:has(.dm-bar) > .dm-th:has(.dm-m) { justify-content: flex-end; }
+#feedList:has(.dm-bar) > .dm-bar { flex: none; }
