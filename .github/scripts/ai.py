@@ -1346,7 +1346,8 @@ def tr_batch(cfg, texts, how):
                     if out[i] is None and isinstance(v, str) and v.strip() and v.strip() != t.strip():
                         out[i] = v.strip()
         except (Exception, SystemExit) as e:          # 모델 문제 등으로 멈춰도 답장은 그대로
-            print(f'[번역 실패] {type(e).__name__}')
+            why_ = [x.strip() for x in str(getattr(e, 'code', '') or '').splitlines()[1:4] if ': ' in x] if isinstance(e, SystemExit) else []
+            print(f'[번역 실패] {type(e).__name__}' + (' · ' + ' / '.join(why_) if why_ else ''))   # 모델 번호 · HTTP 코드만 (내용 · 키 없음)
             SPENT.clear()
         if all(x is not None for x in out):
             break
