@@ -81,6 +81,14 @@ create table if not exists public.comments (
   created_at timestamptz not null default now()
 );
 create index if not exists comments_post on public.comments (post, created_at);
+create table if not exists public.comment_likes (     -- 댓글 마음
+  comment uuid not null references public.comments(id) on delete cascade,
+  account uuid not null references public.accounts(id) on delete cascade,
+  owner uuid not null default _me() references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (comment, account)
+);
+alter table public.comment_likes enable row level security;
 
 create table if not exists public.bot_keys (          -- 캐릭터 키 (해시만 저장. 원래 키는 각자 GitHub Secret FEED_BOT_KEY)
   owner uuid primary key references auth.users(id) on delete cascade,
@@ -280,7 +288,8 @@ begin
     'posts', (select coalesce(jsonb_agg(jsonb_build_object('id', p.id, 'fid', hexid(p.owner), 'mine', p.owner = o, 'lid', p.lid, 'account', p.account,
                   'text', p.text, 'tr', p.tr, 'photo', p.photo, 'photo_desc', p.photo_desc, 'at', p.created_at,
                   'comments', (select coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'lid', c.lid, 'fid', hexid(c.owner), 'mine', c.owner = o, 'account', c.account,
-                                 'reply_to', c.reply_to, 'text', c.text, 'tr', c.tr, 'at', c.created_at) order by c.created_at), '[]') from comments c where c.post = p.id),
+                                 'reply_to', c.reply_to, 'text', c.text, 'tr', c.tr, 'at', c.created_at,
+                                 'likes', (select coalesce(jsonb_agg(cl.account), '[]') from comment_likes cl where cl.comment = c.id)) order by c.created_at), '[]') from comments c where c.post = p.id),
                   'likes', (select coalesce(jsonb_agg(jsonb_build_object('account', l.account, 'fid', hexid(l.owner), 'mine', l.owner = o)), '[]') from likes l where l.post = p.id))
                   order by p.created_at), '[]') from ps p),
     'my', jsonb_build_object(
@@ -349,7 +358,7 @@ begin
   for a in select * from jsonb_array_elements(acts) loop
     begin
       t := a->>'t'; nid := null;
-      if bot and t not in ('post', 'post_img', 'comment', 'like', 'dm') then raise exception 'not for bot'; end if;
+      if bot and t not in ('post', 'post_img', 'comment', 'like', 'clike', 'dm') then raise exception 'not for bot'; end if;
       if t = 'acc' then
         -- zzunsta 에서 새로 만드는 계정: 1인당 내 계정(zu-me) 1개 + 캐릭터(zu-ai) 1개.
         -- 내 AI 키를 등록했거나 관리자면 내 계정(zu-me_2 …) · 캐릭터(zu-ai2 …)를 제한 없이
@@ -419,6 +428,12 @@ begin
         else
           delete from likes where post = pid and account = acc; nid := pid;
         end if;
+      elsif t in ('clike', 'cunlike') then                 -- 댓글 마음 / 취소
+        nid := _cm_id(o, a->>'cid');
+        if nid is null then raise exception 'no comment'; end if;
+        if not post_vis(o, (select post from comments where id = nid)) then raise exception 'cannot see'; end if;
+        if t = 'clike' then insert into comment_likes (comment, account, owner) values (nid, acc, o) on conflict do nothing;
+        else delete from comment_likes where comment = nid and account = acc; end if;
       elsif t = 'del_comment' then
         delete from comments where (owner = o or post_owner(post) = o) and id = _cm_id(o, a->>'lid') returning id into nid;
       elsif t = 'follow' then
@@ -1336,6 +1351,7 @@ language sql stable security definer set search_path = public as $$
     (select count(*) || ':' || coalesce(max(created_at)::text, '') from comments),
     (select count(*) || ':' || coalesce(max(created_at)::text, '') from dms),
     (select count(*) || ':' || coalesce(max(created_at)::text, '') from likes),
+    (select count(*) from comment_likes),
     (select count(*) || ':' || count(*) filter (where status = 'ok') from follows),
     (select count(*) from accounts),
     (select coalesce(max(updated_at)::text, '') from acc_profs))
