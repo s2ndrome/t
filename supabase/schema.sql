@@ -575,6 +575,7 @@ alter table public.zu_chars add column if not exists model text not null default
 alter table public.zu_chars add column if not exists img_model text not null default '' check (char_length(img_model) <= 80);   -- 내 키로 쓸 사진 모델
 -- 지금 게시물 부탁하기: 다음 일꾼 차례에 바로 올림 (한도 안에서)
 alter table public.zu_chars add column if not exists ask_at timestamptz;
+alter table public.zu_chars add column if not exists partner uuid references public.accounts(id) on delete set null;   -- 이 캐릭터의 짝 (내 유저 계정 중 하나)
 alter table public.zu_chars add column if not exists cm_rate int not null default 2 check (cm_rate between 0 and 3);   -- 댓글 빈도: 0 안 함 · 1 가끔 · 2 보통 · 3 자주
 alter table public.zu_chars add column if not exists ask_post text not null default '' check (char_length(ask_post) <= 300);
 alter table public.zu_chars add column if not exists ask_img boolean not null default false;
@@ -769,7 +770,7 @@ language sql stable security definer set search_path = public as $$
     'relations', coalesce(c.relations, ''), 'model', coalesce(c.model, ''), 'img_model', coalesce(c.img_model, ''),
     'has_key', exists(select 1 from zu_keys k where k.owner = _me()), 'admin', exists(select 1 from zu_admins d where d.uid = _me()),
     'ask_at', c.ask_at, 'ask_post', coalesce(c.ask_post, ''), 'ask_img', coalesce(c.ask_img, false), 'ask_res', coalesce(c.ask_res, ''), 'ask_done', c.ask_done,
-    'look_refs', to_jsonb(coalesce(c.look_refs, '{}')), 'cm_rate', coalesce(c.cm_rate, 2),
+    'look_refs', to_jsonb(coalesce(c.look_refs, '{}')), 'cm_rate', coalesce(c.cm_rate, 2), 'partner', c.partner,
     'worlds', (select coalesce(jsonb_agg(jsonb_build_object('id', w.id, 'name', w.name) order by w.id), '[]') from zu_worlds w),
     'usage', (select coalesce(jsonb_object_agg(x.kind, x.n), '{}') from (select split_part(u.kind, ':', 1) kind, sum(u.n)::int n from zu_usage u
                where u.owner = _me() and u.day = _zu_day() group by 1) x),
@@ -785,15 +786,16 @@ declare a uuid; old uuid[]; nr uuid[]; x jsonb;
 begin
   select id into a from accounts where owner = _me() and ckey = coalesce(nullif(ck, ''), 'zu-ai') and coalesce(nullif(ck, ''), 'zu-ai') ~ '^zu-ai[0-9]*$';
   if a is null then raise exception 'no char'; end if;
-  insert into zu_chars (account, owner, persona, auto_post, auto_reply, auto_img, world_id, lang, look, relations, model, img_model, cm_rate)
+  insert into zu_chars (account, owner, persona, auto_post, auto_reply, auto_img, world_id, lang, look, relations, model, img_model, cm_rate, partner)
   values (a, _me(), left(coalesce(v->>'persona', ''), 20000), coalesce((v->>'auto_post')::boolean, true),
           coalesce((v->>'auto_reply')::boolean, true), coalesce((v->>'auto_img')::boolean, false),
           (select id from zu_worlds where id::text = v->>'world_id'), left(coalesce(nullif(v->>'lang', ''), 'ko'), 8), left(coalesce(v->>'look', ''), 2000),
           left(coalesce(v->>'relations', ''), 3000), left(coalesce(v->>'model', ''), 80), left(coalesce(v->>'img_model', ''), 80),
-          least(3, greatest(0, coalesce((v->>'cm_rate')::int, 2))))
+          least(3, greatest(0, coalesce((v->>'cm_rate')::int, 2))),
+          (select x.id from accounts x where x.id::text = v->>'partner' and x.owner = _me() and regexp_replace(x.ckey, '^[^-]+-', '') ~ '^me(_|$)'))
   on conflict (account) do update set persona = excluded.persona, auto_post = excluded.auto_post,
     auto_reply = excluded.auto_reply, auto_img = excluded.auto_img, world_id = excluded.world_id, lang = excluded.lang, look = excluded.look,
-    relations = excluded.relations, model = excluded.model, img_model = excluded.img_model, cm_rate = excluded.cm_rate, updated_at = now();
+    relations = excluded.relations, model = excluded.model, img_model = excluded.img_model, cm_rate = excluded.cm_rate, partner = excluded.partner, updated_at = now();
   if jsonb_typeof(v->'refs') = 'array' then          -- 외형 참고 사진: 남길 것(id) + 새 사진({data}) → 최대 3장, 뺀 사진은 지움
     select coalesce(look_refs, '{}') into old from zu_chars where account = a;
     nr := '{}';
@@ -831,7 +833,7 @@ language sql stable security definer set search_path = public as $$
     'model', coalesce(nullif((select p.model from zu_ai_pref p where p.owner = a.owner), ''), c.model, ''),
     'img_model', coalesce(nullif((select p.img_model from zu_ai_pref p where p.owner = a.owner), ''), c.img_model, ''),
     'has_key', exists(select 1 from zu_keys k where k.owner = a.owner), 'admin', exists(select 1 from zu_admins d where d.uid = a.owner),
-    'ask_at', c.ask_at, 'ask_post', coalesce(c.ask_post, ''), 'ask_img', coalesce(c.ask_img, false), 'look_refs', to_jsonb(coalesce(c.look_refs, '{}')), 'cm_rate', coalesce(c.cm_rate, 2), 'last_post', c.last_post, 'seen', coalesce(c.seen, a.created_at))), '[]')
+    'ask_at', c.ask_at, 'ask_post', coalesce(c.ask_post, ''), 'ask_img', coalesce(c.ask_img, false), 'look_refs', to_jsonb(coalesce(c.look_refs, '{}')), 'cm_rate', coalesce(c.cm_rate, 2), 'partner', c.partner, 'last_post', c.last_post, 'seen', coalesce(c.seen, a.created_at))), '[]')
   from accounts a left join zu_chars c on c.account = a.id where a.ckey ~ '^zu-ai[0-9]*$'
 $$;
 create or replace function public.zu_work_imgs(o uuid, ids uuid[]) returns jsonb
