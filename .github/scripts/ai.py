@@ -3668,11 +3668,12 @@ def make_feed_friends(store, cfg, fdata=None, rec=None, aks=('ai',), as_char=Non
 
 
 def feed_dup(have, c):
-    """같은 계정이 같은 댓글에 이미 답했으면 (앱이 부른 것 · 정기 점검이 거의 같이 돌아서 둘 다 답한 경우) 버림"""
+    """같은 계정이 같은 곳에 거의 같은 말을 이미 했으면 (앱이 부른 것 · 정기 점검이 같이 돌아서 똑같이 답한 경우) 버림.
+    말이 다르면 같은 댓글에 두 번 답해도 둘 다 남김 (알림은 두 개 왔는데 게시물엔 하나만 있던 것)"""
     to = c.get('to') or ''
-    # 게시물에 바로 다는 댓글(to 없음)은 여러 개 달 수 있음 → 10분 안에 같이 달린 것만 겹친 걸로 봄
-    near = lambda x: abs(at_ts(x.get('at') or '') - at_ts(c.get('at') or '')) < 600 if x.get('at') and c.get('at') else True
-    return any(isinstance(x, dict) and x.get('by') == c.get('by') and x.get('id') != c.get('id') and (x.get('to') or '') == to and (to or near(x)) for x in have or [])
+    near = lambda x: abs(at_ts(x.get('at') or '') - at_ts(c.get('at') or '')) < 1800 if x.get('at') and c.get('at') else True
+    return any(isinstance(x, dict) and x.get('by') == c.get('by') and x.get('id') != c.get('id') and (x.get('to') or '') == to and near(x)
+               and too_similar(str(x.get('text') or ''), str(c.get('text') or '')) for x in have or [])
 
 
 def apply_feed_friends(store, patch, rec=None):

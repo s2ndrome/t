@@ -3726,6 +3726,7 @@
     function dmAv(p, cls) { var k = dmPk(p); return k ? fAv(k, cls) : '<span class="fd-av me ' + (cls || '') + '">' + esc(String(p.name || p.handle || '?').slice(0, 1).toUpperCase()) + '</span>'; }
     function dmWhen(at) { var d = new Date(at), n = new Date(); if (isNaN(d)) return ''; return d.toDateString() === n.toDateString() ? (d.getHours() < 12 ? '오전 ' : '오후 ') + ((d.getHours() % 12) || 12) + ':' + String(d.getMinutes()).padStart(2, '0') : fWhen(at); }
     function dmLine(d) { return d.text ? String(d.text) : d.image ? '사진' : ''; }
+    var dmLastK = '';
     function dmRender(pg, top, box) {
         if (!sbOn()) {
             top.innerHTML = '<button type="button" class="fd-hb" data-back="1" aria-label="뒤로">' + fi('back') + '</button><b class="fd-title">메시지</b><span class="fd-hb"></span>';
@@ -3774,9 +3775,12 @@
         if (t.user) h += '<div class="dm-bar"><textarea id="dmIn" rows="1" maxlength="2000" placeholder="메시지 보내기…"></textarea><button type="button" id="dmGo" aria-label="보내기">' + fi('send') + '</button></div>';
         else h += '<div class="dm-ro"><span>' + fi('spark') + '</span><p><b>' + esc(my.name || my.handle) + ' 계정의 디엠이에요</b><small>캐릭터가 알아서 답해요. 지금 답하게 하려면 옆 버튼</small></p><button type="button" class="dm-pill" id="dmAsk">' + (dmBusy ? '쓰는 중…' : '지금 답장하게 하기') + '</button></div>';
         var had = document.activeElement && document.activeElement.id === 'dmIn';
+        var stick = dmLastK !== k || box.scrollHeight - box.scrollTop - box.clientHeight < 120, keepY = box.scrollTop; dmLastK = k;
         box.innerHTML = h; encLoad(top); encLoad(box);
         if (t.last) dmMarkSeen(k, dmAt(t.last));
-        setTimeout(function () { box.scrollTop = box.scrollHeight; }, 0);
+        if (stick) { var toEnd = function () { box.scrollTop = box.scrollHeight; }; setTimeout(toEnd, 0);      // 처음 열 때 · 맨 아래 보고 있을 때만 아래로 (위로 올려 보는 중이면 그대로)
+            $$('img', box).forEach(function (im) { if (!im.complete) im.addEventListener('load', function () { if (box.scrollHeight - box.scrollTop - box.clientHeight < 400) toEnd(); }, { once: true }); }); }
+        else box.scrollTop = keepY;
         var inp = $('#dmIn');
         if (inp) {
             var fit = function () { inp.style.height = 'auto'; inp.style.height = Math.min(inp.scrollHeight, 120) + 'px'; $('#dmGo').disabled = !inp.value.trim(); };
@@ -4117,12 +4121,17 @@
             fImgLoad(v).then(function (u) { if (u) { feedImgs[v] = u; $$('[data-fenc]').forEach(function (x) { if (x.dataset.fenc === v) x.src = u; }); } }).catch(function () {});
         });
     }
-    function feedGo(pg) { feedStack.push(feedPage); feedPage = pg; renderFeed(); $('#feedList').scrollTop = 0; }
+    var feedYs = {}, feedLastK = '';
+    function feedGo(pg) { feedStack.push(feedPage); feedPage = pg; feedYs[JSON.stringify(pg || null)] = 0; renderFeed(); $('#feedList').scrollTop = 0; }
     function feedBack() { feedPage = feedStack.length ? feedStack.pop() : null; renderFeed(); }
     function renderFeed() {
         var top = $('#feedTop'), box = $('#feedList'), pg = feedPage;
         if (pg && pg.p === 'post' && !fPost(pg.id)) { feedPage = pg = null; feedStack = []; }
-        if (pg && (pg.p === 'dm' || pg.p === 'dmt')) { dmRender(pg, top, box); return; }
+        var fk = JSON.stringify(pg || null), moved = fk !== feedLastK;        // 다른 화면으로 넘어갈 때: 보던 위치 기억, 돌아오면 그 위치 (디엠에서 맨 아래로 내린 게 홈에 남지 않게)
+        if (moved) { if (feedLastK && !/"p":"dmt?"/.test(feedLastK)) feedYs[feedLastK] = box.scrollTop; feedLastK = fk; }
+        if (pg && (pg.p === 'dm' || pg.p === 'dmt')) { if (moved) dmLastK = ''; dmRender(pg, top, box); if (moved && pg.p === 'dm') box.scrollTop = 0; return; }
+        if (moved) { var want = feedYs[fk] || 0, tries = 0, goY = function () { if (feedLastK !== fk) return; box.scrollTop = want; if (box.scrollTop < want - 2 && tries++ < 12) setTimeout(goY, 120); };   // 사진이 늦게 떠서 길이가 모자라면 조금 기다렸다 다시
+            setTimeout(goY, 0); }
         if (pg && pg.p === 'act') {
             top.innerHTML = '<button type="button" class="fd-hb" data-back="1" aria-label="뒤로">' + fi('back') + '</button><b class="fd-title">알림</b><span class="fd-hb"></span>';
             box.innerHTML = '<div class="fa">' + actHTML() + '</div>';
