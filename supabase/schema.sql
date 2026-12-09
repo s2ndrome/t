@@ -555,7 +555,7 @@ insert into public.zu_worlds (name, text) select '기본 세계관', w.text from
 create table if not exists public.zu_chars (
   account uuid primary key references public.accounts(id) on delete cascade,
   owner uuid not null references auth.users(id) on delete cascade,
-  persona text not null default '' check (char_length(persona) <= 4000),
+  persona text not null default '' check (char_length(persona) <= 20000),
   auto_post boolean not null default true,
   auto_reply boolean not null default true,
   auto_img boolean not null default false,
@@ -565,6 +565,8 @@ create table if not exists public.zu_chars (
   updated_at timestamptz not null default now()
 );
 alter table public.zu_chars enable row level security;
+alter table public.zu_chars drop constraint if exists zu_chars_persona_check;       -- 성격 · 말투 · 설정 글자 수 늘림
+alter table public.zu_chars add constraint zu_chars_persona_check check (char_length(persona) <= 20000);
 alter table public.zu_chars add column if not exists use_world boolean not null default false;
 alter table public.zu_chars add column if not exists world_id bigint references public.zu_worlds(id) on delete set null;
 alter table public.zu_chars add column if not exists look text not null default '' check (char_length(look) <= 2000);   -- AI 사진용 고정 외형
@@ -783,7 +785,7 @@ begin
   select id into a from accounts where owner = _me() and ckey = coalesce(nullif(ck, ''), 'zu-ai') and coalesce(nullif(ck, ''), 'zu-ai') ~ '^zu-ai[0-9]*$';
   if a is null then raise exception 'no char'; end if;
   insert into zu_chars (account, owner, persona, auto_post, auto_reply, auto_img, world_id, lang, look, relations, model, img_model)
-  values (a, _me(), left(coalesce(v->>'persona', ''), 4000), coalesce((v->>'auto_post')::boolean, true),
+  values (a, _me(), left(coalesce(v->>'persona', ''), 20000), coalesce((v->>'auto_post')::boolean, true),
           coalesce((v->>'auto_reply')::boolean, true), coalesce((v->>'auto_img')::boolean, false),
           (select id from zu_worlds where id::text = v->>'world_id'), left(coalesce(nullif(v->>'lang', ''), 'ko'), 8), left(coalesce(v->>'look', ''), 2000),
           left(coalesce(v->>'relations', ''), 3000), left(coalesce(v->>'model', ''), 80), left(coalesce(v->>'img_model', ''), 80))
@@ -1138,11 +1140,13 @@ create table if not exists public.acc_profs (
   share boolean not null default false,
   name text not null default '' check (char_length(name) <= 40),
   age text not null default '' check (char_length(age) <= 20),
-  prof text not null default '' check (char_length(prof) <= 1500),
+  prof text not null default '' check (char_length(prof) <= 8000),
   calls text not null default '' check (char_length(calls) <= 800),
   updated_at timestamptz not null default now()
 );
 alter table public.acc_profs enable row level security;
+alter table public.acc_profs drop constraint if exists acc_profs_prof_check;          -- 소개 글자 수 늘림
+alter table public.acc_profs add constraint acc_profs_prof_check check (char_length(prof) <= 8000);
 create or replace function public._acc_world(acc uuid) returns bigint
 language sql stable security definer set search_path = public as $$
   select coalesce((select world_id from acc_worlds where account = acc), (select world_id from zu_chars where account = acc))
@@ -1167,7 +1171,7 @@ declare a uuid;
 begin
   select id into a from accounts where owner = _me() and ckey = ck;
   if a is null then raise exception 'no account'; end if;
-  insert into acc_profs (account, share, name, age, prof, calls) values (a, coalesce(sh, false), left(coalesce(nm, ''), 40), left(coalesce(ag, ''), 20), left(coalesce(pr, ''), 1500), left(coalesce(cl, ''), 800))
+  insert into acc_profs (account, share, name, age, prof, calls) values (a, coalesce(sh, false), left(coalesce(nm, ''), 40), left(coalesce(ag, ''), 20), left(coalesce(pr, ''), 8000), left(coalesce(cl, ''), 800))
   on conflict (account) do update set share = excluded.share, name = excluded.name, age = excluded.age, prof = excluded.prof, calls = excluded.calls, updated_at = now();
   return true;
 end $$;

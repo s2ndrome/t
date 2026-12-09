@@ -3007,9 +3007,9 @@ def world_prof_block(handle, profs):
         og = str(x.get('org') or '').strip()[:40]
         if og:
             orgs.setdefault(og, []).append('@' + xh)
-        body = str(x.get('prof') or '').strip()[:1500]
+        body = str(x.get('prof') or '').strip()[:8000]                      # 내 소개는 길어도 다
         calls = str(x.get('calls') or '').strip()[:800]
-        rows.append(head + (('\n  ' + body.replace('\n', '\n  ')) if body else '') + (('\n  호칭(이 사람이 남을 부르는 말): ' + calls.replace('\n', ' / ')) if calls else ''))
+        rows.append(head + (('\n  ' + (body if xh == h else body[:1500]).replace('\n', '\n  ')) if body else '') + (('\n  호칭(이 사람이 남을 부르는 말): ' + calls.replace('\n', ' / ')) if calls else ''))
         if xh == h:
             me_ = (head, body, calls)
             my_org = str(x.get('org') or '').strip()[:40]
