@@ -1229,6 +1229,11 @@ span.rw-av { display: grid; place-items: center; background: #dfe9f1; color: #5d
 .fd-act button:active .fi { transform: scale(.88); }
 .fd-act .fd-save { margin-left: auto; }
 .fd-heart.on { color: var(--fd-red); }
+.fc-heart { flex: none; align-self: flex-start; display: flex; flex-direction: column; align-items: center; gap: 1px; border: 0; background: none; padding: 10px 2px 0; color: var(--fd-sub, #737373); }
+.fc-heart .fi { width: 13px; height: 13px; }
+.fc-heart small { font-size: 10px; line-height: 1; }
+.fc-heart.on { color: var(--fd-red); } .fc-heart.on .fi { fill: var(--fd-red); stroke: var(--fd-red); }
+.fc-b button[data-clist] { margin-left: 12px; }
 .fd-heart.on .fi { fill: var(--fd-red); stroke: var(--fd-red); animation: fdBeat .4s ease; }
 .fd-save.on .fi { fill: #0c1014; }
 @keyframes fdBeat { 40% { transform: scale(1.25); } 70% { transform: scale(.95); } }

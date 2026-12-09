@@ -1220,6 +1220,18 @@ revoke all on function public.zz_prof_get(text), public.zz_prof_save(text, boole
 grant execute on function public.zz_prof_get(text), public.zz_prof_save(text, boolean, text, text, text, text), public.zz_world_people(bigint) to authenticated;
 revoke all on function public.zu_work_worlds() from public, anon, authenticated;
 grant execute on function public.zu_work_worlds() to service_role;
+create or replace function public.bot_world_mates(k text) returns jsonb   -- 내 계정마다 같은 공용 세계관에 있는 계정 id 들
+language plpgsql stable security definer set search_path = public as $$
+declare o uuid := bot_owner(k);
+begin
+  if o is null then raise exception 'bad key'; end if;
+  return (select coalesce(jsonb_object_agg(a.ckey, (select coalesce(jsonb_agg(m.account), '[]') from (
+      select x.account from acc_worlds x where x.world_id = w.world_id and x.account <> a.id
+      union select c.account from zu_chars c where c.world_id = w.world_id and c.account <> a.id) m)), '{}')
+    from acc_worlds w join accounts a on a.id = w.account where a.owner = o);
+end $$;
+revoke all on function public.bot_world_mates(text) from public;
+grant execute on function public.bot_world_mates(text) to anon, authenticated;
 revoke all on function public.bot_worlds(text) from public;
 grant execute on function public.bot_worlds(text) to anon, authenticated;
 

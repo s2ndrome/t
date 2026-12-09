@@ -2994,6 +2994,20 @@ def sb_worlds(cfg):
     return _SB['worlds']
 
 
+def sb_mates(cfg):
+    """같은 공용 세계관에 있는 다른 계정 id 들 (내 캐릭터 · 내 계정 중 하나라도 같은 세계관) — 한 번 실행에 한 번만"""
+    if 'mates' not in _SB:
+        _SB['mates'] = set()
+        try:
+            k = sb_key(cfg)
+            if k:
+                for v in (sb_call('bot_world_mates', {'k': k}) or {}).values():
+                    _SB['mates'].update(x for x in v or [] if x)
+        except Exception as e:
+            print(f'[세계관 사람 못 읽음] {type(e).__name__}')
+    return _SB['mates']
+
+
 def world_prof_block(handle, profs):
     h = str(handle or '').lower().lstrip('@')
     rows, me_, called, orgs, my_org = [], None, [], {}, ''
@@ -3476,6 +3490,9 @@ def friend_pending(store, cfg, fdata, rec=None, aks=('ai',)):
     BOTS = {k for d_ in fdata.values() for k, a_ in (d_.get('accounts') or {}).items() if isinstance(a_, dict) and a_.get('bot')}
     is_bot = lambda k: k in BOTS                   # 친구의 캐릭터 (사람 계정 아님)
     HND = {k: a_.get('handle') for d_ in fdata.values() for k, a_ in (d_.get('accounts') or {}).items() if isinstance(a_, dict) and a_.get('handle')}
+    AID = {k: a_.get('aid') for d_ in fdata.values() for k, a_ in (d_.get('accounts') or {}).items() if isinstance(a_, dict) and a_.get('aid')}
+    MATES = sb_mates(cfg) if sb_key(cfg) else set()
+    same_w = lambda k: bool(MATES) and AID.get(k) in MATES   # 같은 공용 세계관 사람 · 캐릭터 (유저 포함)
     cut = rec.get('feed_fstart') or stamp(now() - timedelta(days=1))   # 처음 켰을 때 예전 댓글까지 한꺼번에 답하지 않게
     ok = lambda c: isinstance(c, dict) and re.fullmatch(r'[a-z0-9_-]+', str(c.get('by') or ''), re.I) and c.get('id') not in done and at_ts(c.get('at')) > at_ts(cut)
     out = {}
@@ -3540,9 +3557,12 @@ def friend_pending(store, cfg, fdata, rec=None, aks=('ai',)):
         if d.get('self'):
             continue
         for q in (d.get('posts') or [])[-20:]:
-            if nf >= 2 or ('fpost:' + str(q.get('id'))) in done or at_ts(q.get('at')) <= max(at_ts(cut), at_ts(stamp(now() - timedelta(days=1)))):
+            sw = same_w(q.get('by'))
+            if nf >= (4 if sw else 2) or ('fpost:' + str(q.get('id'))) in done or at_ts(q.get('at')) <= max(at_ts(cut), at_ts(stamp(now() - timedelta(days=1)))):
                 continue
             bp = bond_of(cfg, ((d.get('accounts') or {}).get(q.get('by')) or {}).get('handle'))
+            if sw:
+                bp = max(bp or 0, 70)                # 같은 세계관이면 친분도가 없어도 자주 마음 · 댓글
             if bp is None or bp < 10:
                 continue
             a = next((x for x in acts if x.get('f') == fid and x.get('pid') == q.get('id')), None)
@@ -3551,7 +3571,7 @@ def friend_pending(store, cfg, fdata, rec=None, aks=('ai',)):
             if int(hashlib.md5(str(q.get('id')).encode()).hexdigest(), 16) % 100 >= 20 + 0.7 * bp:
                 continue                           # 이번 글은 그냥 지나감 (친분도가 높을수록 덜 지나침)
             nf += 1
-            out.setdefault(('fpost', fid, q['id'], aks[0]), (q, [{'id': 'fpost:' + q['id'], 'by': q.get('by'), 'text': '', 'at': q.get('at')}]))
+            out.setdefault(('fpost', fid, q['id'], aks[0]), (q, [{'id': 'fpost:' + q['id'], 'by': q.get('by'), 'text': '', 'at': q.get('at'), 'sw': sw}]))
     seen, res = set(), []
     def my_n(kind, fid, p):                        # 이 게시물에 내 캐릭터가 단 댓글 수
         if kind in ('mine', 'pc'):
@@ -3562,6 +3582,8 @@ def friend_pending(store, cfg, fdata, rec=None, aks=('ai',)):
         new = [c for c in new if c.get('id') not in seen and not seen.add(c.get('id'))]
         bps = [bond_of(cfg, HND.get(c.get('by'))) for c in new]
         cap = max([2 if b is None else (0 if b < 10 else 1 + b // 30) for b in bps] or [2])
+        if new and all(same_w(c.get('by')) for c in new):
+            cap = max(cap, 4)                      # 같은 세계관끼리는 한 게시물에서 4번까지 주고받음
         if k[0] != 'fpost' and new and all(is_bot(c.get('by')) for c in new) and my_n(k[0], k[1], p) >= cap:
             continue                               # 캐릭터끼리는 한 게시물에서 2번까지만 (끝없이 싸우지 않게). 사람이 말하면 다시
         if new:
@@ -3608,6 +3630,8 @@ def make_feed_friends(store, cfg, fdata=None, rec=None, aks=('ai',), as_char=Non
         ph = f"(사진: {p['photo']})" if p.get('photo') else ('(사진)' if p.get('img') else '(사진 없음)')
         pc_rule = FRIEND_PC_ALL if share_cfg(cfg0).get('pc') is not False else FRIEND_PC_RULE   # 기본: 전부 답글 · 끄면 끼어들 만할 때만
         rule = names(cfg, TAG_POST_RULE if kind == 'tagp' else TAG_RULE if kind == 'tag' else SELF_POST_RULE if kind == 'post' else FRIEND_POST_RULE if kind == 'fpost' else SELF_RULE if d.get('self') and kind != 'pc' else pc_rule if kind == 'pc' else FRIEND_RULE).replace('{friend}', friend)
+        if kind == 'fpost' and any(c.get('sw') for c in new):
+            rule += '\n- 이 사람은 너와 같은 세계관에 사는 사람이야. 마음을 누르고, 세계관 · 관계에 맞는 댓글을 1개 꼭 남겨.'
         prompt = (fix_josa(f"# 지금\n{date_label(t.strftime('%Y-%m-%d'))} {t.strftime('%H:%M')}\n\n") +
                   f"# 기억\n{memory(store)}\n\n" +
                   (f"# 아는 사람 (로어북: 이 인스타 계정이 바로 이 인물이야. 설정대로 알아보고 대해)\n{known}" if known else '') +
