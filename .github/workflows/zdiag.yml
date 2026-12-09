@@ -31,6 +31,17 @@ jobs:
               return out
           st = m.load('data/chat.json', {})
           print('NOW'); [print(' ', x) for x in cnt(st)]
+          cfg = m.load('data/config.json', {}) or {}
+          try:
+              S = m.sb_state(cfg) or {}
+              ck = {a['id']: str(a.get('ckey') or '') for a in S.get('accounts') or []}
+              byl = {str(q.get('lid') or ''): q for q in S.get('posts') or []}
+              for p in (st.get('feed') or [])[-6:]:
+                  q = byl.get(p['id'])
+                  if not q: print('  SV none'); continue
+                  cs = q.get('comments') or []
+                  print('  SV', 'ai=', sum(1 for c in cs if ck.get(c.get('account'),'').endswith('-ai')), 'me=', sum(1 for c in cs if ck.get(c.get('account'),'').endswith('-me')), 'other=', sum(1 for c in cs if not ck.get(c.get('account'),'').endswith(('-ai','-me'))), 'lidmatch=', sum(1 for c in cs if c.get('lid') in {x['id'] for x in p.get('comments') or []}))
+          except Exception as e: print('SV err', type(e).__name__)
           log = subprocess.run(['git','log','--since=30 hours ago','--format=%h %cI %s','--','data/chat.json'], capture_output=True, text=True).stdout.split('\n')
           prev = None
           for ln in reversed([l for l in log if l.strip()][:120]):
