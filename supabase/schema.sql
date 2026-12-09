@@ -974,7 +974,8 @@ language plpgsql stable security definer set search_path = public as $$
 begin
   if not _is_admin(_me()) then raise exception 'not admin'; end if;
   return (select coalesce(jsonb_agg(jsonb_build_object('id', w.id, 'name', w.name, 'text', w.text, 'rels', w.rels, 'profs', w.profs, 'at', w.updated_at,
-    'used', (select count(*) from zu_chars c where c.world_id = w.id)) order by w.id), '[]') from zu_worlds w);
+    'used', (select count(*) from zu_chars c where c.world_id = w.id),
+    'users', (select count(*) from acc_worlds aw join accounts a on a.id = aw.account where aw.world_id = w.id and regexp_replace(a.ckey, '^[^-]+-', '') ~ '^me(_|$)')) order by w.id), '[]') from zu_worlds w);
 end $$;
 drop function if exists public.zu_world_save(bigint, text, text);
 drop function if exists public.zu_world_save(bigint, text, text, text);
@@ -1230,7 +1231,8 @@ language plpgsql stable security definer set search_path = public as $$
 begin
   if not _is_admin(_me()) then raise exception 'not admin'; end if;
   return (select coalesce(jsonb_agg(jsonb_build_object('id', w.id, 'name', w.name, 'text', w.text, 'rels', w.rels, 'profs', w.profs, 'orgs', w.orgs, 'at', w.updated_at,
-    'used', (select count(*) from zu_chars c where c.world_id = w.id)) order by w.id), '[]') from zu_worlds w);
+    'used', (select count(*) from zu_chars c where c.world_id = w.id),
+    'users', (select count(*) from acc_worlds aw join accounts a on a.id = aw.account where aw.world_id = w.id and regexp_replace(a.ckey, '^[^-]+-', '') ~ '^me(_|$)')) order by w.id), '[]') from zu_worlds w);
 end $$;
 create or replace function public.zu_world_orgs(wid bigint, og jsonb) returns boolean      -- 소속 목록 (관리자만)
 language plpgsql security definer set search_path = public as $$
