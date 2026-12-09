@@ -3267,14 +3267,19 @@
     }
     var sbSig = '';
     function fdTyping() { var a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.value); }
+    var sbVer = null, sbFull = 0, sbNoVer = false;
     async function sbLoad(force) {
         if (!sbOn() || !cfgReady() || sbBusy || (!force && Date.now() - sbAt < 45000)) return;
         var same = false;
         sbBusy = true; sbAt = Date.now();
         try {
             if (!shareCfg().id || !(sbCfg().bot && sbCfg().tag === sbTag())) await sbSetup();
+            var v = null;                                   // 바뀐 게 없으면 큰 상태를 다시 안 받음 (서버 전송량 절약). 5분에 한 번은 그래도 새로
+            if (!sbNoVer) try { v = await sbRpc('zz_ver', {}); } catch (e) { v = null; if (e.status === 404) { sbNoVer = true; sbWhy(''); } }   // SQL 을 아직 안 돌렸으면 예전처럼
+            if (force === 'poll' && sbSt && (v ? v === sbVer && Date.now() - sbFull < 300000 : Date.now() - sbFull < 120000)) { sbBusy = false; return; }
             sbSt = await sbRpc('zz_state', {});
             if (await sbAccounts()) sbSt = await sbRpc('zz_state', {});
+            sbVer = v; sbFull = Date.now();
             var sig = JSON.stringify(sbSt); same = force === 'poll' && sig === sbSig; sbSig = sig;
             if (!same) { sbBuild(); sbZImport(); sbErr = ''; sbWhy(''); sbArm(); sbBridge(); }
         } catch (e) { sbErr = e.code || 'error'; console.warn('feed server', e.code || 'error', e.status || ''); }

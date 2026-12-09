@@ -1322,6 +1322,20 @@ revoke all on function public.zz_fl(uuid, text) from public, anon;
 grant execute on function public.zz_fl(uuid, text) to authenticated;
 
 -- 새로 만든 함수가 바로 보이게 (API 함수 목록 새로고침)
+-- 바뀐 게 있는지만 아주 작게 알려 줌 (앱 · 캐릭터 일꾼이 큰 zz_state 를 자꾸 받지 않게 → 서버 전송량 절약)
+create or replace function public.zz_ver() returns text
+language sql stable security definer set search_path = public as $$
+  select concat_ws('|',
+    (select count(*) || ':' || coalesce(max(created_at)::text, '') from posts),
+    (select count(*) || ':' || coalesce(max(created_at)::text, '') from comments),
+    (select count(*) || ':' || coalesce(max(created_at)::text, '') from dms),
+    (select count(*) || ':' || coalesce(max(created_at)::text, '') from likes),
+    (select count(*) || ':' || count(*) filter (where status = 'ok') from follows),
+    (select count(*) from accounts),
+    (select coalesce(max(updated_at)::text, '') from acc_profs))
+$$;
+revoke all on function public.zz_ver() from public, anon;
+grant execute on function public.zz_ver() to authenticated;
 notify pgrst, 'reload schema';
 
 -- 이미 이어진 사람들도 한 번 전부 맞팔로
