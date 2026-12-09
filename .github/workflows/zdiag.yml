@@ -1,0 +1,46 @@
+# 임시 점검 (숫자만 찍음, 끝나면 지움)
+name: zdiag
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 300
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -q cryptography
+      - env:
+          VAULT_KEY: ${{ secrets.VAULT_KEY }}
+        run: |
+          python3 - <<'PY'
+          import sys, json, subprocess, importlib.util
+          sys.argv = ['ai.py', 'ping']
+          spec = importlib.util.spec_from_file_location('ai', '.github/scripts/ai.py'); m = importlib.util.module_from_spec(spec)
+          try: spec.loader.exec_module(m)
+          except SystemExit: pass
+          def cnt(st):
+              out = []
+              for i, p in enumerate((st.get('feed') or [])[-6:]):
+                  cs = p.get('comments') or []
+                  out.append(f"{p.get('by')}:{p.get('id','')[:1]} ai_top={sum(1 for c in cs if c.get('by')=='ai' and not c.get('to'))} ai_rep={sum(1 for c in cs if c.get('by')=='ai' and c.get('to'))} me={sum(1 for c in cs if c.get('by')=='me')} oth={sum(1 for c in cs if c.get('by') not in ('ai','me'))}")
+              return out
+          st = m.load('data/chat.json', {})
+          print('NOW'); [print(' ', x) for x in cnt(st)]
+          log = subprocess.run(['git','log','--since=30 hours ago','--format=%h %cI %s','--','data/chat.json'], capture_output=True, text=True).stdout.split('\n')
+          prev = None
+          for ln in reversed([l for l in log if l.strip()][:120]):
+              h = ln.split()[0]
+              raw = subprocess.run(['git','show',f'{h}:data/chat.json'], capture_output=True, text=True).stdout
+              try: d = json.loads(m.unseal(raw).decode())
+              except Exception as e: print(h, 'x', type(e).__name__); continue
+              tot = {p['id']: sum(1 for c in p.get('comments') or [] if c.get('by')=='ai') for p in d.get('feed') or []}
+              if prev is not None:
+                  ch = [(k[:1]+str(list(tot).index(k)-len(tot)), prev.get(k,0), v) for k,v in tot.items() if prev.get(k,0)!=v]
+                  if ch: print(ln.split()[1][5:16], ' '.join(ln.split()[2:3]), ch)
+              prev = tot
+          PY
