@@ -189,8 +189,17 @@
     var enc = function (p) { return p.split('/').map(encodeURIComponent).join('/'); };
 
     // 파일 읽기 → { text, sha } (없으면 null)
+    var etags = {};                                      // 파일마다 마지막 ETag · 내용: 안 바뀌었으면 GitHub 가 304 → 한도에 안 셈
     async function readText(p) {
-        var res = await api('/contents/' + enc(p) + '?ref=' + BRANCH + '&t=' + Date.now(), { raw: true });
+        var et = etags[p];
+        var res = await api('/contents/' + enc(p) + '?ref=' + BRANCH, { raw: true, headers: et ? { 'If-None-Match': et.tag } : {} });
+        if (res.status === 304 && et) return { text: et.val.text, sha: et.val.sha };
+        var out = await readText2(p, res);
+        var tag = res.headers.get('etag');
+        if (out && tag) etags[p] = { tag: tag, val: out }; else delete etags[p];
+        return out;
+    }
+    async function readText2(p, res) {
         if (res.status === 404) return null;
         if (!res.ok) {                                   // 403 이 권한 문제인지 사용 한도인지 알 수 있게 문구 · 남은 횟수도 붙임
             var em = ''; try { em = (await res.json()).message || ''; } catch (e) {}
