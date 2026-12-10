@@ -3006,7 +3006,7 @@
         var ec = await netKeys(), body = JSON.stringify({ v: 1, id: s.id, pub: ec.pub, app: 't' });
         var flag = 'fd_pub:' + Core.repo();
         try { if (localStorage.getItem(flag) === body) return; } catch (e) {}
-        var cur = await Core.readOther(Core.repo(), Core.branch(), NET_PUB);
+        var cur = await Core.readOther(Core.repo(), Core.branch(), NET_PUB, true);
         if (cur !== body) await Core.putFile(NET_PUB, body);
         try { localStorage.setItem(flag, body); } catch (e) {}
     }

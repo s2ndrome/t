@@ -346,8 +346,15 @@
         var j = await res.json(); return Array.isArray(j) ? j.map(function (x) { return x.name; }) : [];
     }
     // 다른 저장소(공개)의 파일 글자: 내 토큰으로 API → 안 되면 raw 주소
-    async function readOther(repo, branch, p) {
+    async function readOther(repo, branch, p, fresh) {      // 남의(공개) 저장소 파일: GitHub 한도를 안 쓰는 raw 주소 먼저 (fresh = 내 파일 바로 비교할 때만 API)
         branch = branch || 'main';
+        if (!fresh) {
+            try {
+                var r2 = await fetch('https://raw.githubusercontent.com/' + repo + '/' + branch + '/' + enc(p) + '?t=' + Math.floor(Date.now() / 60000), { cache: 'no-store' });
+                if (r2.ok) return await r2.text();
+                if (r2.status === 404) return null;            // 없는 파일 (대부분 이 경우) → API 안 부름
+            } catch (e) {}
+        }
         try {
             if (token()) {
                 var r = await fetch(API + repo + '/contents/' + enc(p) + '?ref=' + encodeURIComponent(branch) + '&t=' + Date.now(), {
@@ -356,7 +363,6 @@
                 if (r.status === 404) return null;
             }
         } catch (e) {}
-        try { var r2 = await fetch('https://raw.githubusercontent.com/' + repo + '/' + branch + '/' + enc(p) + '?t=' + Date.now(), { cache: 'no-store' }); if (r2.ok) return await r2.text(); } catch (e) {}
         return null;
     }
 
