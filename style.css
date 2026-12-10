@@ -647,6 +647,10 @@ input, textarea, select { font-size: 14px; }
 .td-row.done .td-ck { border-color: var(--nt); background: var(--nt); }
 .td-row.done .td-ck::after { content: ""; position: absolute; left: 6.5px; top: 3px; width: 5px; height: 10px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
 .td-t { flex: 1; min-width: 0; cursor: pointer; }
+.td-x { flex: none; width: 26px; height: 26px; margin: -3px -6px -3px 0; border: 0; background: none; padding: 5px; color: #c7c7cc; display: flex; align-items: center; justify-content: center; }
+.td-x svg { width: 14px; height: 14px; }
+.td-row.adding .td-x { display: none; }
+.td-clr { display: block; margin: 8px auto 4px; border: 0; background: none; color: #ff3b30; font-size: 13px; font-weight: 600; padding: 6px 12px; }
 .td-t span { display: block; font-size: 14.5px; color: #000; line-height: 1.35; word-break: break-word; }
 .td-t small { display: block; font-size: 11.5px; color: #8e8e93; margin-top: 1px; }
 .td-row.done .td-t span { color: #8e8e93; }

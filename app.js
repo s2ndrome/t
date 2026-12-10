@@ -4783,7 +4783,7 @@
             var w = tdWho(x), meta = x.done ? whenShort(x.done_at) + ' 완료' : (x.by && x.by !== w ? nm(x.by) + '이(가) 적어 줌' : '');
             if (x.done && tdShowDone) meta = nm(w) + ' · ' + meta;
             return '<div class="td-row' + (x.done ? ' done' : '') + (w === 'ai' ? ' theirs' : '') + '" data-td="' + esc(x.id) + '"><button class="td-ck" aria-label="' + (x.done ? '안 한 걸로' : '완료') + '"></button>' +
-                '<div class="td-t"><span>' + esc(x.text) + '</span>' + (meta ? '<small>' + esc(josa(meta)) + '</small>' : '') + '</div></div>';
+                '<div class="td-t"><span>' + esc(x.text) + '</span>' + (meta ? '<small>' + esc(josa(meta)) + '</small>' : '') + '</div><button class="td-x" aria-label="지우기">' + pg('x') + '</button></div>';
         };
         var today = new Date().toDateString();
         var col = function (k) {
@@ -4800,7 +4800,7 @@
         var html = col('ai') + col('me');
         var old = done.filter(function (x) { return new Date(x.done_at).toDateString() !== today; });
         if (old.length) html += '<button class="td-dh" id="tdDh">지난 완료 ' + old.length + '<i class="' + (tdShowDone ? 'open' : '') + '">' + CHEV + '</i></button>' +
-            (tdShowDone ? '<div class="nt-group td-group">' + old.slice(0, 50).map(row).join('') + '</div>' : '');
+            (tdShowDone ? '<div class="nt-group td-group">' + old.slice(0, 50).map(row).join('') + '</div><button class="td-clr" id="tdClr">지난 완료 모두 지우기</button>' : '');
         $('#todoList').innerHTML = html;
         var open = all.filter(function (x) { return !x.done; }).length;
         $('#tdCount').textContent = open ? open + '개 남음' : '';
@@ -4879,8 +4879,20 @@
     $('#tdAdd').onclick = function () { tdAdding = 'me'; renderTodo(); };
     $('#todoList').addEventListener('click', function (e) {
         var pl = e.target.closest('[data-add]'); if (pl) { tdAdding = pl.dataset.add; renderTodo(); return; }
+        if (e.target.closest('#tdClr')) {
+            if (!confirm('지난 완료 할 일을 모두 지울까요?')) return;
+            var td = new Date().toDateString();
+            todoSave(function (d) { d.todo = (d.todo || []).filter(function (y) { return !y.done || new Date(y.done_at).toDateString() === td; }); });
+            return;
+        }
         var r = e.target.closest('[data-td]'); if (!r) return;
         var id = r.dataset.td, x = (store.todo || []).filter(function (y) { return y.id === id; })[0]; if (!x) return;
+        if (e.target.closest('.td-x')) {
+            if (!confirm('\u2018' + x.text + '\u2019 을(를) 지울까요?')) return;
+            r.style.opacity = '.3';
+            todoSave(function (d) { d.todo = (d.todo || []).filter(function (y) { return y.id !== id; }); });
+            return;
+        }
         if (e.target.closest('.td-ck') && tdWho(x) === 'ai') { toast(josa((C('ai_name') || 'AI') + '이(가) 자기 할 일은 직접 체크해요'), 1800); return; }
         if (e.target.closest('.td-ck')) {
             var v = !x.done, at = stamp();
