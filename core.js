@@ -192,7 +192,11 @@
     async function readText(p) {
         var res = await api('/contents/' + enc(p) + '?ref=' + BRANCH + '&t=' + Date.now(), { raw: true });
         if (res.status === 404) return null;
-        if (!res.ok) throw Object.assign(new Error('GitHub ' + res.status), { status: res.status });
+        if (!res.ok) {                                   // 403 이 권한 문제인지 사용 한도인지 알 수 있게 문구 · 남은 횟수도 붙임
+            var em = ''; try { em = (await res.json()).message || ''; } catch (e) {}
+            if (res.headers.get('x-ratelimit-remaining') === '0' || res.headers.get('retry-after')) em = 'rate limit ' + em;
+            throw Object.assign(new Error('GitHub ' + res.status + ' ' + em), { status: res.status });
+        }
         var j = await res.json();
         if (j.encoding === 'base64' && j.content) return { text: td.decode(unb64(j.content)), sha: j.sha };
         // 1MB 넘는 파일은 내용이 안 옴 → raw 로 다시

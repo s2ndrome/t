@@ -2512,6 +2512,24 @@ def gemini_image(cfg, desc, ref=None, person=True, who=None, look=None):
                     break
             except Exception as e:
                 errors.append(f'{model} {name}: {type(e).__name__}')
+    v = vertex_token() if not os.environ.get('AI_MOCK') else None
+    if v and any('VERTEX' in e and 'HTTP 403' in e for e in errors):   # 버텍스 global 이 결제 · 지역 문제로 막히면 us-central1 의 2.5 이미지로 한 번 더
+        fm = 'gemini-2.5-flash-image'
+        url, head = endpoint('vertex', (v[0], v[1], 'us-central1'), fm)
+        try:
+            req = urllib.request.Request(url, data=json.dumps(body).encode(), method='POST', headers={'Content-Type': 'application/json', **head})
+            with urllib.request.urlopen(req, timeout=180) as r:
+                data = json.loads(r.read())
+            use_note(fm, data.get('usageMetadata'), img=1)
+            for p in ((data.get('candidates') or [{}])[0].get('content') or {}).get('parts') or []:
+                d = p.get('inlineData') or p.get('inline_data')
+                if d and d.get('data'):
+                    return base64.b64decode(d['data']), fm
+            errors.append(f'{fm} VERTEX@us-central1: 그림 없음')
+        except urllib.error.HTTPError as e:
+            errors.append(f'{fm} VERTEX@us-central1: HTTP {e.code}')
+        except Exception as e:
+            errors.append(f'{fm} VERTEX@us-central1: {type(e).__name__}')
     print('[이미지 못 만듦] ' + ' / '.join(errors[-6:]))      # 오류 종류만 (내용 아님)
     for e in errors[-8:]:                                       # 사용량 화면의 빨간 줄로도 (모델 · 오류 종류만)
         m, _, why = e.partition(': ')
