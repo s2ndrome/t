@@ -1775,6 +1775,9 @@ b.fd-tag { cursor: pointer; }
 .dm-m.me.pend .dm-b { opacity: .6; }
 .dm-m.me.fail .dm-b { background: #ffdfe2; color: #b00020; }
 .dm-b img { display: block; max-width: 100%; border-radius: 14px; margin: -4px -8px 4px; }
+.dm-b.pic { padding: 0; background: none !important; width: 62%; max-width: 260px; }
+.dm-b.pic img { width: 100%; height: auto; max-height: none; margin: 0; border-radius: 18px; object-fit: contain; }
+.dm-m.me.pend .dm-b.pic { opacity: .5; }
 .dm-t { flex-basis: 100%; font-size: 11px; color: var(--fd-sub); padding: 2px 4px 0; }
 .dm-m.me .dm-t { text-align: right; }
 .dm-m.you .dm-t { padding-left: 40px; }
