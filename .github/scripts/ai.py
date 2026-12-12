@@ -3420,15 +3420,34 @@ def sb_dm_write(cfg, store, ak, other, thread, start_why=''):
     """디엠 하나 쓰기 → 메시지 목록"""
     nm, how = sb_who(cfg, other)
     nm = names(cfg, nm)
-    lines = '\n'.join((C(cfg, 'ai_name') + '(너)' if d.get('from_acc') != other.get('id') else nm) + ': ' + clip(str(d.get('text') or '(사진)'), 300) for d in thread[-20:])
+    pics, pid = [], {}                           # 상대가 내 마지막 답 뒤로 보낸 사진: 직접 보여 줌 (최근 3장)
+    k = len(thread)
+    while k and thread[k - 1].get('from_acc') == other.get('id'):
+        k -= 1
+    want = [d['image'] for d in thread[k:] if d.get('image')][-3:]
+    if want and sb_key(cfg):
+        try:
+            m_ = sb_call('bot_img', {'k': sb_key(cfg), 'ids': want}) or {}
+            for x in want:
+                v = str(m_.get(x) or '')
+                if v:
+                    pics.append(('image/jpeg', v.split(',', 1)[1] if v.startswith('data:') else v))
+                    pid[x] = len(pics)
+        except Exception as e:
+            print(f'[디엠 사진 못 받음] {type(e).__name__}')
+    ptxt = lambda d: (f"(사진 {pid[d['image']]}번 · 첨부)" if d.get('image') in pid else '(사진)') if d.get('image') else ''
+    lines = '\n'.join((C(cfg, 'ai_name') + '(너)' if d.get('from_acc') != other.get('id') else nm) + ': ' +
+                      clip(' '.join(x for x in (ptxt(d), str(d.get('text') or '')) if x) or '(사진)', 300) for d in thread[-20:])
     rule = (DM_START.replace('{why}', start_why or '') if start_why else DM_RULE).replace('{other}', nm).replace('{other_how}', how)
     t = now()
     prompt = (fix_josa(f"# 지금\n{date_label(t.strftime('%Y-%m-%d'))} {t.strftime('%H:%M')}\n\n") + f"# 기억\n{memory(store)}\n\n" +
-              (f"# 지금까지 디엠 (오래된 것부터)\n{lines}\n\n" if lines else '') + f"# 할 일\n{fix_josa(names(cfg, rule))}\n" + note(cfg))
+              (f"# 지금까지 디엠 (오래된 것부터)\n{lines}\n\n" if lines else '') +
+              (fix_josa(f"# 사진\n{nm}이(가) 디엠으로 보낸 사진 {len(pics)}장을 첨부했어 (순서대로 1번부터). 직접 보고 무엇이 찍혔는지 알아본 뒤 그 내용에 맞게 반응해. 안 보이는 걸 지어내지는 마.\n\n") if pics else '') +
+              f"# 할 일\n{fix_josa(names(cfg, rule))}\n" + note(cfg))
     sp = system_prompt(cfg, scan_text(store, cfg))
     for _ in range(2):
         try:
-            text, _m = gemini(models(cfg, 'light'), sp, prompt, think_level=think(cfg, 'chat'), **gen(cfg, 'chat'))
+            text, _m = gemini(models(cfg, 'light'), sp, prompt, think_level=think(cfg, 'chat'), images=pics or None, **gen(cfg, 'chat'))
         except (SystemExit, Exception) as e:
             print(f'[디엠 못 씀] {type(e).__name__}')
             SPENT.clear()
