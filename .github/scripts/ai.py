@@ -966,6 +966,7 @@ PAY_ON = [True]                 # 아이메시지 테마면 사이트가 nopay �
 STK = re.compile(r'\[\s*이모티콘\s*[:：]\s*([^\]]+?)\s*\]')
 STICKERS = 'data/stickers.json'
 _STK = []
+_STKF = {}
 
 
 def sticker_names():
@@ -975,6 +976,7 @@ def sticker_names():
         except Exception:
             d = {}
         _STK.append([str(x.get('name') or '').strip() for x in (d.get('list') or []) if isinstance(x, dict) and str(x.get('name') or '').strip()])
+        _STKF['main'] = d.get('freq')
     return _STK[0]
 
 
@@ -1036,28 +1038,71 @@ SONG_SHARE_RULE = ('\n- {user}이(가) 보낸 [노래: 제목 - 가수] 는 스�
                    '너도 정말 들려주고 싶은 곡이 생기면 아주 가끔 말풍선 하나를 통째로 [노래: 제목 - 가수] 로 보낼 수 있어 (반드시 실제로 발매된 곡, 다른 글과 섞지 말고).')
 
 
+STK_FREQ = {0: '', 1: '지금 상황 · 기분에 딱 맞을 때 가끔 (진짜 메신저에서 이모티콘 쓰듯, 매 답장마다는 말고).',
+            2: '자주 써. 답장 두세 번에 한 번쯤은 기분에 맞는 이모티콘을 섞어.',
+            3: '아주 자주 써. 거의 매 답장마다 말풍선 하나는 기분에 맞는 이모티콘으로 보내.'}
+STK_ASK = re.compile(r'(이모티콘|이모지|스티커|이모콘|이티콘)')
+STK_GO = re.compile(r'(보내|줘|주라|주세|써|쏴|날려|해\s*봐|골라|올려)')
+STK_SAID = re.compile(r'^\s*[\[(*（]\s*(?:이모티콘|스티커|이모지)[^\])*）]*[\])*）]\s*$')
+
+
+def sticker_freq():
+    sticker_names()
+    try:
+        f = int(_STKF.get('main'))
+    except (TypeError, ValueError):
+        f = 1
+    return max(0, min(3, f))
+
+
 def sticker_rule():
     n = sticker_names()
     if not n:
         return ''
+    f = sticker_freq()
     return ('\n- 이모티콘을 보낼 수 있어: 말풍선 하나를 통째로 [이모티콘: 이름] 으로 써 (다른 글과 한 말풍선에 섞지 말고). '
             f"쓸 수 있는 이름은 이것뿐: {', '.join(n)}. 이름은 정확히 이 중에서만 골라. "
-            '지금 상황 · 기분에 딱 맞을 때 가끔 (진짜 메신저에서 이모티콘 쓰듯, 매 답장마다는 말고). {user}이(가) 보낸 [이모티콘: 이름] 은 그 이름의 이모티콘을 보낸 거야.')
+            + (STK_FREQ[f] + ' ' if f else '평소엔 먼저 보내지 마. ')
+            + '{user}이(가) 이모티콘을 보내 달라고 하면 "보냈어"라고 말만 하지 말고 반드시 [이모티콘: 이름] 말풍선을 실제로 보내. '
+            '{user}이(가) 보낸 [이모티콘: 이름] 은 그 이름의 이모티콘을 보낸 거야.')
 
 
-def stk_keep(parts):
-    """없는 이름의 이모티콘은 빼고, 이름 표기를 맞춤"""
+def stk_pick(name, ask=''):
+    """이름이 조금 달라도 가장 가까운 이모티콘으로 (없으면 부탁한 글 속 이름 → 아무거나)"""
     n = sticker_names()
-    norm = lambda s: re.sub(r'\s+', '', s).lower()
+    if not n:
+        return None
+    norm = lambda s: re.sub(r'\s+', '', s or '').lower()
+    k = norm(name)
+    hit = next((x for x in n if norm(x) == k), None) if k else None
+    if not hit and k:
+        hit = next((x for x in n if norm(x) in k or k in norm(x)), None)
+    if not hit and k:
+        sc = max(((len(set(k) & set(norm(x))) / max(len(set(norm(x))), 1), x) for x in n), default=(0, None))
+        hit = sc[1] if sc[0] >= 0.5 else None
+    if not hit and ask:
+        hit = next((x for x in n if norm(x) in norm(ask)), None)
+    return hit or random.choice(n)
+
+
+def stk_keep(parts, ask=''):
+    """이모티콘 말풍선을 실제로 보낼 수 있게 맞춤 + 보내 달라 했는데 말로만 보냈다고 하면 진짜 보냄"""
+    n = sticker_names()
+    ask = STK.sub('', ask or '')
+    asked = bool(n and STK_ASK.search(ask) and STK_GO.search(ask))
+    if not asked and not sticker_freq():
+        n = []                                  # 빈도 '안 씀' → 부탁할 때만
     out = []
     for p in parts:
         m = STK.fullmatch(p.strip())
-        if m:
-            hit = next((x for x in n if norm(x) == norm(m.group(1))), None)
+        if m or STK_SAID.fullmatch(p):
+            hit = stk_pick(m.group(1) if m else '', ask) if n else None
             if hit:
                 out.append(f'[이모티콘: {hit}]')
             continue
         out.append(p)
+    if asked and not any(STK.fullmatch(x.strip()) for x in out):
+        out.append(f'[이모티콘: {stk_pick("", ask)}]')
     return out
 
 
@@ -1524,7 +1569,7 @@ def make_chat(store, cfg):
     fcmd = [(k, x) for k, x in fcmd if not (k == '댓글' and '|' in str(x or ''))]
     text = re.sub(r'\n{2,}', '\n', INSTA_CMD.sub('', FEED_CMD.sub('', text))).strip()
     at = stamp()
-    rows = [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model} for b in stk_keep(bubbles(cfg, text))] if text or not rx else []
+    rows = [{'id': new_id('a'), 'from': 'ai', 'text': b, 'at': at, 'model': model} for b in stk_keep(bubbles(cfg, text), ' '.join(str(r.get('text') or '') for r in pending))] if text or not rx else []
     patch = {'chat': add_translation(cfg, rows) if rows else [],
              'answered_upto': max(r['at'] for r in pending)}
     mine_tr = translate_mine(cfg, pending)

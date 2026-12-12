@@ -5,7 +5,7 @@
     var RE = /^\[\s*이모티콘\s*[:：]\s*([^\]]+?)\s*\]$/;
     var MAX = 320;
     var P = function () { return (opt.path && opt.path()) || 'data/stickers.json'; };   // cotalk: 캐릭터마다 따로
-    var list = [], opt = {}, ready = null;
+    var list = [], opt = {}, ready = null, freq = 1;
     var $ = function (s, r) { return (r || document).querySelector(s); };
     var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
     var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
@@ -20,6 +20,7 @@
         list = []; renderGrid(); renderList();
         ready = Core.readJSON(P(), { list: [] }).then(function (r) {
             list = ((r.data || {}).list || []).filter(function (x) { return x && x.path; });
+            var f = parseInt((r.data || {}).freq, 10); freq = isNaN(f) ? 1 : f; var fs = $('#stkFreq'); if (fs) fs.value = String(freq);
             renderGrid(); renderList();
             return list;
         }).catch(function () { return list; });
@@ -27,7 +28,7 @@
     }
     function persist() {
         var snap = list.map(function (x) { return { id: x.id, name: x.name, path: x.path }; });
-        return Core.modifyJSON(P(), { list: [] }, function (d) { d.list = snap; return d; }, '이모티콘');
+        return Core.modifyJSON(P(), { list: [] }, function (d) { d.list = snap; d.freq = freq; return d; }, '이모티콘');
     }
     function url(s) { return Core.mediaURL(s.path, 'image/png'); }
 
@@ -54,6 +55,9 @@
     function card() {
         return '<details class="card" id="stkCard"><summary>이모티콘<span class="sum-sub">내가 올린 이모티콘 · 이름</span></summary>' +
             '<p class="desc">투명 배경 PNG를 올리고 <b>기쁨 · 분노 · 졸림</b>처럼 상황이나 기분으로 이름을 붙여요. 채팅창 😊 버튼으로 보낼 수 있고, 캐릭터도 이름을 보고 상황에 맞춰 가끔 보내요. ' + (opt.scope || '') + '바로 저장돼요.</p>' +
+            '<label class="stk-freq">캐릭터가 이모티콘 쓰는 빈도 <select id="stkFreq">' +
+            [['0', '안 씀 (보내 달라고 할 때만)'], ['1', '가끔'], ['2', '자주'], ['3', '아주 자주']].map(function (o) { return '<option value="' + o[0] + '"' + (String(freq) === o[0] ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') +
+            '</select></label>' +
             '<div class="stk-list" id="stkList"></div>' +
             '<button type="button" class="btn small" id="stkAdd">+ 이모티콘 올리기</button>' +
             '<input type="file" id="stkIn" accept="image/png,image/webp,image/gif,image/*" multiple hidden></details>';
@@ -76,6 +80,7 @@
         box.dataset.bound = '1';
         renderList();
         $('#stkAdd').onclick = function () { $('#stkIn').click(); };
+        var fsel = $('#stkFreq'); if (fsel) { fsel.value = String(freq); fsel.onchange = function () { freq = +this.value; Promise.resolve(ready).then(persist).then(function () { say('저장했어요'); }).catch(fail); }; }
         $('#stkIn').onchange = function () { var fs = Array.prototype.slice.call(this.files); this.value = ''; if (fs.length) add(fs); };
         box.addEventListener('input', function (e) {
             if (!e.target.classList.contains('stk-name')) return;
