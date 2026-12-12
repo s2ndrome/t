@@ -3777,7 +3777,7 @@
             var me = d.from_acc === pg.me, nx = t.l[i + 1], tail = !nx || nx.from_acc !== d.from_acc;
             h += '<div class="dm-m ' + (me ? 'me' : 'you') + (tail ? ' tail' : '') + (d.pend ? ' pend' : '') + (d.fail ? ' fail' : '') + '">' +
                 (!me ? (tail ? dmAv(p, 'dm-mav') : '<span class="dm-mav"></span>') : '') +
-                '<span class="dm-b' + (d.image && !d.text ? ' pic' : '') + '">' + (d.image ? '<img data-fenc="' + esc((d.mine ? (shareCfg().id || '') : p.fid) + '|sb:' + d.image) + '" alt="">' : '') + (d.text ? esc(d.text) : '') + '</span>' +
+                '<span class="dm-b' + (d.image && !d.text ? ' dmph' : '') + '">' + (d.image ? '<img data-fenc="' + esc((d.mine ? (shareCfg().id || '') : p.fid) + '|sb:' + d.image) + '" alt="">' : '') + (d.text ? esc(d.text) : '') + '</span>' +
                 (tail ? '<small class="dm-t">' + (d.fail ? '못 보냄' : d.pend ? '보내는 중' : esc(dmWhen(dmAt(d)))) + '</small>' : '') + '</div>';
         });
         h += '</div>';
