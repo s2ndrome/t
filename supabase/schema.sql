@@ -267,8 +267,13 @@ begin
     order by d.created_at desc limit 400),
   ps as (
     select p.* from posts p where post_vis(o, p.id)
-      and (p.created_at > since or exists (select 1 from comments c where c.post = p.id and c.created_at > since))
-    order by p.created_at desc limit 150),
+      and p.id in (                                  -- 최신 150개 + 내 게시물 전부(300까지) + 계정마다 최근 12개 (오래된 내 글 · 프로필이 안 비게)
+        (select x.id from posts x where post_vis(o, x.id)
+           and (x.created_at > since or exists (select 1 from comments c where c.post = x.id and c.created_at > since))
+         order by x.created_at desc limit 150)
+        union (select x.id from posts x where x.owner = o order by x.created_at desc limit 300)
+        union (select z.id from (select x.id, row_number() over (partition by x.account order by x.created_at desc) rn from posts x) z where z.rn <= 12))
+    order by p.created_at desc limit 700),
   ppl as (
     select a.* from accounts a where a.owner <> o and (a.owner = any(r)
       or a.id in (select follower from fol union select followee from fol union select from_acc from dm union select to_acc from dm

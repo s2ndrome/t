@@ -3140,7 +3140,8 @@
     function sbE(code, st) { var e = new Error('feed server ' + code); e.code = code; e.status = st; return e; }
     function sbBack() { return location.origin + location.pathname; }
     function sbLogin(pv) { location.href = SB_URL + '/auth/v1/authorize?provider=' + (pv || 'github') + '&redirect_to=' + encodeURIComponent(sbBack()); }
-    function sbSetTok(j) { sbSave({ at: j.access_token, rt: j.refresh_token, exp: Date.now() + (+j.expires_in || 3600) * 1000 }); }
+    function sbUsed() { if (!C('sb_used') && cfgReady()) cfgSet(function (d) { d.sb_used = true; }).catch(function () {}); }   // 공용 서버를 쓴 적 있음 (다시 설치해서 로그인이 풀리면 알려 주려고)
+    function sbSetTok(j) { setTimeout(sbUsed, 3000); sbSave({ at: j.access_token, rt: j.refresh_token, exp: Date.now() + (+j.expires_in || 3600) * 1000 }); }
     async function sbAuth(path, body) {        // 이메일 로그인: 메일 보내기 (/otp) · 받은 코드 확인 (/verify)
         var r = await fetch(SB_URL + '/auth/v1/' + path, { method: 'POST', headers: { apikey: SB_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
         var t = await r.text(), j = null; try { j = t ? JSON.parse(t) : null; } catch (e) {}
@@ -3780,7 +3781,7 @@
                 (tail ? '<small class="dm-t">' + (d.fail ? '못 보냄' : d.pend ? '보내는 중' : esc(dmWhen(dmAt(d)))) + '</small>' : '') + '</div>';
         });
         h += '</div>';
-        if (t.user) h += '<div class="dm-bar"><textarea id="dmIn" rows="1" maxlength="2000" placeholder="메시지 보내기…"></textarea><button type="button" id="dmGo" aria-label="보내기">' + fi('send') + '</button></div>';
+        if (t.user) h += '<div class="dm-bar"><label class="dm-pic" aria-label="사진 보내기">' + fi('cam') + '<input type="file" id="dmPic" accept="image/*" hidden></label><textarea id="dmIn" rows="1" maxlength="2000" placeholder="메시지 보내기…"></textarea><button type="button" id="dmGo" aria-label="보내기">' + fi('send') + '</button></div>';
         else h += '<div class="dm-ro"><span>' + fi('spark') + '</span><p><b>' + esc(my.name || my.handle) + ' 계정의 디엠이에요</b><small>캐릭터가 알아서 답해요. 지금 답하게 하려면 옆 버튼</small></p><button type="button" class="dm-pill" id="dmAsk">' + (dmBusy ? '쓰는 중…' : '지금 답장하게 하기') + '</button></div>';
         var had = document.activeElement && document.activeElement.id === 'dmIn';
         var stick = dmLastK !== k || box.scrollHeight - box.scrollTop - box.clientHeight < 120, keepY = box.scrollTop; dmLastK = k;
@@ -3795,16 +3796,34 @@
             inp.value = dmDraft[k] || ''; fit(); if (had) inp.focus();
             inp.oninput = function () { dmDraft[k] = inp.value; fit(); };     // 엔터는 줄바꿈, 보내기는 버튼으로만
             $('#dmGo').onclick = function () { var v = inp.value.trim(); if (!v) return; dmDraft[k] = ''; inp.value = ''; fit(); dmSend(pg.me, pg.to, v); };
+            $('#dmPic').onchange = async function () {            // 사진 보내기 (JPEG 로 줄여서 공용 서버에)
+                var f = this.files && this.files[0]; this.value = ''; if (!f) return;
+                toast('사진 보내는 중…', 1500);
+                var b = await fileB64(f); if (!b) { toast('사진을 못 읽었어요', 2000); return; }
+                dmSend(pg.me, pg.to, '', b);
+            };
         }
         var ask = $('#dmAsk'); if (ask) ask.onclick = function () { if (!dmBusy) dmAi({}); };
     }
-    async function dmSend(me, to, text) {
+    async function fileB64(f) {      // 고른 사진 → 1MB 아래 JPEG base64
+        try {
+            var bm = await createImageBitmap(f), sc = Math.min(1, 1440 / Math.max(bm.width, bm.height));
+            var cv = document.createElement('canvas'); cv.width = Math.round(bm.width * sc); cv.height = Math.round(bm.height * sc);
+            cv.getContext('2d').drawImage(bm, 0, 0, cv.width, cv.height);
+            for (var q = .86; q > .3; q -= .12) {
+                var bl = await new Promise(function (ok) { cv.toBlob(ok, 'image/jpeg', q); });
+                if (bl && bl.size <= 1000000) return Core.b64(new Uint8Array(await bl.arrayBuffer()));
+            }
+        } catch (e) {}
+        return '';
+    }
+    async function dmSend(me, to, text, image) {
         var my = dmMine()[me]; if (!my) return;
         var lid = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-        var d = { id: lid, lid: lid, from_acc: me, to_acc: to, text: text, created_at: new Date().toISOString(), mine: true, pend: 1 };
+        var d = { id: lid, lid: lid, from_acc: me, to_acc: to, text: text || (image ? '(사진 보내는 중…)' : ''), created_at: new Date().toISOString(), mine: true, pend: 1 };
         dmLocal.push(d); if (tab === 'feed') renderFeed();
         try {
-            var r = await sbRpc('zz_act', { acts: [{ t: 'dm', ckey: my.ckey, to: to, text: text, lid: lid, at: stamp() }] });
+            var r = await sbRpc('zz_act', { acts: [Object.assign({ t: 'dm', ckey: my.ckey, to: to, text: text || '', lid: lid, at: stamp() }, image ? { image: image } : {})] });
             if (r && r[0] && r[0].error) throw Object.assign(new Error('dm'), { code: 'dm' });
             d.pend = 0;
         } catch (e) { d.pend = 0; d.fail = 1; toast('못 보냈어요. 잠시 뒤 다시 해 주세요', 2000); if (tab === 'feed') renderFeed(); return; }
@@ -6013,6 +6032,25 @@
         var sub = null; try { sub = await (await navigator.serviceWorker.ready).pushManager.getSubscription(); } catch (e) {}
         el.textContent = Notification.permission === 'denied' ? '차단됨 (기기 설정에서 허용)' : sub ? '켜짐' : '꺼짐';
     }
+    async function backCheck() {           // 앱을 지웠다 다시 깔면 이 기기의 알림 · 공용 서버 로그인이 풀림 → 다시 켜라고 알려 줌
+        if (!cfgReady()) return;
+        var k = 'back_ck:' + Core.repo(), last = 0; try { last = +localStorage.getItem(k) || 0; } catch (e) {}
+        if (Date.now() - last < 3 * 86400000) return;
+        var needSb = C('sb_used') && !sbOn(), needPush = false;
+        var app = (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone;
+        if (app && 'PushManager' in window && window.Notification && Notification.permission !== 'denied') {
+            try { needPush = !(await (await navigator.serviceWorker.ready).pushManager.getSubscription()); } catch (e) {}
+        }
+        if (!needSb && !needPush) return;
+        try { localStorage.setItem(k, String(Date.now())); } catch (e) {}
+        sheet('다시 켜 주세요', '<p class="desc">이 기기에서 꺼져 있는 게 있어요. 앱을 지웠다 다시 깔면 기기에 저장된 알림 · 로그인이 풀려요. 대화 · 기억은 그대로예요.</p>' +
+            (needPush ? '<div class="btns"><button type="button" class="btn primary" id="bkPush">알림 다시 켜기</button></div>' : '') +
+            (needSb ? '<p class="desc">공용 서버(인스타 친구 · 디엠) 로그인이 풀렸어요. 전에 쓰던 방법으로 다시 로그인하면 친구가 그대로 돌아와요.</p><div class="btns"><button type="button" class="btn" id="bkGh">GitHub로 로그인</button><button type="button" class="btn" id="bkKk">카카오로 로그인</button></div>' : ''));
+        var b = $('#bkPush'); if (b) b.onclick = function () { $('#sheet').hidden = true; pushOn(); };
+        b = $('#bkGh'); if (b) b.onclick = function () { sbLogin('github'); };
+        b = $('#bkKk'); if (b) b.onclick = function () { sbLogin('kakao'); };
+    }
+    setTimeout(function () { backCheck().catch(function () {}); }, 9000);
     async function pushOn(quiet) {
         if (!pushReady()) return toast(/iPhone|iPad/.test(navigator.userAgent) ? '사파리 공유 → 홈 화면에 추가한 앱에서 켜 주세요' : '이 브라우저는 알림을 못 받아요', 3500);
         var perm = await Notification.requestPermission();          // 버튼 누른 직후에 바로 물어야 함 (아이폰)
