@@ -1630,14 +1630,21 @@ def RPC(cfg, k, d=''):
     return str(((cfg.get('rp') or {}).get(k)) or d).strip()
 
 
-def recent_rp(store, cfg, n=3):
-    """카톡에서: 최근에 직접 만났던 장면 (며칠 안이면)"""
-    cut = (now() - timedelta(days=float(C(cfg, 'history_days')))).isoformat()
-    rows = [r for r in store.get('rp') or [] if r['at'] >= cut][-n:]
+def recent_rp(store, cfg, n=10):
+    """카톡에서: 최근에 직접 만났던 장면 (며칠 안이면) · 언제 헤어졌는지 · 카톡과 이어지게"""
+    cut = (now() - timedelta(days=max(float(C(cfg, 'history_days')), 3))).isoformat()
+    rows = [r for r in store.get('rp') or [] if r.get('at', '') >= cut and r.get('text')][-n:]
     if not rows:
         return ''
-    body = '\n'.join(f"{who(cfg, r)}: {clip(r.get('text'), 300)}" for r in rows)
-    return f"# 최근에 직접 만났을 때 (카톡 말고 실제로 있었던 일)\n{body}\n\n"
+    body = '\n'.join(f"{who(cfg, r)}: {clip(r.get('text'), 600)}" for r in rows)
+    try:
+        h = (now() - datetime.fromisoformat(rows[-1]['at'])).total_seconds() / 3600
+        when = '방금 전' if h < 1 else f'{int(h)}시간 전' if h < 24 else f'{int(h // 24)}일 전'
+    except Exception:
+        when = '최근'
+    return (f"# 최근에 직접 만났을 때 (카톡 말고 실제로 있었던 일 · 마지막 장면은 {when})\n{body}\n"
+            "- 위 일은 둘이 진짜로 만나서 겪은 일이야. 카톡에서도 기억하고 있어: 헤어진 뒤라면 잘 들어갔는지 · 그때 얘기 · 여운 같은 걸 자연스럽게 이어가고, "
+            "처음 듣는 것처럼 굴거나 모순되는 말은 하지 마. 장면을 그대로 되풀이하지는 말고.\n\n")
 
 
 def rp_turns(store, cfg):
@@ -1910,7 +1917,7 @@ def make_nudge(store, cfg, decided=False):
     if str(C(cfg, 'call_ai')) != 'off':
         rule += '\n' + CALL_RULE
     prompt = (fix_josa(f"지금은 {date_label(day)} {t.strftime('%H:%M')}. {situation}\n\n") + weather_block(cfg) + couple_block(store, cfg) + todo_block(store, cfg) + feed_block(store, cfg) + dm_block(store, cfg) +
-              f"# 기억\n{memory(store)}\n\n# 마지막 대화\n{history(store, cfg)}\n\n"
+              f"# 기억\n{memory(store)}\n\n" + recent_rp(store, cfg) + f"# 마지막 대화\n{history(store, cfg)}\n\n"
               f"# 쓰는 법\n{names(cfg, rule)}\n"
               f"- 말풍선마다 줄을 바꿔. 메시지 본문만. 이번엔 말풍선 {random.choice([1, 1, 2, 2, 3])}개 정도.\n"
               f"{REPLY_RULE}"
