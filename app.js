@@ -3708,7 +3708,12 @@
     var dmReadSent = {};
     function dmMine() { var m = {}; ((sbSt || {}).accounts || []).forEach(function (a) { var lk = sbLk(a.ckey); if (lk) m[a.id] = { id: a.id, lk: lk, ckey: a.ckey, handle: a.handle, name: a.name }; }); return m; }
     var dmExtra = {};             // 검색으로 고른 사람 (아직 서버 목록에 없을 수 있음)
-    function dmPpl() { var m = Object.assign({}, dmExtra); ((sbSt || {}).people || []).forEach(function (p) { m[p.id] = p; }); return m; }
+    function dmPpl() {          // 디엠 상대: 서버 사람들 + 다른 사이트(zzunsta · t)의 내 계정 (내 캐릭터 ↔ 내 쭌스타 계정 디엠도 보이게)
+        var m = Object.assign({}, dmExtra), st = sbSt || {}, SELF = 'self' + String(st.me || 'x').replace(/[^a-z0-9]/gi, '');
+        (st.accounts || []).forEach(function (a) { if (!sbLk(a.ckey)) m[a.id] = Object.assign({}, a, { fid: SELF, see: true, seesme: true, own: 1 }); });
+        (st.people || []).forEach(function (p) { m[p.id] = p; });
+        return m;
+    }
     function dmPk(p) { return p && sbAlias[p.id] ? 'f.' + p.fid + '.' + sbAlias[p.id] : ''; }
     function dmMeAcc() { var ck = sbCk(dmMeLk()), a = ((sbSt || {}).accounts || []).filter(function (x) { return x.ckey === ck; })[0]; return a ? a.id : ''; }
     function dmAt(d) { return String(d.created_at || ''); }
@@ -3765,7 +3770,10 @@
             return;
         }
         var k = pg.me + ':' + pg.to, mine = dmMine(), ppl = dmPpl(), p = ppl[pg.to], my = mine[pg.me];
-        if (!p || !my) { feedPage = null; feedStack = []; renderFeed(); return; }
+        if (p && my) { pg._p = p; pg._my = my; }               // 서버를 다시 받는 중 잠깐 비어도 튕기지 않게: 처음 연 상대를 기억
+        else if (pg._p && pg._my) { p = pg._p; my = pg._my; }
+        else if (!sbSt) { top.innerHTML = '<button type="button" class="fd-hb" data-back="1" aria-label="뒤로">' + fi('back') + '</button><b class="fd-title">메시지</b><span class="fd-hb"></span>'; box.innerHTML = '<div class="fd-busy"><span class="dots"><i></i><i></i><i></i></span>불러오는 중…</div>'; return; }
+        else { feedPage = null; feedStack = []; renderFeed(); toast('이 대화를 열 수 없어요', 1800); return; }
         var t = all.filter(function (x) { return x.k === k; })[0] || { l: [], user: dmIsUser(my.lk) };
         var pk = dmPk(p);
         top.innerHTML = '<button type="button" class="fd-hb" data-back="1" aria-label="뒤로">' + fi('back') + '</button>' +

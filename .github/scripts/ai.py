@@ -3041,6 +3041,15 @@ def sb_tag(cfg):
     return t or 'site'
 
 
+def sb_why(e):
+    """서버 오류 → 짧은 원인 코드만 (내용은 안 찍음)"""
+    try:
+        d = json.loads(e.read().decode() or '{}')
+        return str(d.get('code') or '')[:12] + (' bad-key' if 'bad key' in str(d.get('message') or '') else '')
+    except Exception:
+        return ''
+
+
 def sb_call(fn, body):
     req = urllib.request.Request(SB_URL + '/rest/v1/rpc/' + fn, data=json.dumps(body).encode(), method='POST',
                                  headers={'apikey': SB_KEY, 'Content-Type': 'application/json', 'User-Agent': 'feed-bot'})
@@ -3149,7 +3158,7 @@ def sb_state(cfg, force=False):
         try:
             _SB['st'] = sb_call('bot_state', {'k': sb_key(cfg), 'since': stamp(now() - timedelta(days=4))})
         except Exception as e:
-            print(f'[피드 서버 못 읽음] {type(e).__name__}')
+            print(f'[피드 서버 못 읽음] {type(e).__name__} {getattr(e, "code", "")} {sb_why(e)}')
             _SB['st'] = None
     return _SB['st']
 
