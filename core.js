@@ -170,6 +170,48 @@
     }
 
     // ---------------------------------------------------------------- GitHub API
+    // GitHub 사용량 기록 (이 기기 · t 와 cotalk 같이): 5분 칸마다 종류별 횟수 + 마지막 남은 횟수 · 풀리는 시각. 숫자만 저장
+    var USE_K = 'gh_use_v1';
+    function useKind(p, m) {
+        if (/\/dispatches$/.test(p)) return 'AI 실행';
+        if (/\/actions\/runs/.test(p) || /\/runs\?/.test(p)) return 'AI 끝났는지 확인';
+        if (/^\/contents\//.test(p)) {
+            var f = p.replace(/^\/contents\//, '').split('?')[0].split('/'), nm = f[0] === 'data' ? f.slice(1, 3).join('/') : f[0];
+            nm = nm.replace(/\.(json|enc|txt)$/, '').replace(/[0-9a-f]{8,}/g, '…');
+            return (m && m !== 'GET' ? '저장 ' : '읽기 ') + nm;
+        }
+        if (/^@other/.test(p)) return '친구 파일 (API)';
+        return '기타 ' + p.split('?')[0].split('/').slice(0, 3).join('/');
+    }
+    function useLog(p, m, res, free) {
+        try {
+            var d = JSON.parse(localStorage.getItem(USE_K) || '{}'), slot = Math.floor(Date.now() / 300000), k = REPO + ' · ' + useKind(p, m);
+            d.s = d.s || {}; if (!free) { d.s[slot] = d.s[slot] || {}; d.s[slot][k] = (d.s[slot][k] || 0) + 1; }
+            Object.keys(d.s).forEach(function (x) { if (+x < slot - 12) delete d.s[x]; });
+            if (res && res.headers) {
+                var rem = res.headers.get('x-ratelimit-remaining'), rs = res.headers.get('x-ratelimit-reset');
+                if (rem !== null) { d.rem = +rem; d.lim = +(res.headers.get('x-ratelimit-limit') || 0); d.at = Date.now(); }
+                if (rs) d.reset = +rs * 1000;
+            }
+            localStorage.setItem(USE_K, JSON.stringify(d));
+        } catch (e) {}
+    }
+    function ghUse() {      // { rem, lim, reset(ms), top: [[종류, 횟수]…] (최근 1시간 · 이 기기) }
+        var d = {}; try { d = JSON.parse(localStorage.getItem(USE_K) || '{}'); } catch (e) {}
+        var sum = {}, slot = Math.floor(Date.now() / 300000);
+        Object.keys(d.s || {}).forEach(function (x) { if (+x >= slot - 12) Object.keys(d.s[x]).forEach(function (k) { sum[k] = (sum[k] || 0) + d.s[x][k]; }); });
+        var top = Object.keys(sum).map(function (k) { return [k, sum[k]]; }).sort(function (a, b) { return b[1] - a[1]; });
+        return { rem: d.rem, lim: d.lim, at: d.at, reset: d.reset, total: top.reduce(function (a, x) { return a + x[1]; }, 0), top: top };
+    }
+    function rateMsg() {    // 한도에 걸렸을 때: 언제 풀리는지 + 이 기기에서 많이 쓴 것
+        var u = ghUse(), when = '';
+        if (u.reset && u.reset > Date.now()) { var d = new Date(u.reset), h = d.getHours(); when = ' ' + (h < 12 ? '오전 ' : '오후 ') + ((h % 12) || 12) + ':' + String(d.getMinutes()).padStart(2, '0') + '에 풀려요.'; }
+        var top = u.top.slice(0, 3).map(function (x) { return x[0] + ' ' + x[1] + '번'; }).join(', ');
+        return 'GitHub 사용 한도(1시간 ' + (u.lim || 5000) + '번)를 다 썼어요.' + (when || ' 잠시 뒤 다시 해 주세요.') + (top ? '\n최근 1시간 이 기기에서 ' + u.total + '번: ' + top : '');
+    }
+    function ghLow() {      // 남은 횟수가 적으면 뒤에서 도는 확인을 줄임
+        var u = ghUse(); return u.rem !== undefined && u.rem < 300 && Date.now() - (u.at || 0) < 3600000 && (!u.reset || u.reset > Date.now());
+    }
     async function api(p, opts) {
         opts = opts || {};
         if (!token()) throw Object.assign(new Error('GitHub 토큰을 먼저 넣어 주세요.'), { code: 'notoken' });
@@ -179,6 +221,7 @@
                 'X-GitHub-Api-Version': '2022-11-28' }, opts.body ? { 'Content-Type': 'application/json' } : {}, opts.headers || {}),
             body: opts.body ? JSON.stringify(opts.body) : undefined
         });
+        useLog(p, opts.method || 'GET', res, res.status === 304);     // 304(안 바뀜)는 한도에 안 세서 횟수엔 안 넣음
         if (opts.raw) return res;
         if (!res.ok) {
             var msg = ''; try { msg = (await res.json()).message || ''; } catch (e) {}
@@ -297,7 +340,7 @@
             id = d && d.workflow_run_id;
             var run = null, again = false;
             for (var i = 0; i < 70; i++) {                     // 최대 약 10분 (앞에 다른 실행이 밀려 있어도)
-                await new Promise(function (r) { setTimeout(r, i < 3 ? 5000 : 9000); });
+                await new Promise(function (r) { setTimeout(r, i < 3 ? 5000 : ghLow() ? 20000 : 10000); });
                 run = null;
                 try {
                     run = id ? await api('/actions/runs/' + id)
@@ -368,6 +411,7 @@
             if (token()) {
                 var r = await fetch(API + repo + '/contents/' + enc(p) + '?ref=' + encodeURIComponent(branch) + '&t=' + Date.now(), {
                     cache: 'no-store', headers: { Authorization: 'Bearer ' + token(), Accept: 'application/vnd.github.raw', 'X-GitHub-Api-Version': '2022-11-28' } });
+                useLog('@other', 'GET', r);
                 if (r.ok) return await r.text();
                 if (r.status === 404) return null;
             }
@@ -376,6 +420,7 @@
     }
 
     g.Core = {
+        ghUse: ghUse, ghLow: ghLow, rateMsg: rateMsg,
         sealWith: sealWith, unsealWith: unsealWith, putFile: putFile, listDir: listDir, readOther: readOther, readText: readText, branch: function () { return BRANCH; },
         repo: function () { return OWNER + '/' + REPO; },
         ls: ls, restoreAuth: restoreAuth, idbPut: function (k, v) { return idb('readwrite', function (st) { return v ? st.put(v, k) : st.delete(k); }); },

@@ -1895,3 +1895,5 @@ b.fd-tag { cursor: pointer; }
 
 .stk-freq { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 4px 0 10px; font-size: 14px; }
 .stk-freq select { font: inherit; font-size: 14px; padding: 6px 10px; border-radius: 10px; border: 1px solid rgba(0,0,0,.15); background: #fff; color: inherit; }
+
+.toast { white-space: pre-line; }

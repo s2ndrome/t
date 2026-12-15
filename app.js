@@ -91,13 +91,14 @@
 
     var toastT;
     function toast(msg, ms) {
+        if (String(msg || '').length > 60) ms = Math.max(ms || 0, 7000);      // 긴 안내는 읽을 시간 있게
         var t = $('#toast'); t.textContent = msg; t.hidden = false;
         clearTimeout(toastT); toastT = setTimeout(function () { t.hidden = true; }, ms || 2000);
     }
     function errMsg(e) {
         if (e && (e.code === 'notoken' || e.code === 'nokey' || e.code === 'badkey')) return e.message;
         var m = String((e && e.message) || '');
-        if (e && e.status === 403 && /rate limit/i.test(m)) return 'GitHub 사용 한도에 잠깐 걸렸어요. 몇 분 뒤 다시 해 주세요. (403)';
+        if (e && (e.status === 403 || e.status === 429) && /rate limit/i.test(m)) return Core.rateMsg();
         if (e && e.status === 401) return '토큰이 만료됐거나 지워졌어요. 설정 → 토큰 바꾸기로 새 토큰을 넣어 주세요. (401)';
         if (e && (e.status === 403 || e.status === 404)) return '토큰 권한(Contents·Actions 읽기/쓰기)을 확인해 주세요. (' + m.replace(/^GitHub /, '').slice(0, 80) + ')';
         return (e && e.message) || '문제가 생겼어요.';
