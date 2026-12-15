@@ -2981,6 +2981,14 @@ def unseal_with(k, text: str) -> bytes:
     return _key(k).decrypt(raw[:12], raw[12:], None)
 
 
+def fcmt_lv(cfg):
+    """남의 게시물에 댓글 다는 빈도 (설정 · 기본 보통)"""
+    try:
+        return max(0, min(3, int(share_cfg(cfg).get('fc', 2))))
+    except (TypeError, ValueError):
+        return 2
+
+
 def share_cfg(cfg):
     x = cfg.get('feed_share')
     return x if isinstance(x, dict) else {}
@@ -3651,22 +3659,25 @@ def friend_pending(store, cfg, fdata, rec=None, aks=('ai',)):
                     if ok(c) and c.get('by') not in aks and not is_bot(c.get('by')) and rx.search(str(c.get('text') or '')):
                         out.setdefault(('tag', fid, q['id'], k_), (q, []))[1].append(c)
     nf = 0
-    for fid, d in fdata.items():                   # ⑤ 친분도가 있는 친구 · 캐릭터의 새 게시물 → 먼저 마음 · 가끔 댓글 (친분도 ↑ → 자주)
+    lv = fcmt_lv(cfg)                              # 남의 게시물 댓글 빈도 (0 안 함 · 1 가끔 · 2 보통 · 3 자주)
+    for fid, d in (fdata.items() if lv else ()):   # ⑤ 친분도가 있는 친구 · 캐릭터의 새 게시물 → 먼저 마음 · 가끔 댓글 (친분도 ↑ → 자주)
         if d.get('self'):
             continue
         for q in (d.get('posts') or [])[-20:]:
             sw = same_w(q.get('by'))
-            if nf >= (4 if sw else 2) or ('fpost:' + str(q.get('id'))) in done or at_ts(q.get('at')) <= max(at_ts(cut), at_ts(stamp(now() - timedelta(days=1)))):
+            if nf >= ({1: 2, 2: 4, 3: 6}[lv] if sw else {1: 1, 2: 2, 3: 4}[lv]) or ('fpost:' + str(q.get('id'))) in done or at_ts(q.get('at')) <= max(at_ts(cut), at_ts(stamp(now() - timedelta(days=1)))):
                 continue
             bp = bond_of(cfg, ((d.get('accounts') or {}).get(q.get('by')) or {}).get('handle'))
             if sw:
                 bp = max(bp or 0, 70)                # 같은 세계관이면 친분도가 없어도 자주 마음 · 댓글
+            if lv >= 3 and (bp is None or bp < 25):
+                bp = 25                              # 자주: 친분도가 없어도 가끔 들름
             if bp is None or bp < 10:
                 continue
             a = next((x for x in acts if x.get('f') == fid and x.get('pid') == q.get('id')), None)
             if a and (a.get('likes') or any(c.get('by') in aks for c in a.get('comments') or [] if isinstance(c, dict))):
                 continue
-            if int(hashlib.md5(str(q.get('id')).encode()).hexdigest(), 16) % 100 >= 20 + 0.7 * bp:
+            if int(hashlib.md5(str(q.get('id')).encode()).hexdigest(), 16) % 100 >= {1: 8 + 0.35 * bp, 2: 20 + 0.7 * bp, 3: 45 + 0.6 * bp}[lv]:
                 continue                           # 이번 글은 그냥 지나감 (친분도가 높을수록 덜 지나침)
             nf += 1
             out.setdefault(('fpost', fid, q['id'], aks[0]), (q, [{'id': 'fpost:' + q['id'], 'by': q.get('by'), 'text': '', 'at': q.get('at'), 'sw': sw}]))
@@ -3728,6 +3739,8 @@ def make_feed_friends(store, cfg, fdata=None, rec=None, aks=('ai',), as_char=Non
         ph = f"(사진: {p['photo']})" if p.get('photo') else ('(사진)' if p.get('img') else '(사진 없음)')
         pc_rule = FRIEND_PC_ALL if share_cfg(cfg0).get('pc') is not False else FRIEND_PC_RULE   # 기본: 전부 답글 · 끄면 끼어들 만할 때만
         rule = names(cfg, TAG_POST_RULE if kind == 'tagp' else TAG_RULE if kind == 'tag' else SELF_POST_RULE if kind == 'post' else FRIEND_POST_RULE if kind == 'fpost' else SELF_RULE if d.get('self') and kind != 'pc' else pc_rule if kind == 'pc' else FRIEND_RULE).replace('{friend}', friend)
+        if kind == 'fpost':
+            rule += {1: '\n- 댓글은 정말 하고 싶은 말이 있을 때만. 대부분은 마음만 눌러.', 3: '\n- 웬만하면 댓글을 1개 남겨 (관계에 맞는 거리감으로).'}.get(fcmt_lv(cfg0), '')
         if kind == 'fpost' and any(c.get('sw') for c in new):
             rule += '\n- 이 사람은 너와 같은 세계관에 사는 사람이야. 마음을 누르고, 세계관 · 관계에 맞는 댓글을 1개 꼭 남겨.'
         prompt = (fix_josa(f"# 지금\n{date_label(t.strftime('%Y-%m-%d'))} {t.strftime('%H:%M')}\n\n") +
