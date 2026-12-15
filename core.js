@@ -210,6 +210,11 @@
         return 'GitHub 사용 한도(1시간 ' + (u.lim || 5000) + '번)를 다 썼어요.' + (when || ' 잠시 뒤 다시 해 주세요.') + (top ? '\n최근 1시간 이 앱(이 기기)에서 ' + u.total + '번: ' + top : '')
             + (u.total < (u.lim || 5000) / 5 ? '\n대부분은 여기 말고 다른 곳(다른 기기 · 다른 브라우저 탭 · 홈 화면의 다른 앱)에서 쓴 거예요.' : '');
     }
+    async function ghRate() {   // 지금 남은 횟수 (이 확인은 한도에 안 셈)
+        var res = await fetch('https://api.github.com/rate_limit', { cache: 'no-store', headers: { Authorization: 'Bearer ' + token(), Accept: 'application/vnd.github+json' } });
+        var j = await res.json(), c = (j.resources || {}).core || j.rate || {};
+        return { limit: c.limit, used: c.used, remaining: c.remaining, reset: (c.reset || 0) * 1000 };
+    }
     function ghLow() {      // 남은 횟수가 적으면 뒤에서 도는 확인을 줄임
         var u = ghUse(); return u.rem !== undefined && u.rem < 300 && Date.now() - (u.at || 0) < 3600000 && (!u.reset || u.reset > Date.now());
     }
@@ -313,20 +318,24 @@
         imgCache[p] = URL.createObjectURL(new Blob([bytes], { type: type || 'application/octet-stream' }));
         return { path: p, url: imgCache[p] };
     }
-    async function mediaURL(p, type) {   // 암호화된 파일 → 재생/표시용 주소
-        if (imgCache[p]) return imgCache[p];
-        var f = await readText(p);
-        if (!f) return '';
-        imgCache[p] = URL.createObjectURL(new Blob([await unseal(f.text)], { type: type || 'application/octet-stream' }));
-        return imgCache[p];
+    var imgMiss = {}, imgWait = {};      // 없는 · 못 읽은 사진은 10분 동안 다시 안 물어봄, 같은 사진을 동시에 두 번 안 읽음 (GitHub 한도 아끼기)
+    function mediaGet(p, type) {
+        if (imgCache[p]) return Promise.resolve(imgCache[p]);
+        if (imgMiss[p] && Date.now() - imgMiss[p] < 600000) return Promise.resolve('');
+        if (imgWait[p]) return imgWait[p];
+        imgWait[p] = (async function () {
+            try {
+                var f = await readText(p);
+                if (!f) { imgMiss[p] = Date.now(); return ''; }
+                imgCache[p] = URL.createObjectURL(new Blob([await unseal(f.text)], { type: type }));
+                return imgCache[p];
+            } catch (e) { imgMiss[p] = Date.now(); throw e; }
+            finally { delete imgWait[p]; }
+        })();
+        return imgWait[p];
     }
-    async function imageURL(p) {         // 암호화된 사진 → 화면에 띄울 주소
-        if (imgCache[p]) return imgCache[p];
-        var f = await readText(p);
-        if (!f) return '';
-        imgCache[p] = URL.createObjectURL(new Blob([await unseal(f.text)], { type: 'image/jpeg' }));
-        return imgCache[p];
-    }
+    async function mediaURL(p, type) { return mediaGet(p, type || 'application/octet-stream'); }   // 암호화된 파일 → 재생/표시용 주소
+    async function imageURL(p) { return mediaGet(p, 'image/jpeg'); }                               // 암호화된 사진 → 화면에 띄울 주소
 
     // ---------------------------------------------------------------- AI 실행 (GitHub Actions)
     // mode: chat | letter | reply | memory. 끝날 때까지 기다림 → 'success' | 'failure' | 'timeout'
@@ -423,7 +432,7 @@
     }
 
     g.Core = {
-        ghUse: ghUse, ghLow: ghLow, rateMsg: rateMsg,
+        ghUse: ghUse, ghLow: ghLow, rateMsg: rateMsg, ghRate: ghRate,
         sealWith: sealWith, unsealWith: unsealWith, putFile: putFile, listDir: listDir, readOther: readOther, readText: readText, branch: function () { return BRANCH; },
         repo: function () { return OWNER + '/' + REPO; },
         ls: ls, restoreAuth: restoreAuth, idbPut: function (k, v) { return idb('readwrite', function (st) { return v ? st.put(v, k) : st.delete(k); }); },
