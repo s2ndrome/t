@@ -1530,6 +1530,7 @@
         }).catch(function () {});
     }
     checkBuild();
+    setInterval(function () { if (!document.hidden) checkBuild(); }, 1800000);      // 오래 켜 둔 탭도 새 버전으로 (예전 코드가 계속 GitHub 를 쓰지 않게)
     // 내 위치 (휴대폰 GPS): 날씨 · 위젯의 거리에 씀. 약 1km 단위로만, 잠가서 저장
     var gpsAt = 0;
     function gpsInfo() {

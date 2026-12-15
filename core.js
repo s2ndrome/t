@@ -207,7 +207,8 @@
         var u = ghUse(), when = '';
         if (u.reset && u.reset > Date.now()) { var d = new Date(u.reset), h = d.getHours(); when = ' ' + (h < 12 ? '오전 ' : '오후 ') + ((h % 12) || 12) + ':' + String(d.getMinutes()).padStart(2, '0') + '에 풀려요.'; }
         var top = u.top.slice(0, 3).map(function (x) { return x[0] + ' ' + x[1] + '번'; }).join(', ');
-        return 'GitHub 사용 한도(1시간 ' + (u.lim || 5000) + '번)를 다 썼어요.' + (when || ' 잠시 뒤 다시 해 주세요.') + (top ? '\n최근 1시간 이 기기에서 ' + u.total + '번: ' + top : '');
+        return 'GitHub 사용 한도(1시간 ' + (u.lim || 5000) + '번)를 다 썼어요.' + (when || ' 잠시 뒤 다시 해 주세요.') + (top ? '\n최근 1시간 이 앱(이 기기)에서 ' + u.total + '번: ' + top : '')
+            + (u.total < (u.lim || 5000) / 5 ? '\n대부분은 여기 말고 다른 곳(다른 기기 · 다른 브라우저 탭 · 홈 화면의 다른 앱)에서 쓴 거예요.' : '');
     }
     function ghLow() {      // 남은 횟수가 적으면 뒤에서 도는 확인을 줄임
         var u = ghUse(); return u.rem !== undefined && u.rem < 300 && Date.now() - (u.at || 0) < 3600000 && (!u.reset || u.reset > Date.now());
@@ -215,6 +216,8 @@
     async function api(p, opts) {
         opts = opts || {};
         if (!token()) throw Object.assign(new Error('GitHub 토큰을 먼저 넣어 주세요.'), { code: 'notoken' });
+        var hu = ghUse(); if (hu.rem === 0 && hu.reset && hu.reset > Date.now() && Date.now() - (hu.at || 0) < 3700000)
+            throw Object.assign(new Error('GitHub 403 rate limit (기다리는 중)'), { status: 403 });
         var res = await fetch(API + OWNER + '/' + REPO + p, {
             method: opts.method || 'GET', cache: 'no-store',
             headers: Object.assign({ Authorization: 'Bearer ' + token(), Accept: 'application/vnd.github+json',
