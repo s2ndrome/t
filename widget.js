@@ -105,11 +105,22 @@ async function askKey(why) {
   a.addAction('저장'); a.addCancelAction('취소');
   if ((await a.present()) === -1) return null;
   const k = a.textFieldValue(0).replace(/\s+/g, '');
-  if (k) Keychain.set(KC, k);
+  if (k) keySave(k);
   return k || null;
 }
+// 열쇠는 키체인 + 이 아이폰 Scriptable 안 숨은 파일 두 곳에 둠 (위젯이 키체인을 못 읽는 때가 있어서)
+const KF = (() => { const l = FileManager.local(); return l.joinPath(l.documentsDirectory(), '.' + KC.replace(/\W/g, '_')); })();
+function keySave(k) {
+  try { Keychain.set(KC, k); } catch (x) {}
+  try { FileManager.local().writeString(KF, k); } catch (x) {}
+}
+function keyDrop() {
+  keyDrop();
+  try { if (FileManager.local().fileExists(KF)) FileManager.local().remove(KF); } catch (x) {}
+}
 async function key() {
-  if (Keychain.contains(KC)) return Keychain.get(KC);
+  try { if (Keychain.contains(KC)) { const k = Keychain.get(KC); if (k) return k; } } catch (x) {}
+  try { const l = FileManager.local(); if (l.fileExists(KF)) { const k = l.readString(KF).trim(); if (k) return k; } } catch (x) {}
   return config.runsInWidget ? null : askKey();
 }
 async function fetchText(p) {
@@ -453,16 +464,17 @@ async function build() {
   try { d = await loadData(k); } catch (e) {
     m = String(e.message || e);
     if (m.indexOf('열쇠') >= 0 && !config.runsInWidget) {   // 앱에서 ▶︎: 틀린 열쇠는 지우고 바로 다시 물어본 뒤 한 번 더
-      try { Keychain.remove(KC); } catch (x) {}
+      keyDrop();
       for (let n = 0; n < 3 && !d; n++) {        // 맞을 때까지 (최대 3번) 다시 물어봄 · 확인값을 같이 보여 줌
         const why = m + '\n폰에 넣은 열쇠 확인값 ' + kidOf(tried) + '\n' + REPO + ' 저장소 확인값 ' + (REPO_KID || '?') + '\n(사이트 → 설정 → 위젯의 확인값과 같아야 해요)';
         const k2 = await askKey(why); if (!k2) break; tried = k2;
         try { d = await loadData(k2); k = k2; } catch (e2) { m = String(e2.message || e2); if (m.indexOf('열쇠') < 0) break; }
       }
-      if (!d) { try { Keychain.remove(KC); } catch (x) {} }
+      if (!d) { keyDrop(); }
     }
     if (!d && m.indexOf('열쇠') >= 0) { try { fm.writeString(fm.joinPath(CACHE, 'keyerr.txt'), '넣은 열쇠가 ' + REPO + ' 것이 아니에요 (확인값 ' + kidOf(tried) + ' · 저장소 ' + (REPO_KID || '?') + ')'); } catch (x) {} }
   }
+  if (d && !config.runsInWidget) { try { keySave(k); const ok = new Alert(); ok.title = '위젯 준비 완료'; ok.message = REPO + ' 열쇠가 맞아요 (확인값 ' + kidOf(k) + '). 이제 홈 화면 위젯에도 보여요. 안 보이면 위젯을 꾹 눌러 → 위젯 편집 → Script 에서 이 스크립트를 골라 주세요.'; ok.addAction('확인'); await ok.present(); } catch (x) {} }
   if (d) { try { if (fm.fileExists(fm.joinPath(CACHE, 'keyerr.txt'))) fm.remove(fm.joinPath(CACHE, 'keyerr.txt')); } catch (x) {} }
   if (!d) {
     const kk = m.indexOf('이 저장소') >= 0 ? '\n저장소 ' + REPO + '\n폰 열쇠 확인값 ' + kidOf(tried) + ' · 저장소 ' + (REPO_KID || '?') : '';
