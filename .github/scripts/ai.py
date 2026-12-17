@@ -3602,10 +3602,13 @@ def friend_pending(store, cfg, fdata, rec=None, aks=('ai',)):
     MATES = sb_mates(cfg) if sb_key(cfg) else set()
     same_w = lambda k: bool(MATES) and AID.get(k) in MATES   # 같은 공용 세계관 사람 · 캐릭터 (유저 포함)
     cut = rec.get('feed_fstart') or stamp(now() - timedelta(days=1))   # 처음 켰을 때 예전 댓글까지 한꺼번에 답하지 않게
+    if at_ts(cut) < at_ts(stamp(now() - timedelta(days=2))):
+        cut = stamp(now() - timedelta(days=2))     # 이틀 지난 댓글엔 답 안 함 (답한 기록이 밀려 사라져도 예전 댓글에 다시 몰려가지 않게)
     ok = lambda c: isinstance(c, dict) and re.fullmatch(r'[a-z0-9_-]+', str(c.get('by') or ''), re.I) and c.get('id') not in done and at_ts(c.get('at')) > at_ts(cut)
     out = {}
     for p in feed_list(store):                    # ① 내 게시물: 캐릭터 게시물에 단 댓글 · 캐릭터 댓글에 단 답글 · 유저 게시물에 단 댓글
         ai_by = {c['id']: c['by'] for c in p.get('comments') or [] if c.get('by') in aks}
+        did = {c.get('to') for c in p.get('comments') or [] if c.get('by') in aks and c.get('to')}   # 이미 답글 단 댓글
         pc = p.get('by') not in aks and aks                # 유저(PC) 게시물 → 이 게시물에 댓글 단 캐릭터(없으면 첫 캐릭터)가 끼어들지 판단
         pc_ak = pc and next((c['by'] for c in reversed(p.get('comments') or []) if c.get('by') in aks), aks[0])
         for fid, d in fdata.items():
@@ -3613,7 +3616,7 @@ def friend_pending(store, cfg, fdata, rec=None, aks=('ai',)):
                 if a.get('f') != my or a.get('pid') != p['id']:
                     continue
                 for c in a.get('comments') or []:
-                    if not ok(c):
+                    if not ok(c) or c.get('id') in did:
                         continue
                     ak = ai_by.get(c.get('to')) or (p['by'] if p.get('by') in aks else None)   # 캐릭터 게시물이면 누구 댓글에 단 답글이든 그 캐릭터가
                     if ak:
@@ -3625,8 +3628,9 @@ def friend_pending(store, cfg, fdata, rec=None, aks=('ai',)):
         for q in d.get('posts') or []:
             a = next((x for x in acts if x.get('f') == fid and x.get('pid') == q.get('id')), None)
             ai_by = {c['id']: c['by'] for c in (a or {}).get('comments') or [] if c.get('by') in aks}
+            did = {c.get('to') for c in (a or {}).get('comments') or [] if isinstance(c, dict) and c.get('by') in aks and c.get('to')}
             for c in q.get('comments') or []:
-                ak = ok(c) and ai_by.get(c.get('to'))
+                ak = ok(c) and c.get('id') not in did and ai_by.get(c.get('to'))
                 if ak:
                     out.setdefault(('theirs', fid, q['id'], ak), (q, []))[1].append(c)
     for fid, d in fdata.items():                   # ③ 유저 본인이 다른 계정(zzunsta)으로 올린 새 게시물 → 캐릭터가 마음 · 댓글
@@ -3839,7 +3843,7 @@ def apply_feed_friends(store, patch, rec=None):
     if patch.get('feed_ftry'):
         rec['feed_ftry'] = patch['feed_ftry']
     if patch.get('feed_fdone'):
-        rec['feed_fdone'] = ((rec.get('feed_fdone') or []) + patch['feed_fdone'])[-500:]
+        rec['feed_fdone'] = ((rec.get('feed_fdone') or []) + patch['feed_fdone'])[-3000:]
 
 
 def friend_due(store, cfg, rec=None, aks=('ai',)):

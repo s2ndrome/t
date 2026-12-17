@@ -96,10 +96,10 @@ function unseal(text, keyB64) {      // 'ENC1.' + base64(iv 12 + 암호문 + 태
 }
 
 // ---------------------------------------------------------------- 데이터
-async function askKey() {
+async function askKey(why) {
   const a = new Alert();
-  a.title = '열쇠 넣기';
-  a.message = '사이트 → 설정 → 위젯 → "열쇠 복사"를 누른 뒤 여기에 붙여 넣어 주세요. 이 아이폰 키체인에만 저장돼요.';
+  a.title = why ? '열쇠가 맞지 않아요' : '열쇠 넣기';
+  a.message = (why ? why + '\n\n' : '') + '이 스크립트는 ' + REPO + ' 용이에요. 그 사이트 → 설정 → 위젯 → "열쇠 복사"를 누른 뒤 여기에 붙여 넣어 주세요. 이 아이폰 키체인에만 저장돼요.';
   const p = (Pasteboard.paste() || '').trim();
   a.addSecureTextField('열쇠', /^[A-Za-z0-9+/=]{43,44}$/.test(p) ? p : '');
   a.addAction('저장'); a.addCancelAction('취소');
@@ -445,17 +445,25 @@ async function build() {
   const fam = config.widgetFamily || 'large';
   FAM = fam === 'extraLarge' ? 'large' : fam;
   let k = await key();
-  if (!k) { txt(w, 'Scriptable 앱에서 이 스크립트를 한 번 실행해 열쇠를 넣어 주세요', 12, C.sub); return w; }
+  const ERRF = fm.joinPath(CACHE, 'keyerr.txt');
+  if (!k) { let n = ''; try { if (fm.fileExists(ERRF)) n = fm.readString(ERRF); } catch (x) {}
+    txt(w, (n ? n + '\n' : '') + 'Scriptable 앱에서 이 스크립트를 ▶︎ 실행해 열쇠를 넣어 주세요', 12, C.sub); return w; }
   let d;
   let m = '', tried = k;
   try { d = await loadData(k); } catch (e) {
     m = String(e.message || e);
     if (m.indexOf('열쇠') >= 0 && !config.runsInWidget) {   // 앱에서 ▶︎: 틀린 열쇠는 지우고 바로 다시 물어본 뒤 한 번 더
       try { Keychain.remove(KC); } catch (x) {}
-      const k2 = await askKey(); if (k2) tried = k2;
-      if (k2) { try { d = await loadData(k2); k = k2; } catch (e2) { m = String(e2.message || e2); if (m.indexOf('열쇠') >= 0) { try { Keychain.remove(KC); } catch (x) {} } } }
+      for (let n = 0; n < 3 && !d; n++) {        // 맞을 때까지 (최대 3번) 다시 물어봄 · 확인값을 같이 보여 줌
+        const why = m + '\n폰에 넣은 열쇠 확인값 ' + kidOf(tried) + '\n' + REPO + ' 저장소 확인값 ' + (REPO_KID || '?') + '\n(사이트 → 설정 → 위젯의 확인값과 같아야 해요)';
+        const k2 = await askKey(why); if (!k2) break; tried = k2;
+        try { d = await loadData(k2); k = k2; } catch (e2) { m = String(e2.message || e2); if (m.indexOf('열쇠') < 0) break; }
+      }
+      if (!d) { try { Keychain.remove(KC); } catch (x) {} }
     }
+    if (!d && m.indexOf('열쇠') >= 0) { try { fm.writeString(fm.joinPath(CACHE, 'keyerr.txt'), '넣은 열쇠가 ' + REPO + ' 것이 아니에요 (확인값 ' + kidOf(tried) + ' · 저장소 ' + (REPO_KID || '?') + ')'); } catch (x) {} }
   }
+  if (d) { try { if (fm.fileExists(fm.joinPath(CACHE, 'keyerr.txt'))) fm.remove(fm.joinPath(CACHE, 'keyerr.txt')); } catch (x) {} }
   if (!d) {
     const kk = m.indexOf('이 저장소') >= 0 ? '\n저장소 ' + REPO + '\n폰 열쇠 확인값 ' + kidOf(tried) + ' · 저장소 ' + (REPO_KID || '?') : '';
     txt(w, '불러오지 못했어요\n' + m.slice(0, 60) + (m.indexOf('열쇠') >= 0 ? '\nScriptable에서 ▶︎ 눌러 열쇠를 다시 넣어 주세요' : '') + kk, 12, C.sub); return w;
