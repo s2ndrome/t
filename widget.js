@@ -383,7 +383,7 @@ async function art(url) {
 }
 function songCard(w, d, cover, size) {      // size: 's' 한 줄 · 'm' 보통 · 'l' 크게
   const g = d.song; if (!g || hidden('song')) return;
-  const bx = w.addStack(); bx.centerAlignContent(); if (g.url) bx.url = g.url;
+  const bx = w.addStack(); bx.centerAlignContent(); 
   if (size !== 's') box(bx, 'song', { bg: C.soft, border: C.line, radius: 16, pad: [8, 8, 8, 12] });
   const sz = size === 'l' ? 64 : size === 'm' ? 44 : 30;
   if (cover) { const i = icon(bx, cover, sz, null, 'song-cover'); if (i && S('song-cover')['border-radius'] == null) i.cornerRadius = sz / 6; }
@@ -451,7 +451,7 @@ function weather(w, d) {
 }
 
 async function build() {
-  const w = new ListWidget(); WROOT = w; w.backgroundColor = C.bg; paint(w); w.url = SITE;
+  const w = new ListWidget(); WROOT = w; w.backgroundColor = C.bg; paint(w);   // 눌러도 사이트로 안 감
   w.refreshAfterDate = new Date(Date.now() + 5 * 60000);
   const fam = config.widgetFamily || 'large';
   FAM = fam === 'extraLarge' ? 'large' : fam;
@@ -491,7 +491,7 @@ async function build() {
   const av = await avatar(d, k);
   const cover = await art(d.song && d.song.art);
   if (/노래|song/i.test(args.widgetParameter || '') && d.song && !fam.startsWith('accessory')) {   // 위젯 편집 → Parameter 에 '노래'
-    root([14, 14, 14, 14]); if (d.song.url) w.url = d.song.url;
+    root([14, 14, 14, 14]); 
     if (fam === 'small') {
       if (cover) { const i = icon(w, cover, 70, null, 'song-cover'); if (i && S('song-cover')['border-radius'] == null) i.cornerRadius = 12; }
       w.addSpacer(6); txt(w, d.song.title, 12.5, C.text, 'b', 1, 'song-title'); txt(w, d.song.artist, 10, C.sub, '', 1, 'song-artist');
@@ -500,7 +500,7 @@ async function build() {
     header(w, d, av, false); w.addSpacer(); songCard(w, d, cover, 'l'); w.addSpacer(); return w;
   }
   if (/할\s*일|todo/i.test(args.widgetParameter || '') && fam !== 'small') {   // 위젯 편집 → Parameter 에 '할 일': 서로 할 일만 크게
-    root([14, 16, 14, 16]); w.url = SITE;
+    root([14, 16, 14, 16]);
     todos(w, d, fam === 'medium' ? 4 : fam === 'extraLarge' ? 14 : 11, fam); w.addSpacer(); return w;
   }
   if (fam === 'small') {
