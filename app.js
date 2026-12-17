@@ -1519,13 +1519,21 @@
         var favs = store.chat.filter(function (m) { return m.fav; }).reverse();
         sheet('하트', favs.map(function (m) { return hitHTML(m); }).join('') || '<p class="muted">하트한 말풍선이 없어요.<br>말풍선을 꾹 눌러 하트</p>');
     };
+    // 새 버전이 있어도 지금 뭘 만지는 중이면 새로고침 안 함 (설정 화면 · 창 · 입력 중 · 2분 안에 누름) → 다음에 앱으로 돌아올 때
+    var touchAt = 0;
+    ['pointerdown', 'keydown', 'input', 'change'].forEach(function (ev) { document.addEventListener(ev, function () { touchAt = Date.now(); }, true); });
+    function busyUI() {
+        var a = document.activeElement;
+        return tab === 'settings' || (typeof dirty === 'function' && dirty()) || Date.now() - touchAt < 120000 ||
+            !$('#sheet').hidden || !$('#modal').hidden || !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName));
+    }
     // 새 버전 확인: GitHub Pages는 파일을 10분 동안 캐시해서 고친 게 늦게 보임 → 빌드 표시가 바뀌었으면 바로 새로 받음
     function checkBuild() {
         var mine = (document.querySelector('meta[name=build]') || {}).content; if (!mine) return;
         fetch('index.html?nc=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (t) {
             var m = /<meta name="build" content="([^"]+)">/.exec(t || ''); if (!m || m[1] === mine) return;
             try { if (sessionStorage.getItem('build_tried') === m[1]) return; sessionStorage.setItem('build_tried', m[1]); } catch (e) {}
-            if (call || running || (tab === 'settings' && dirty())) { try { sessionStorage.removeItem('build_tried'); } catch (e) {} return; }   // 통화 · 답장 · 설정 고치는 중엔 다음에
+            if (call || running || busyUI()) { try { sessionStorage.removeItem('build_tried'); } catch (e) {} return; }   // 통화 · 답장 · 설정 고치는 중엔 다음에
             location.replace(location.pathname + '?b=' + m[1] + location.hash);
         }).catch(function () {});
     }
