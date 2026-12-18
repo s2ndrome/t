@@ -381,9 +381,15 @@ async function art(url) {
     fm.writeImage(f, img); return img;
   } catch (e) { return null; }
 }
+function spot(g) {                         // 노래 칸을 누르면 스포티파이 앱으로 (곡 링크 → 그 곡, 없으면 제목 · 가수로 검색)
+  const u = String((g && g.url) || ''), m = /open\.spotify\.com\/(?:intl-[\w-]+\/)?(track|album|artist|playlist)\/([A-Za-z0-9]+)/.exec(u);
+  if (m) return 'spotify:' + m[1] + ':' + m[2];
+  const q = /open\.spotify\.com\/search\/([^?#]+)/.exec(u);
+  return 'spotify:search:' + (q ? q[1] : encodeURIComponent(((g && g.title) || '') + ' ' + ((g && g.artist) || '')).trim());
+}
 function songCard(w, d, cover, size) {      // size: 's' 한 줄 · 'm' 보통 · 'l' 크게
   const g = d.song; if (!g || hidden('song')) return;
-  const bx = w.addStack(); bx.centerAlignContent(); 
+  const bx = w.addStack(); bx.centerAlignContent(); bx.url = spot(g);
   if (size !== 's') box(bx, 'song', { bg: C.soft, border: C.line, radius: 16, pad: [8, 8, 8, 12] });
   const sz = size === 'l' ? 64 : size === 'm' ? 44 : 30;
   if (cover) { const i = icon(bx, cover, sz, null, 'song-cover'); if (i && S('song-cover')['border-radius'] == null) i.cornerRadius = sz / 6; }
@@ -491,7 +497,7 @@ async function build() {
   const av = await avatar(d, k);
   const cover = await art(d.song && d.song.art);
   if (/노래|song/i.test(args.widgetParameter || '') && d.song && !fam.startsWith('accessory')) {   // 위젯 편집 → Parameter 에 '노래'
-    root([14, 14, 14, 14]); 
+    root([14, 14, 14, 14]); w.url = spot(d.song);
     if (fam === 'small') {
       if (cover) { const i = icon(w, cover, 70, null, 'song-cover'); if (i && S('song-cover')['border-radius'] == null) i.cornerRadius = 12; }
       w.addSpacer(6); txt(w, d.song.title, 12.5, C.text, 'b', 1, 'song-title'); txt(w, d.song.artist, 10, C.sub, '', 1, 'song-artist');
