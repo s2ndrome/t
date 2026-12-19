@@ -3505,7 +3505,7 @@ def grp_dup(a, olds, cut=0.6):
 
 GRP_BOT_MAX = 8      # 단체방: 사람 말 없이 캐릭터끼리 이만큼 주고받으면 쉼 (사람이 말하면 다시)
 GRP_RULE = ('인스타그램 단체 디엠방이야. {ai}로서 여러 명이 있는 방에 끼어들어 말해.\n'
-            '- 진짜 단체방처럼 짧게: 한두 문장짜리 메시지 1~2개. 메시지마다 줄을 바꿔 (빈 줄 없이).\n'
+            '- 진짜 단체방처럼: 짧은 메시지를 한 번에 1~8개 (흐름에 맞게 개수는 그때그때 다르게). 메시지마다 줄을 바꿔 (빈 줄 없이).\n'
             '- 캐릭터 성격 · 말투 그대로. 사람마다 관계에 맞게 대해. 특정한 사람에게 하는 말이면 이름으로 불러.\n'
             '- nsfw 단어 사용은 최소화 하며, nsfw 관련 상황이 오면 노골적으로 얘기하지 않는다. 간접 서술로 한다.\n'
             '- 단체방 안에서 다 같이 활발하게 이어가. "갠톡으로 와", "따로 얘기하자", "이 방 그만하자", "이 방은 뭐야" 처럼 방을 벗어나자거나 단체방을 귀찮아하는 말은 절대 하지 마.\n'
@@ -3544,7 +3544,7 @@ def sb_grp_write(cfg, store, ms, info, thread):
             continue
         msgs = [x.strip() if STK.fullmatch(x.strip()) else re.sub(r'^\s*[^:：\n]{1,20}[:：]\s*', '', x).strip().strip('"') for x in re.sub(r'```\w*|```', '', text).split('\n')]
         msgs = stk_keep([clip(x, 400) for x in msgs if x])
-        msgs = [x for x in msgs if STK.fullmatch(x.strip()) or not grp_dup(x, said)][:2]      # 이미 나온 말과 비슷하면 버림
+        msgs = [x for x in msgs if STK.fullmatch(x.strip()) or not grp_dup(x, said)][:8]      # 이미 나온 말과 비슷하면 버림
         if msgs:
             return msgs
     return []
