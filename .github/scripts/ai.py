@@ -1118,7 +1118,7 @@ def call_text(r):
         return f"({kind}를 걸었다가 연결 전에 끊음)"
     body = clip(re.sub(r'\s+', ' ', r.get('transcript') or ''), 1500)
     return f"({kind} {sec // 60}분 {sec % 60}초 통화" + (f" · 통화 내용: {body}" if body else '') + ')'
-PHOTO_RULE = ('- 아주 가끔(대화 여러 번에 한 번 정도), 상황에 어울릴 때만 사진을 보낼 수 있어. '
+PHOTO_RULE = ('- 아주 가끔(대화 여러 번에 한 번 정도), 상황에 어울릴 때만 사진을 보낼 수 있어. 상대가 사진을 보내 달라고 하면 그때는 꼭 보내 줘. '
               '그때는 말풍선 하나를 통째로 (사진: 무엇을 찍은 사진인지 짧은 설명) 형식으로 써. 괄호는 사진에만 써.')
 SENT_END = re.compile(r'(?<=[.!?…~])\s+(?=\S)')
 
@@ -3580,7 +3580,8 @@ def sb_dm_write(cfg, store, ak, other, thread, start_why=''):
     prompt = (fix_josa(f"# 지금\n{date_label(t.strftime('%Y-%m-%d'))} {t.strftime('%H:%M')}\n\n") + f"# 기억\n{memory(store)}\n\n" +
               (f"# 지금까지 디엠 (오래된 것부터)\n{lines}\n\n" if lines else '') +
               (fix_josa(f"# 사진\n{nm}이(가) 디엠으로 보낸 사진 {len(pics)}장을 첨부했어 (순서대로 1번부터). 직접 보고 무엇이 찍혔는지 알아본 뒤 그 내용에 맞게 반응해. 안 보이는 걸 지어내지는 마.\n\n") if pics else '') +
-              f"# 할 일\n{fix_josa(names(cfg, rule))}\n" + note(cfg))
+              f"# 할 일\n{fix_josa(names(cfg, rule))}\n" +
+              ('- 사진을 보낼 수 있어: 메시지 한 줄을 통째로 (사진: 무엇이 찍힌 사진인지 구체적으로) 로 쓰면 진짜 사진으로 만들어져 보내져. 상대가 사진을 보내 달라고 하면 꼭 보내 주고, 그 밖엔 보여 주고 싶은 게 있을 때만 (한 번에 1장).\n' if C(cfg, 'chat_img') else '') + note(cfg))
     sp = system_prompt(cfg, scan_text(store, cfg))
     for _ in range(2):
         try:
@@ -3592,7 +3593,7 @@ def sb_dm_write(cfg, store, ak, other, thread, start_why=''):
         text = regex(cfg, text or '')
         if refused(text):
             continue
-        msgs = [re.sub(r'^\s*[^:：\n]{1,20}[:：]\s*', '', x).strip().strip('"') for x in re.sub(r'```\w*|```', '', text).split('\n')]
+        msgs = [x.strip() if PHOTO.fullmatch(x.strip()) else re.sub(r'^\s*[^:：\n]{1,20}[:：]\s*', '', x).strip().strip('"') for x in re.sub(r'```\w*|```', '', text).split('\n')]
         msgs = [clip(x, 400) for x in msgs if x][:3]
         if msgs:
             return msgs
@@ -3655,6 +3656,21 @@ def dm_block(store, cfg, n=14):
             '\n'.join(f"[{r['at'][5:16].replace('T', ' ')}] {r['who']}: {r['text']}" for r in rows) + '\n\n')
 
 
+def dm_pic(cfg, desc):
+    """디엠 · 단체방에 보낼 사진: 설명대로 그려서 JPEG base64 (못 그리면 None)"""
+    person = bool(PERSON_RE.search(desc)) or C(cfg, 'ai_name') in desc
+    try:
+        img, _im = gemini_image(cfg, desc, profile_ref(cfg) if person else None, person=person)
+    except (SystemExit, Exception) as e:
+        print(f'[디엠 사진 못 그림] {type(e).__name__}')
+        return None
+    raw = sb_jpeg(img) if img else b''
+    if not raw:
+        return None
+    log('[디엠 사진 만듦]')
+    return base64.b64encode(raw).decode()
+
+
 def sb_dm_run(cfg, store, aks=('ai',), as_char=None, ck=None, start=None):
     """캐릭터 디엠: 먼저 보내기(start = {to, why, c}) · 온 디엠에 답장. 서버에 바로 올림 (내 저장소엔 안 남김)"""
     st = sb_state(cfg)
@@ -3689,18 +3705,10 @@ def sb_dm_run(cfg, store, aks=('ai',), as_char=None, ck=None, start=None):
                         if pic_left <= 0 or not C(c2, 'chat_img'):
                             continue
                         pic_left -= 1
-                        desc = pm.group(1).strip()
-                        person = bool(PERSON_RE.search(desc)) or C(c2, 'ai_name') in desc
-                        try:
-                            img, _im = gemini_image(c2, desc, profile_ref(c2) if person else None, person=person)
-                        except (SystemExit, Exception) as e:
-                            img = None
-                            print(f'[단체방 사진 못 그림] {type(e).__name__}')
-                        raw = sb_jpeg(img) if img else b''
-                        if not raw:
+                        b = dm_pic(c2, pm.group(1).strip())
+                        if not b:
                             continue
-                        a.update(text='', image=base64.b64encode(raw).decode())
-                        log('[단체방 사진 만듦]')
+                        a.update(text='', image=b)
                     sm = STK.fullmatch(m.strip())
                     if sm:                          # 이모티콘 → 사진으로 (친구 앱에서도 보이게)
                         b = sticker_b64(sm.group(1))
@@ -3710,7 +3718,19 @@ def sb_dm_run(cfg, store, aks=('ai',), as_char=None, ck=None, start=None):
                     acts.append(a)
             else:
                 msgs = sb_dm_write(c2, s2, ak, other, th, why)
-                acts = [{'t': 'dm', 'ckey': f'{tag}-{ck(ak)}', 'to': other['id'], 'text': m, 'lid': new_id('d'), 'at': stamp()} for m in msgs]
+                acts = []
+                for m in msgs:
+                    a = {'t': 'dm', 'ckey': f'{tag}-{ck(ak)}', 'to': other['id'], 'text': m, 'lid': new_id('d'), 'at': stamp()}
+                    pm = PHOTO.fullmatch(m.strip())
+                    if pm:                          # 1:1 디엠도 사진 → 진짜 사진 (카톡 사진을 켰을 때, 한 번 실행에 1장)
+                        if pic_left <= 0 or not C(c2, 'chat_img'):
+                            continue
+                        pic_left -= 1
+                        b = dm_pic(c2, pm.group(1).strip())
+                        if not b:
+                            continue
+                        a.update(text='', image=b)
+                    acts.append(a)
             if not acts:
                 continue
             try:
