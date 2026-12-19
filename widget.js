@@ -115,7 +115,7 @@ function keySave(k) {
   try { FileManager.local().writeString(KF, k); } catch (x) {}
 }
 function keyDrop() {
-  keyDrop();
+  try { Keychain.remove(KC); } catch (x) {}
   try { if (FileManager.local().fileExists(KF)) FileManager.local().remove(KF); } catch (x) {}
 }
 async function key() {
