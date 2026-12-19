@@ -3530,7 +3530,8 @@ def sb_grp_write(cfg, store, ms, info, thread):
               f"# 단체방 '{g.get('name') or '이름 없음'}' (너 포함 {len(mem) + 1}명)\n{who}\n\n" +
               f"# 지금까지 대화 (오래된 것부터)\n{lines}\n\n") + (
               "# 네가 최근에 한 말 (이거랑 같거나 비슷한 말 · 표현은 절대 다시 쓰지 마)\n" + '\n'.join('- ' + clip(x, 200) for x in mine_said[-12:]) + '\n\n' if mine_said else '') +
-              f"# 할 일\n{fix_josa(names(cfg, GRP_RULE))}{fix_josa(names(cfg, sticker_rule()))}\n" + sfw(note(cfg)))
+              f"# 할 일\n{fix_josa(names(cfg, GRP_RULE))}{fix_josa(names(cfg, sticker_rule()))}" +
+              ('\n- 사진을 보낼 수 있어: 말풍선 하나를 통째로 (사진: 무엇이 찍힌 사진인지 구체적으로) 로 쓰면 진짜 사진으로 만들어져 올라가. 누가 사진을 보내 달라고 하거나 보여 주고 싶은 게 있을 때 (한 번에 1장만, 자주는 말고).' if C(cfg, 'chat_img') else '') + "\n" + sfw(note(cfg)))
     sp = sfw_sp(system_prompt(cfg, scan_text(store, cfg)))      # 단체방엔 수위 지침 안 넣음
     for _ in range(2):
         try:
@@ -3542,9 +3543,9 @@ def sb_grp_write(cfg, store, ms, info, thread):
         text = regex(cfg, text or '')
         if refused(text):
             continue
-        msgs = [x.strip() if STK.fullmatch(x.strip()) else re.sub(r'^\s*[^:：\n]{1,20}[:：]\s*', '', x).strip().strip('"') for x in re.sub(r'```\w*|```', '', text).split('\n')]
+        msgs = [x.strip() if STK.fullmatch(x.strip()) or PHOTO.fullmatch(x.strip()) else re.sub(r'^\s*[^:：\n]{1,20}[:：]\s*', '', x).strip().strip('"') for x in re.sub(r'```\w*|```', '', text).split('\n')]
         msgs = stk_keep([clip(x, 400) for x in msgs if x])
-        msgs = [x for x in msgs if STK.fullmatch(x.strip()) or not grp_dup(x, said)][:8]      # 이미 나온 말과 비슷하면 버림
+        msgs = [x for x in msgs if STK.fullmatch(x.strip()) or PHOTO.fullmatch(x.strip()) or not grp_dup(x, said)][:8]      # 이미 나온 말과 비슷하면 버림
         if msgs:
             return msgs
     return []
@@ -3670,7 +3671,7 @@ def sb_dm_run(cfg, store, aks=('ai',), as_char=None, ck=None, start=None):
             jobs.append((ak, ms, other, th, str(start.get('why') or '')[:300] or '인사하고 싶어서.'))
     jobs += [(a, ms, o, l, '') for a, ms, o, l in sb_dm_todo(cfg, aks, st)]
     jobs = jobs[:5]
-    rounds, done_g = 0, {}
+    rounds, done_g, pic_left = 0, {}, 1
     while jobs:
         for ak, ms, other, th, why in jobs:
             s2, c2 = as_char(ak) if as_char else (store, cfg)
@@ -3682,6 +3683,23 @@ def sb_dm_run(cfg, store, aks=('ai',), as_char=None, ck=None, start=None):
                 acts = []
                 for m in msgs:
                     a = {'t': 'gdm', 'ckey': f'{tag}-{ck(ak)}', 'grp': other['grp']['id'], 'text': m, 'lid': new_id('d'), 'at': stamp()}
+                    pm = PHOTO.fullmatch(m.strip())
+                    if pm:                          # 사진 → 나노바나나로 그려서 (설정에서 카톡 사진을 켰을 때, 한 번 실행에 1장)
+                        if pic_left <= 0 or not C(c2, 'chat_img'):
+                            continue
+                        pic_left -= 1
+                        desc = pm.group(1).strip()
+                        person = bool(PERSON_RE.search(desc)) or C(c2, 'ai_name') in desc
+                        try:
+                            img, _im = gemini_image(c2, desc, profile_ref(c2) if person else None, person=person)
+                        except (SystemExit, Exception) as e:
+                            img = None
+                            print(f'[단체방 사진 못 그림] {type(e).__name__}')
+                        raw = sb_jpeg(img) if img else b''
+                        if not raw:
+                            continue
+                        a.update(text='', image=base64.b64encode(raw).decode())
+                        log('[단체방 사진 만듦]')
                     sm = STK.fullmatch(m.strip())
                     if sm:                          # 이모티콘 → 사진으로 (친구 앱에서도 보이게)
                         b = sticker_b64(sm.group(1))

@@ -3883,7 +3883,7 @@
                 (tail ? '<small class="dm-t">' + (d.fail ? '못 보냄' : d.pend ? '보내는 중' : esc(dmWhen(dmAt(d)))) + '</small>' : '') + '</div>';
         });
         h += '</div>';
-        if (t.user) h += '<div class="dm-bar"><label class="dm-pic" aria-label="사진 보내기">' + fi('cam') + '<input type="file" id="dmPic" accept="image/*" hidden></label><button type="button" class="dm-pic" id="dmStk" aria-label="이모티콘">' + fi('smile') + '</button><textarea id="dmIn" rows="1" maxlength="2000" placeholder="메시지 보내기…"></textarea><button type="button" id="dmGo" aria-label="보내기">' + fi('send') + '</button></div>';
+        if (t.user) h += '<div class="dm-bar"><label class="dm-pic" aria-label="사진 보내기">' + fi('cam') + '<input type="file" id="dmPic" accept="image/*" hidden></label><button type="button" class="dm-pic" id="dmStk" aria-label="이모티콘">' + fi('smile') + '</button><button type="button" class="dm-pic" id="dmAim" aria-label="AI로 사진 만들기">' + fi('spark') + '</button><textarea id="dmIn" rows="1" maxlength="2000" placeholder="메시지 보내기…"></textarea><button type="button" id="dmGo" aria-label="보내기">' + fi('send') + '</button></div>';
         else h += '<div class="dm-ro"><span>' + fi('spark') + '</span><p><b>' + esc(t.my.name || t.my.handle) + ' 계정이 있는 단체방이에요</b><small>캐릭터가 알아서 끼어들어요</small></p><button type="button" class="dm-pill" id="dmAsk">' + (dmBusy ? '쓰는 중…' : '지금 말하게 하기') + '</button></div>';
         var had = document.activeElement && document.activeElement.id === 'dmIn';
         var stick = dmLastK !== 'g' + k || box.scrollHeight - box.scrollTop - box.clientHeight < 120, keepY = box.scrollTop; dmLastK = 'g' + k;
@@ -3900,6 +3900,7 @@
             $('#dmGo').onclick = function () { var v = inp.value.trim(); if (!v) return; dmDraft['g' + k] = ''; inp.value = ''; fit(); dmGSend(t, v); };
             $('#dmPic').onchange = async function () { var f = this.files && this.files[0]; this.value = ''; if (!f) return; toast('사진 보내는 중…', 1500); var b = await fileB64(f); if (!b) { toast('사진을 못 읽었어요', 2000); return; } dmGSend(t, '', b); };
             $('#dmStk').onclick = function () { dmStkPick(function (b) { dmGSend(t, '', b, 'stk'); }); };
+            $('#dmAim').onclick = function () { dmAiPic(function (b) { dmGSend(t, '', b); }); };
         }
         var ask = $('#dmAsk'); if (ask) ask.onclick = function () { if (!dmBusy) dmAi({}); };
     }
@@ -3969,7 +3970,7 @@
                 (tail ? '<small class="dm-t">' + (d.fail ? '못 보냄' : d.pend ? '보내는 중' : esc(dmWhen(dmAt(d)))) + '</small>' : '') + '</div>';
         });
         h += '</div>';
-        if (t.user) h += '<div class="dm-bar"><label class="dm-pic" aria-label="사진 보내기">' + fi('cam') + '<input type="file" id="dmPic" accept="image/*" hidden></label><button type="button" class="dm-pic" id="dmStk" aria-label="이모티콘">' + fi('smile') + '</button><textarea id="dmIn" rows="1" maxlength="2000" placeholder="메시지 보내기…"></textarea><button type="button" id="dmGo" aria-label="보내기">' + fi('send') + '</button></div>';
+        if (t.user) h += '<div class="dm-bar"><label class="dm-pic" aria-label="사진 보내기">' + fi('cam') + '<input type="file" id="dmPic" accept="image/*" hidden></label><button type="button" class="dm-pic" id="dmStk" aria-label="이모티콘">' + fi('smile') + '</button><button type="button" class="dm-pic" id="dmAim" aria-label="AI로 사진 만들기">' + fi('spark') + '</button><textarea id="dmIn" rows="1" maxlength="2000" placeholder="메시지 보내기…"></textarea><button type="button" id="dmGo" aria-label="보내기">' + fi('send') + '</button></div>';
         else h += '<div class="dm-ro"><span>' + fi('spark') + '</span><p><b>' + esc(my.name || my.handle) + ' 계정의 디엠이에요</b><small>캐릭터가 알아서 답해요. 지금 답하게 하려면 옆 버튼</small></p><button type="button" class="dm-pill" id="dmAsk">' + (dmBusy ? '쓰는 중…' : '지금 답장하게 하기') + '</button></div>';
         var had = document.activeElement && document.activeElement.id === 'dmIn';
         var stick = dmLastK !== k || box.scrollHeight - box.scrollTop - box.clientHeight < 120, keepY = box.scrollTop; dmLastK = k;
@@ -3991,6 +3992,7 @@
                 dmSend(pg.me, pg.to, '', b);
             };
             $('#dmStk').onclick = function () { dmStkPick(function (b) { dmSend(pg.me, pg.to, '', b, 'stk'); }); };
+            $('#dmAim').onclick = function () { dmAiPic(function (b) { dmSend(pg.me, pg.to, '', b); }); };
         }
         var ask = $('#dmAsk'); if (ask) ask.onclick = function () { if (!dmBusy) dmAi({}); };
     }
@@ -4003,6 +4005,16 @@
             var b = await new Promise(function (ok) { cv.toBlob(ok, 'image/png'); });
             return b ? Core.b64(new Uint8Array(await b.arrayBuffer())) : '';
         } catch (e) { return ''; }
+    }
+    function dmAiPic(send) {          // 디엠 · 단체방에 AI 사진: 채팅의 'AI로 사진 만들기' 그대로 → 다 되면 공용 서버에 사진으로
+        aiPhotoBox(sheet('AI로 사진 만들기', '<div id="aimBox"></div>'), async function (path, url) {
+            $('#sheet').hidden = true;
+            toast('사진 보내는 중…', 1500);
+            var b = '';
+            try { var u = url || await Core.imageURL(path); b = await fileB64(await (await fetch(u)).blob()); } catch (e) {}
+            if (!b) return toast('사진을 못 보냈어요', 2000);
+            send(b);
+        });
     }
     function dmStkPick(send) {
         if (!window.Stk || !Stk.list) return toast('이모티콘을 못 불러왔어요', 1800);
