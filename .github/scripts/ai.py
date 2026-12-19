@@ -3390,6 +3390,8 @@ def sb_dm_todo(cfg, aks, st=None, limit=4):
     is_user = lambda x: bool(re.search(r'(^|-)me(_[a-z0-9]+)?$', str(x.get('ckey') or '')))
     th = {}
     for d in st.get('dms') or []:
+        if d.get('grp'):
+            continue                                # 단체방은 아래에서 따로
         a, b = d['from_acc'], d['to_acc']
         if a in mine and b in mine:              # 내 계정 ↔ 내 캐릭터 (zzunsta · 다른 사이트 내 계정 포함). 캐릭터끼리는 안 함
             ua, ub = is_user(own[a]), is_user(own[b])
@@ -3416,6 +3418,28 @@ def sb_dm_todo(cfg, aks, st=None, limit=4):
         if tail >= 8:
             continue
         out.append((mine[ms], ms, other, l))
+    # 단체 디엠방: 내 캐릭터가 있는 방에 새 말이 오면 (부르거나 · 주인이 말하면 꼭, 아니면 가끔. 매번 같은 판단이 나오게 메시지 id 로 정함)
+    for g in st.get('groups') or []:
+        gl = sorted([d for d in st.get('dms') or [] if d.get('grp') == g.get('id')], key=lambda d: str(d.get('created_at') or ''))
+        if not gl or at_ts(gl[-1].get('created_at')) < at_ts(cut):
+            continue
+        mem = g.get('members') or []
+        chars = [x for x in mem if x not in own or not is_user(own[x])]
+        for ms in mem:
+            if mine.get(ms) not in aks or is_user(own[ms]):
+                continue
+            k = max([i for i, d in enumerate(gl) if d.get('from_acc') == ms] or [-1])
+            new = gl[k + 1:]
+            if not new or (len(gl) >= 4 and all(d.get('bot') for d in gl[-4:])):
+                continue
+            hs = [str(own[ms].get('handle') or '\0'), str(own[ms].get('name') or '\0')]
+            called = any(any(h and len(h) >= 2 and h.lower() in str(d.get('text') or '').lower() for h in hs) for d in new)
+            from_user = any(d.get('from_acc') in own and is_user(own[d['from_acc']]) for d in new)
+            human = any(is_user(ppl.get(d.get('from_acc')) or own.get(d.get('from_acc')) or {}) for d in new)
+            pr = 100 if called or from_user else int((70 if human else 25) / (1 + 0.5 * (len(chars) - 1)))
+            if int(hashlib.md5((str(new[-1].get('id')) + ms).encode()).hexdigest(), 16) % 100 >= pr:
+                continue
+            out.append((mine[ms], ms, {'grp': g, 'own': own, 'ppl': ppl}, gl))
     out.sort(key=lambda x: at_ts(x[3][-1].get('created_at')))
     return out[-limit:]
 
@@ -3433,6 +3457,45 @@ def sb_who(cfg, p):
         return f"{e.get('name') or nm} (@{p.get('handle')})", f"로어북에 있는 그 인물이야: {clip(names(cfg, str(e.get('content') or '')), 600)}"
     return f"{nm} (@{p.get('handle')})", ("{user}의 친구가 만든 캐릭터야. 처음 보는 사이처럼, 캐릭터 성격대로 대해." if is_char else
                                            "{user}의 친구야. {user}에게보다는 조금 거리를 둔 말투로.")
+
+
+GRP_RULE = ('인스타그램 단체 디엠방이야. {ai}로서 여러 명이 있는 방에 끼어들어 말해.\n'
+            '- 진짜 단체방처럼 짧게: 한두 문장짜리 메시지 1~2개. 메시지마다 줄을 바꿔 (빈 줄 없이).\n'
+            '- 캐릭터 성격 · 말투 그대로. 사람마다 관계에 맞게 대해. 특정한 사람에게 하는 말이면 이름으로 불러.\n'
+            '- 이미 한 말을 되풀이하지 마. 이름표(이름:)나 따옴표 없이 메시지 내용만.')
+
+
+def sb_grp_write(cfg, store, ms, info, thread):
+    """단체방에 말 하나 쓰기 → 메시지 목록"""
+    g, own, ppl = info['grp'], info['own'], info['ppl']
+    def nm_of(x):
+        a = own.get(x) or ppl.get(x) or {}
+        return names(cfg, sb_who(cfg, a)[0]) if a else '누군가'
+    mem = [x for x in g.get('members') or [] if x != ms]
+    who = '\n'.join(f"- {nm_of(x)}: {names(cfg, sb_who(cfg, own.get(x) or ppl.get(x) or {})[1])}" for x in mem[:12])
+    lines = '\n'.join((C(cfg, 'ai_name') + '(너)' if d.get('from_acc') == ms else nm_of(d.get('from_acc'))) + ': ' +
+                      clip(str(d.get('text') or '') or '(사진)', 300) for d in thread[-24:])
+    t = now()
+    prompt = (fix_josa(f"# 지금\n{date_label(t.strftime('%Y-%m-%d'))} {t.strftime('%H:%M')}\n\n") + f"# 기억\n{memory(store)}\n\n" +
+              f"# 단체방 '{g.get('name') or '이름 없음'}' (너 포함 {len(mem) + 1}명)\n{who}\n\n" +
+              f"# 지금까지 대화 (오래된 것부터)\n{lines}\n\n" +
+              f"# 할 일\n{fix_josa(names(cfg, GRP_RULE))}\n" + note(cfg))
+    sp = system_prompt(cfg, scan_text(store, cfg))
+    for _ in range(2):
+        try:
+            text, _m = gemini(models(cfg, 'light'), sp, prompt, think_level=think(cfg, 'chat'), **gen(cfg, 'chat'))
+        except (SystemExit, Exception) as e:
+            print(f'[단체방 못 씀] {type(e).__name__}')
+            SPENT.clear()
+            continue
+        text = regex(cfg, text or '')
+        if refused(text):
+            continue
+        msgs = [re.sub(r'^\s*[^:：\n]{1,20}[:：]\s*', '', x).strip().strip('"') for x in re.sub(r'```\w*|```', '', text).split('\n')]
+        msgs = [clip(x, 400) for x in msgs if x][:2]
+        if msgs:
+            return msgs
+    return []
 
 
 def sb_dm_write(cfg, store, ak, other, thread, start_why=''):
@@ -3504,7 +3567,7 @@ def dm_lines(cfg, after='', days=14):
     u, a = C(cfg, 'user_name'), real_name(cfg)
     out = []
     for d in st.get('dms') or []:
-        if me not in (d.get('from_acc'), d.get('to_acc')) or at_ts(d.get('created_at')) <= lo:
+        if d.get('grp') or me not in (d.get('from_acc'), d.get('to_acc')) or at_ts(d.get('created_at')) <= lo:
             continue
         oid = d['to_acc'] if d['from_acc'] == me else d['from_acc']
         o = ppl.get(oid) or accs.get(oid)
@@ -3555,8 +3618,12 @@ def sb_dm_run(cfg, store, aks=('ai',), as_char=None, ck=None, start=None):
     jobs += [(a, ms, o, l, '') for a, ms, o, l in sb_dm_todo(cfg, aks, st)]
     for ak, ms, other, th, why in jobs[:5]:
         s2, c2 = as_char(ak) if as_char else (store, cfg)
-        msgs = sb_dm_write(c2, s2, ak, other, th, why)
-        acts = [{'t': 'dm', 'ckey': f'{tag}-{ck(ak)}', 'to': other['id'], 'text': m, 'lid': new_id('d'), 'at': stamp()} for m in msgs]
+        if other.get('grp'):                      # 단체방
+            msgs = sb_grp_write(c2, s2, ms, other, th)
+            acts = [{'t': 'gdm', 'ckey': f'{tag}-{ck(ak)}', 'grp': other['grp']['id'], 'text': m, 'lid': new_id('d'), 'at': stamp()} for m in msgs]
+        else:
+            msgs = sb_dm_write(c2, s2, ak, other, th, why)
+            acts = [{'t': 'dm', 'ckey': f'{tag}-{ck(ak)}', 'to': other['id'], 'text': m, 'lid': new_id('d'), 'at': stamp()} for m in msgs]
         if not acts:
             continue
         try:

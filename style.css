@@ -1899,3 +1899,30 @@ b.fd-tag { cursor: pointer; }
 .toast { white-space: pre-line; }
 
 .ff-sel { flex: none; font: inherit; font-size: 14px; padding: 6px 10px; border-radius: 10px; border: 1px solid rgba(0,0,0,.15); background: #fff; color: #111; }
+
+/* 단체 디엠방 */
+.dm-gav { position: relative; flex: none; width: 52px; height: 52px; display: inline-block; }
+.dm-gav .fd-av.dm-gi { position: absolute; width: 36px; height: 36px; font-size: 14px; border: 2px solid #fff; box-sizing: content-box; }
+.dm-gav .dm-gi:first-child { right: 0; top: 0; }
+.dm-gav .dm-gi:nth-child(2) { left: 0; bottom: 0; }
+.dm-gav .dm-gi:only-child { left: 6px; top: 6px; width: 38px; height: 38px; }
+.dm-gav.sm { width: 34px; height: 34px; }
+.dm-gav.sm .fd-av.dm-gi { width: 23px; height: 23px; font-size: 10px; border-width: 1.5px; }
+.dm-gav.sm .dm-gi:only-child { left: 4px; top: 4px; }
+.dm-gav.big { width: 88px; height: 88px; }
+.dm-gav.big .fd-av.dm-gi { width: 60px; height: 60px; font-size: 22px; border-width: 3px; }
+.dm-gav.big .dm-gi:only-child { left: 10px; top: 10px; }
+.dm-gc { font-weight: 400; color: var(--fd-sub); font-size: 13px; margin-left: 2px; }
+.dm-gwho { margin: 8px 0 2px 52px; font-size: 12px; color: var(--fd-sub); }
+.dm-gname { padding: 4px 16px 8px; }
+.dm-gname input { width: 100%; box-sizing: border-box; border: 1px solid var(--fd-line); border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 15px; background: none; color: inherit; }
+.dm-gbar { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 16px calc(10px + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid var(--fd-line); }
+.dm-gbar small { color: var(--fd-sub); font-size: 13px; }
+.dm-gbar .dm-pill:disabled { opacity: .4; }
+.dm-row .dm-ck { width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid #c7c7c7; flex: none; box-sizing: border-box; }
+.dm-row.on .dm-ck { background: #0095f6; border-color: #0095f6; box-shadow: inset 0 0 0 4px #fff; }
+.dm-gb { display: flex; gap: 8px; padding: 0 16px 10px; }
+.dm-gbar .dm-pill, .dm-gb .dm-pill { margin: 0; }
+.dm-gb .dm-pill { display: inline-flex; align-items: center; gap: 4px; }
+.dm-gb .fi { width: 16px; height: 16px; }
+.dm-gout { display: block; margin: 14px 16px calc(14px + env(safe-area-inset-bottom)); color: #ed4956 !important; }
