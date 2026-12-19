@@ -210,7 +210,11 @@
     }
     document.addEventListener('pointerdown', function (e) { if (!$('#menu').hidden && !e.target.closest('#menu')) setTimeout(function () { $('#menu').hidden = true; }, 0); }, true);
 
-    function autoGrow(ta) { ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight + 2, ta.classList.contains('big') ? 600 : 400) + 'px'; }
+    function autoGrow(ta) {
+        var n = ta.value.length;
+        if (n >= (ta._n || 0) && ta.scrollHeight <= ta.clientHeight + 2 && ta.style.height) { ta._n = n; return; }   // 늘어나는 중인데 아직 한 줄 안에 들어가면 그대로
+        ta._n = n; ta.style.height = 'auto'; ta.style.height = Math.min(ta.scrollHeight + 2, ta.classList.contains('big') ? 600 : 400) + 'px';
+    }
 
     // 대화 글자 크기 (이 기기에만 저장)
     var FS = [['12.5px', '작게'], ['13.5px', '보통'], ['15px', '크게'], ['16.5px', '아주 크게']];
@@ -3863,6 +3867,12 @@
         sbAt = 0; await sbLoad(true);
         var mine = dmMine(); if ((t.g.members || []).some(function (x) { return mine[x] && !dmIsUser(mine[x].lk); })) dmAi({});     // 방에 내 캐릭터가 있으면 바로 끼어들게
     }
+    function dmFit(inp) {                  // 입력창 높이: 줄이 바뀔 때만 다시 잼 (글자마다 화면 전체를 다시 계산하지 않게)
+        var go = $('#dmGo'); if (go) go.disabled = !inp.value.trim();
+        var n = inp.value.length;
+        if (n >= (inp._n || 0) && inp.scrollHeight <= inp.clientHeight + 1) { inp._n = n; return; }
+        inp._n = n; inp.style.height = 'auto'; inp.style.height = Math.min(inp.scrollHeight, 120) + 'px';
+    }
     function dmGRender(pg, top, box) {
         var t = dmGThreads().filter(function (x) { return x.g.id === pg.g || x.g.lid === pg.g; })[0];
         if (t) pg._t = t; else if (pg._t && !sbSt) t = pg._t;
@@ -3887,14 +3897,16 @@
         else h += '<div class="dm-ro"><span>' + fi('spark') + '</span><p><b>' + esc(t.my.name || t.my.handle) + ' 계정이 있는 단체방이에요</b><small>캐릭터가 알아서 끼어들어요</small></p><button type="button" class="dm-pill" id="dmAsk">' + (dmBusy ? '쓰는 중…' : '지금 말하게 하기') + '</button></div>';
         var had = document.activeElement && document.activeElement.id === 'dmIn';
         var stick = dmLastK !== 'g' + k || box.scrollHeight - box.scrollTop - box.clientHeight < 120, keepY = box.scrollTop; dmLastK = 'g' + k;
-        box.innerHTML = h; encLoad(top); encLoad(box);
+        var thEl = $('.dm-th', box), keep = !!(t.user && thEl && $('#dmIn', box) && box.dataset.dmk === 'g' + k);
+        if (keep) { var tmp_ = document.createElement('div'); tmp_.innerHTML = h; thEl.replaceWith(tmp_.firstChild); } else box.innerHTML = h;
+        box.dataset.dmk = 'g' + k; encLoad(top); encLoad(box);
         dmGMark(t);
         if (stick) { var toEnd = function () { box.scrollTop = box.scrollHeight; }; setTimeout(toEnd, 0); $$('img', box).forEach(function (im) { if (!im.complete) im.addEventListener('load', function () { if (box.scrollHeight - box.scrollTop - box.clientHeight < 400) toEnd(); }, { once: true }); }); }
         else box.scrollTop = keepY;
         $('#dmGI').onclick = $('#dmGI2').onclick = function () { dmGInfo(t); };
         var inp = $('#dmIn');
-        if (inp) {
-            var fit = function () { inp.style.height = 'auto'; inp.style.height = Math.min(inp.scrollHeight, 120) + 'px'; $('#dmGo').disabled = !inp.value.trim(); };
+        if (inp && !keep) {
+            var fit = function () { dmFit(inp); };
             inp.value = dmDraft['g' + k] || ''; fit(); if (had) inp.focus();
             inp.oninput = function () { dmDraft['g' + k] = inp.value; fit(); };
             $('#dmGo').onclick = function () { var v = inp.value.trim(); if (!v) return; dmDraft['g' + k] = ''; inp.value = ''; fit(); dmGSend(t, v); };
@@ -3974,14 +3986,16 @@
         else h += '<div class="dm-ro"><span>' + fi('spark') + '</span><p><b>' + esc(my.name || my.handle) + ' 계정의 디엠이에요</b><small>캐릭터가 알아서 답해요. 지금 답하게 하려면 옆 버튼</small></p><button type="button" class="dm-pill" id="dmAsk">' + (dmBusy ? '쓰는 중…' : '지금 답장하게 하기') + '</button></div>';
         var had = document.activeElement && document.activeElement.id === 'dmIn';
         var stick = dmLastK !== k || box.scrollHeight - box.scrollTop - box.clientHeight < 120, keepY = box.scrollTop; dmLastK = k;
-        box.innerHTML = h; encLoad(top); encLoad(box);
+        var thEl = $('.dm-th', box), keep = !!(t.user && thEl && $('#dmIn', box) && box.dataset.dmk === k);
+        if (keep) { var tmp_ = document.createElement('div'); tmp_.innerHTML = h; thEl.replaceWith(tmp_.firstChild); } else box.innerHTML = h;
+        box.dataset.dmk = k; encLoad(top); encLoad(box);
         if (t.last) dmMarkSeen(k, dmAt(t.last));
         if (stick) { var toEnd = function () { box.scrollTop = box.scrollHeight; }; setTimeout(toEnd, 0);      // 처음 열 때 · 맨 아래 보고 있을 때만 아래로 (위로 올려 보는 중이면 그대로)
             $$('img', box).forEach(function (im) { if (!im.complete) im.addEventListener('load', function () { if (box.scrollHeight - box.scrollTop - box.clientHeight < 400) toEnd(); }, { once: true }); }); }
         else box.scrollTop = keepY;
         var inp = $('#dmIn');
-        if (inp) {
-            var fit = function () { inp.style.height = 'auto'; inp.style.height = Math.min(inp.scrollHeight, 120) + 'px'; $('#dmGo').disabled = !inp.value.trim(); };
+        if (inp && !keep) {
+            var fit = function () { dmFit(inp); };
             inp.value = dmDraft[k] || ''; fit(); if (had) inp.focus();
             inp.oninput = function () { dmDraft[k] = inp.value; fit(); };     // 엔터는 줄바꿈, 보내기는 버튼으로만
             $('#dmGo').onclick = function () { var v = inp.value.trim(); if (!v) return; dmDraft[k] = ''; inp.value = ''; fit(); dmSend(pg.me, pg.to, v); };
