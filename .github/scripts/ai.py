@@ -3505,7 +3505,7 @@ def grp_dup(a, olds, cut=0.6):
 
 GRP_BOT_MAX = 8      # 단체방: 사람 말 없이 캐릭터끼리 이만큼 주고받으면 쉼 (사람이 말하면 다시)
 GRP_RULE = ('인스타그램 단체 디엠방이야. {ai}로서 여러 명이 있는 방에 끼어들어 말해.\n'
-            '- 진짜 단체방처럼: 짧은 메시지를 한 번에 1~8개 (흐름에 맞게 개수는 그때그때 다르게). 메시지마다 줄을 바꿔 (빈 줄 없이).\n'
+            '- 진짜 단체방처럼 짧은 메시지로. 메시지마다 줄을 바꿔 (빈 줄 없이).\n'
             '- 캐릭터 성격 · 말투 그대로. 사람마다 관계에 맞게 대해. 특정한 사람에게 하는 말이면 이름으로 불러.\n'
             '- nsfw 단어 사용은 최소화 하며, nsfw 관련 상황이 오면 노골적으로 얘기하지 않는다. 간접 서술로 한다.\n'
             '- 단체방 안에서 다 같이 활발하게 이어가. "갠톡으로 와", "따로 얘기하자", "이 방 그만하자", "이 방은 뭐야" 처럼 방을 벗어나자거나 단체방을 귀찮아하는 말은 절대 하지 마.\n'
@@ -3525,12 +3525,13 @@ def sb_grp_write(cfg, store, ms, info, thread):
                       clip(str(d.get('text') or '') or ('(이모티콘 · 그림 이모티콘, 실제 사진 아님)' if str(d.get('lid') or '').startswith('stk') else '(사진)'), 300) for d in thread[-24:])
     mine_said = [str(d.get('text') or '') for d in thread if d.get('from_acc') == ms and d.get('text')]
     said = [str(d.get('text') or '') for d in thread[-40:] if d.get('text')]
+    n_msg = random.choices(range(1, 9), weights=[24, 26, 18, 12, 8, 6, 4, 2])[0]      # 이번에 보낼 메시지 개수 (매번 다르게, 적은 쪽이 더 자주)
     t = now()
     prompt = (sfw(fix_josa(f"# 지금\n{date_label(t.strftime('%Y-%m-%d'))} {t.strftime('%H:%M')}\n\n") + f"# 기억\n{memory(store)}\n\n" +
               f"# 단체방 '{g.get('name') or '이름 없음'}' (너 포함 {len(mem) + 1}명)\n{who}\n\n" +
               f"# 지금까지 대화 (오래된 것부터)\n{lines}\n\n") + (
               "# 네가 최근에 한 말 (이거랑 같거나 비슷한 말 · 표현은 절대 다시 쓰지 마)\n" + '\n'.join('- ' + clip(x, 200) for x in mine_said[-12:]) + '\n\n' if mine_said else '') +
-              f"# 할 일\n{fix_josa(names(cfg, GRP_RULE))}{fix_josa(names(cfg, sticker_rule()))}" +
+              f"# 할 일\n{fix_josa(names(cfg, GRP_RULE))}\n- 이번에는 메시지를 딱 {n_msg}개만 보내.{fix_josa(names(cfg, sticker_rule()))}" +
               ('\n- 사진을 보낼 수 있어: 말풍선 하나를 통째로 (사진: 무엇이 찍힌 사진인지 구체적으로) 로 쓰면 진짜 사진으로 만들어져 올라가. 누가 사진을 보내 달라고 하거나 보여 주고 싶은 게 있을 때 (한 번에 1장만, 자주는 말고).' if C(cfg, 'chat_img') else '') + "\n" + sfw(note(cfg)))
     sp = sfw_sp(system_prompt(cfg, scan_text(store, cfg)))      # 단체방엔 수위 지침 안 넣음
     for _ in range(2):
@@ -3545,7 +3546,7 @@ def sb_grp_write(cfg, store, ms, info, thread):
             continue
         msgs = [x.strip() if STK.fullmatch(x.strip()) or PHOTO.fullmatch(x.strip()) else re.sub(r'^\s*[^:：\n]{1,20}[:：]\s*', '', x).strip().strip('"') for x in re.sub(r'```\w*|```', '', text).split('\n')]
         msgs = stk_keep([clip(x, 400) for x in msgs if x])
-        msgs = [x for x in msgs if STK.fullmatch(x.strip()) or PHOTO.fullmatch(x.strip()) or not grp_dup(x, said)][:8]      # 이미 나온 말과 비슷하면 버림
+        msgs = [x for x in msgs if STK.fullmatch(x.strip()) or PHOTO.fullmatch(x.strip()) or not grp_dup(x, said)][:n_msg]      # 이미 나온 말과 비슷하면 버림
         if msgs:
             return msgs
     return []
