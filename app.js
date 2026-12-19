@@ -3536,7 +3536,7 @@
                     try { m = await sbRpc('zz_img', { ids: part }) || {}; } catch (e) {}
                     part.forEach(function (x) {
                         if (!m[x]) { delete sbImgC[x]; return q[x](''); }
-                        q[x](URL.createObjectURL(new Blob([Core.unb64(m[x])], { type: 'image/jpeg' })));
+                        var u8 = Core.unb64(m[x]); q[x](URL.createObjectURL(new Blob([u8], { type: u8[0] === 0x89 && u8[1] === 0x50 ? 'image/png' : 'image/jpeg' })));
                     });
                 }
             }, 60);
@@ -3851,8 +3851,8 @@
             dmGLocal = dmGLocal.filter(function (x) { return x !== t.g; }); feedBack(); sbAt = 0; sbLoad(true);
         };
     }
-    async function dmGSend(t, text, image) {
-        var lid = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+    async function dmGSend(t, text, image, pre) {
+        var lid = (pre || 'd') + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
         var d = { id: lid, lid: lid, from_acc: t.me, to_acc: null, grp: t.g.id, text: text || (image ? '(사진 보내는 중…)' : ''), created_at: new Date().toISOString(), mine: true, pend: 1 };
         dmLocal.push(d); if (tab === 'feed') renderFeed();
         try {
@@ -3879,7 +3879,7 @@
             var fid = d.mine ? (shareCfg().id || '') : a.fid || '';
             h += (head ? '<p class="dm-gwho">' + esc(a.name || a.handle || '') + '</p>' : '') + '<div class="dm-m ' + (me ? 'me' : 'you') + (tail ? ' tail' : '') + (d.pend ? ' pend' : '') + (d.fail ? ' fail' : '') + '">' +
                 (!me ? (tail ? dmAvX(Object.assign({ id: d.from_acc }, a), 'dm-mav') : '<span class="dm-mav"></span>') : '') +
-                '<span class="dm-b' + (d.image && !d.text ? ' dmph' : '') + '">' + (d.image ? '<img data-fenc="' + esc(fid + '|sb:' + d.image) + '" alt="">' : '') + (d.text ? esc(d.text) : '') + '</span>' +
+                '<span class="dm-b' + (d.image && !d.text ? (/^stk/.test(d.lid || '') ? ' dmstk' : ' dmph') : '') + '">' + (d.image ? '<img data-fenc="' + esc(fid + '|sb:' + d.image) + '" alt="">' : '') + (d.text ? esc(d.text) : '') + '</span>' +
                 (tail ? '<small class="dm-t">' + (d.fail ? '못 보냄' : d.pend ? '보내는 중' : esc(dmWhen(dmAt(d)))) + '</small>' : '') + '</div>';
         });
         h += '</div>';
@@ -3899,7 +3899,7 @@
             inp.oninput = function () { dmDraft['g' + k] = inp.value; fit(); };
             $('#dmGo').onclick = function () { var v = inp.value.trim(); if (!v) return; dmDraft['g' + k] = ''; inp.value = ''; fit(); dmGSend(t, v); };
             $('#dmPic').onchange = async function () { var f = this.files && this.files[0]; this.value = ''; if (!f) return; toast('사진 보내는 중…', 1500); var b = await fileB64(f); if (!b) { toast('사진을 못 읽었어요', 2000); return; } dmGSend(t, '', b); };
-            $('#dmStk').onclick = function () { dmStkPick(function (b) { dmGSend(t, '', b); }); };
+            $('#dmStk').onclick = function () { dmStkPick(function (b) { dmGSend(t, '', b, 'stk'); }); };
         }
         var ask = $('#dmAsk'); if (ask) ask.onclick = function () { if (!dmBusy) dmAi({}); };
     }
@@ -3965,7 +3965,7 @@
             var me = d.from_acc === pg.me, nx = t.l[i + 1], tail = !nx || nx.from_acc !== d.from_acc;
             h += '<div class="dm-m ' + (me ? 'me' : 'you') + (tail ? ' tail' : '') + (d.pend ? ' pend' : '') + (d.fail ? ' fail' : '') + '">' +
                 (!me ? (tail ? dmAv(p, 'dm-mav') : '<span class="dm-mav"></span>') : '') +
-                '<span class="dm-b' + (d.image && !d.text ? ' dmph' : '') + '">' + (d.image ? '<img data-fenc="' + esc((d.mine ? (shareCfg().id || '') : p.fid) + '|sb:' + d.image) + '" alt="">' : '') + (d.text ? esc(d.text) : '') + '</span>' +
+                '<span class="dm-b' + (d.image && !d.text ? (/^stk/.test(d.lid || '') ? ' dmstk' : ' dmph') : '') + '">' + (d.image ? '<img data-fenc="' + esc((d.mine ? (shareCfg().id || '') : p.fid) + '|sb:' + d.image) + '" alt="">' : '') + (d.text ? esc(d.text) : '') + '</span>' +
                 (tail ? '<small class="dm-t">' + (d.fail ? '못 보냄' : d.pend ? '보내는 중' : esc(dmWhen(dmAt(d)))) + '</small>' : '') + '</div>';
         });
         h += '</div>';
@@ -3990,17 +3990,17 @@
                 var b = await fileB64(f); if (!b) { toast('사진을 못 읽었어요', 2000); return; }
                 dmSend(pg.me, pg.to, '', b);
             };
-            $('#dmStk').onclick = function () { dmStkPick(function (b) { dmSend(pg.me, pg.to, '', b); }); };
+            $('#dmStk').onclick = function () { dmStkPick(function (b) { dmSend(pg.me, pg.to, '', b, 'stk'); }); };
         }
         var ask = $('#dmAsk'); if (ask) ask.onclick = function () { if (!dmBusy) dmAi({}); };
     }
-    // 디엠 이모티콘: 내가 올린 이모티콘 → 흰 바탕 사진으로 (친구 · 다른 앱에서도 보이게 공용 서버에 사진으로 올림)
+    // 디엠 이모티콘: 내가 올린 이모티콘 → 투명 PNG (카톡 이모티콘 크기로 보이게 lid 를 stk 로 시작) (친구 · 다른 앱에서도 보이게 공용 서버에 사진으로 올림)
     async function stkB64(u) {
         try {
-            var bl = await (await fetch(u)).blob(), bm = await createImageBitmap(bl), sc = Math.min(1, 360 / Math.max(bm.width, bm.height));
+            var bl = await (await fetch(u)).blob(), bm = await createImageBitmap(bl), sc = Math.min(1, 240 / Math.max(bm.width, bm.height));
             var cv = document.createElement('canvas'); cv.width = Math.max(2, Math.round(bm.width * sc)); cv.height = Math.max(2, Math.round(bm.height * sc));
-            var x = cv.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height); x.drawImage(bm, 0, 0, cv.width, cv.height);
-            var b = await new Promise(function (ok) { cv.toBlob(ok, 'image/jpeg', .9); });
+            cv.getContext('2d').drawImage(bm, 0, 0, cv.width, cv.height);
+            var b = await new Promise(function (ok) { cv.toBlob(ok, 'image/png'); });
             return b ? Core.b64(new Uint8Array(await b.arrayBuffer())) : '';
         } catch (e) { return ''; }
     }
@@ -4034,9 +4034,9 @@
         } catch (e) {}
         return '';
     }
-    async function dmSend(me, to, text, image) {
+    async function dmSend(me, to, text, image, pre) {
         var my = dmMine()[me]; if (!my) return;
-        var lid = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+        var lid = (pre || 'd') + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
         var d = { id: lid, lid: lid, from_acc: me, to_acc: to, text: text || (image ? '(사진 보내는 중…)' : ''), created_at: new Date().toISOString(), mine: true, pend: 1 };
         dmLocal.push(d); if (tab === 'feed') renderFeed();
         try {

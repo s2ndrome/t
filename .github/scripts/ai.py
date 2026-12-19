@@ -3302,7 +3302,7 @@ def sb_jpeg(raw):
 
 
 def sticker_b64(name):
-    """이모티콘 이름 → 서버에 올릴 JPEG base64 (투명 배경은 흰색으로)"""
+    """이모티콘 이름 → 서버에 올릴 투명 PNG base64 (작게)"""
     try:
         f = stickers_path() if 'stickers_path' in globals() else STICKERS
         d = load(f, None) or {}
@@ -3314,11 +3314,9 @@ def sticker_b64(name):
         from PIL import Image
         import io
         im = Image.open(io.BytesIO(raw)).convert('RGBA')
-        im.thumbnail((360, 360))
-        bg = Image.new('RGB', im.size, (255, 255, 255))
-        bg.paste(im, mask=im.split()[3])
+        im.thumbnail((240, 240))
         b = io.BytesIO()
-        bg.save(b, 'JPEG', quality=90)
+        im.save(b, 'PNG', optimize=True)
         return base64.b64encode(b.getvalue()).decode()
     except Exception as e:
         print(f'[이모티콘 못 읽음] {type(e).__name__}')
@@ -3481,10 +3479,25 @@ def sb_who(cfg, p):
                                            "{user}의 친구야. {user}에게보다는 조금 거리를 둔 말투로.")
 
 
+SFW_RX = re.compile(r'nsfw|19\s*금|18\s*금|성인|수위|야한|야하게|음란|성적|성행위|섹스|섹시|스킨십|신음|노출|explicit|sexual|smut|lewd|erotic|r-?18', re.I)
+
+
+def sfw(text):
+    """단체방용: 설정 글에서 수위(NSFW) 지침이 든 줄은 뺌"""
+    return '\n'.join(x for x in str(text or '').split('\n') if not SFW_RX.search(x))
+
+
+def sfw_sp(sp):
+    if hasattr(sp, 'stable'):
+        return SysPrompt(sfw(sp.stable), sfw(getattr(sp, 'rest', '')))
+    return sfw(sp)
+
+
 GRP_BOT_MAX = 8      # 단체방: 사람 말 없이 캐릭터끼리 이만큼 주고받으면 쉼 (사람이 말하면 다시)
 GRP_RULE = ('인스타그램 단체 디엠방이야. {ai}로서 여러 명이 있는 방에 끼어들어 말해.\n'
             '- 진짜 단체방처럼 짧게: 한두 문장짜리 메시지 1~2개. 메시지마다 줄을 바꿔 (빈 줄 없이).\n'
             '- 캐릭터 성격 · 말투 그대로. 사람마다 관계에 맞게 대해. 특정한 사람에게 하는 말이면 이름으로 불러.\n'
+            '- nsfw 단어 사용은 최소화 하며, nsfw 관련 상황이 오면 노골적으로 얘기하지 않는다. 간접 서술로 한다.\n'
             '- 단체방 안에서 다 같이 활발하게 이어가. "갠톡으로 와", "따로 얘기하자", "이 방 그만하자", "이 방은 뭐야" 처럼 방을 벗어나자거나 단체방을 귀찮아하는 말은 절대 하지 마.\n'
             '- 다른 캐릭터가 한 말에도 성격대로 받아쳐. 이미 한 말을 되풀이하지 마. 이름표(이름:)나 따옴표 없이 메시지 내용만.')
 
@@ -3498,13 +3511,13 @@ def sb_grp_write(cfg, store, ms, info, thread):
     mem = [x for x in g.get('members') or [] if x != ms]
     who = '\n'.join(f"- {nm_of(x)}: {names(cfg, sb_who(cfg, own.get(x) or ppl.get(x) or {})[1])}" for x in mem[:12])
     lines = '\n'.join((C(cfg, 'ai_name') + '(너)' if d.get('from_acc') == ms else nm_of(d.get('from_acc'))) + ': ' +
-                      clip(str(d.get('text') or '') or '(사진)', 300) for d in thread[-24:])
+                      clip(str(d.get('text') or '') or ('(이모티콘 · 그림 이모티콘, 실제 사진 아님)' if str(d.get('lid') or '').startswith('stk') else '(사진)'), 300) for d in thread[-24:])
     t = now()
-    prompt = (fix_josa(f"# 지금\n{date_label(t.strftime('%Y-%m-%d'))} {t.strftime('%H:%M')}\n\n") + f"# 기억\n{memory(store)}\n\n" +
+    prompt = (sfw(fix_josa(f"# 지금\n{date_label(t.strftime('%Y-%m-%d'))} {t.strftime('%H:%M')}\n\n") + f"# 기억\n{memory(store)}\n\n" +
               f"# 단체방 '{g.get('name') or '이름 없음'}' (너 포함 {len(mem) + 1}명)\n{who}\n\n" +
-              f"# 지금까지 대화 (오래된 것부터)\n{lines}\n\n" +
-              f"# 할 일\n{fix_josa(names(cfg, GRP_RULE))}{fix_josa(names(cfg, sticker_rule()))}\n" + note(cfg))
-    sp = system_prompt(cfg, scan_text(store, cfg))
+              f"# 지금까지 대화 (오래된 것부터)\n{lines}\n\n") +
+              f"# 할 일\n{fix_josa(names(cfg, GRP_RULE))}{fix_josa(names(cfg, sticker_rule()))}\n" + sfw(note(cfg)))
+    sp = sfw_sp(system_prompt(cfg, scan_text(store, cfg)))      # 단체방엔 수위 지침 안 넣음
     for _ in range(2):
         try:
             text, _m = gemini(models(cfg, 'light'), sp, prompt, think_level=think(cfg, 'chat'), **gen(cfg, 'chat'))
@@ -3537,11 +3550,12 @@ def sb_dm_write(cfg, store, ak, other, thread, start_why=''):
             for x in want:
                 v = str(m_.get(x) or '')
                 if v:
-                    pics.append(('image/jpeg', v.split(',', 1)[1] if v.startswith('data:') else v))
+                    b_ = v.split(',', 1)[1] if v.startswith('data:') else v
+                    pics.append(('image/png' if b_.startswith('iVBOR') else 'image/jpeg', b_))
                     pid[x] = len(pics)
         except Exception as e:
             print(f'[디엠 사진 못 받음] {type(e).__name__}')
-    ptxt = lambda d: (f"(사진 {pid[d['image']]}번 · 첨부)" if d.get('image') in pid else '(사진)') if d.get('image') else ''
+    ptxt = lambda d: ('(이모티콘 · 그림 이모티콘, 실제 사진 아님)' if str(d.get('lid') or '').startswith('stk') else f"(사진 {pid[d['image']]}번 · 첨부)" if d.get('image') in pid else '(사진)') if d.get('image') else ''
     lines = '\n'.join((C(cfg, 'ai_name') + '(너)' if d.get('from_acc') != other.get('id') else nm) + ': ' +
                       clip(' '.join(x for x in (ptxt(d), str(d.get('text') or '')) if x) or '(사진)', 300) for d in thread[-20:])
     rule = (DM_START.replace('{why}', start_why or '') if start_why else DM_RULE).replace('{other}', nm).replace('{other_how}', how)
@@ -3658,7 +3672,7 @@ def sb_dm_run(cfg, store, aks=('ai',), as_char=None, ck=None, start=None):
                         b = sticker_b64(sm.group(1))
                         if not b:
                             continue
-                        a.update(text='', image=b)
+                        a.update(text='', image=b, lid='stk' + new_id('d'))      # stk 로 시작 → 앱에서 이모티콘 크기로
                     acts.append(a)
             else:
                 msgs = sb_dm_write(c2, s2, ak, other, th, why)
