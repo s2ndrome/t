@@ -3493,13 +3493,24 @@ def sfw_sp(sp):
     return sfw(sp)
 
 
+def grp_dup(a, olds, cut=0.6):
+    """새 말이 예전 말과 거의 같으면 True (공백 · 문장부호 빼고 비교)"""
+    import difflib
+    n = lambda x: re.sub(r'[\s.,!?~…·ㅋㅎㅠㅜ]+', '', str(x or ''))
+    a = n(a)
+    if len(a) < 4:
+        return False
+    return any(o and (a == o or a in o or difflib.SequenceMatcher(None, a, o).ratio() >= cut) for o in (n(x) for x in olds))
+
+
 GRP_BOT_MAX = 8      # 단체방: 사람 말 없이 캐릭터끼리 이만큼 주고받으면 쉼 (사람이 말하면 다시)
 GRP_RULE = ('인스타그램 단체 디엠방이야. {ai}로서 여러 명이 있는 방에 끼어들어 말해.\n'
             '- 진짜 단체방처럼 짧게: 한두 문장짜리 메시지 1~2개. 메시지마다 줄을 바꿔 (빈 줄 없이).\n'
             '- 캐릭터 성격 · 말투 그대로. 사람마다 관계에 맞게 대해. 특정한 사람에게 하는 말이면 이름으로 불러.\n'
             '- nsfw 단어 사용은 최소화 하며, nsfw 관련 상황이 오면 노골적으로 얘기하지 않는다. 간접 서술로 한다.\n'
             '- 단체방 안에서 다 같이 활발하게 이어가. "갠톡으로 와", "따로 얘기하자", "이 방 그만하자", "이 방은 뭐야" 처럼 방을 벗어나자거나 단체방을 귀찮아하는 말은 절대 하지 마.\n'
-            '- 다른 캐릭터가 한 말에도 성격대로 받아쳐. 이미 한 말을 되풀이하지 마. 이름표(이름:)나 따옴표 없이 메시지 내용만.')
+            '- 똑같은 말 · 비슷한 말 반복 금지: 너나 다른 사람이 이 방에서 이미 한 말, 같은 표현 · 같은 말버릇 · 같은 농담 · 같은 내용을 다시 쓰지 마. 매번 새로운 내용 · 다른 표현으로.\n'
+            '- 다른 캐릭터가 한 말에도 성격대로 받아쳐. 이름표(이름:)나 따옴표 없이 메시지 내용만.')
 
 
 def sb_grp_write(cfg, store, ms, info, thread):
@@ -3512,10 +3523,13 @@ def sb_grp_write(cfg, store, ms, info, thread):
     who = '\n'.join(f"- {nm_of(x)}: {names(cfg, sb_who(cfg, own.get(x) or ppl.get(x) or {})[1])}" for x in mem[:12])
     lines = '\n'.join((C(cfg, 'ai_name') + '(너)' if d.get('from_acc') == ms else nm_of(d.get('from_acc'))) + ': ' +
                       clip(str(d.get('text') or '') or ('(이모티콘 · 그림 이모티콘, 실제 사진 아님)' if str(d.get('lid') or '').startswith('stk') else '(사진)'), 300) for d in thread[-24:])
+    mine_said = [str(d.get('text') or '') for d in thread if d.get('from_acc') == ms and d.get('text')]
+    said = [str(d.get('text') or '') for d in thread[-40:] if d.get('text')]
     t = now()
     prompt = (sfw(fix_josa(f"# 지금\n{date_label(t.strftime('%Y-%m-%d'))} {t.strftime('%H:%M')}\n\n") + f"# 기억\n{memory(store)}\n\n" +
               f"# 단체방 '{g.get('name') or '이름 없음'}' (너 포함 {len(mem) + 1}명)\n{who}\n\n" +
-              f"# 지금까지 대화 (오래된 것부터)\n{lines}\n\n") +
+              f"# 지금까지 대화 (오래된 것부터)\n{lines}\n\n") + (
+              "# 네가 최근에 한 말 (이거랑 같거나 비슷한 말 · 표현은 절대 다시 쓰지 마)\n" + '\n'.join('- ' + clip(x, 200) for x in mine_said[-12:]) + '\n\n' if mine_said else '') +
               f"# 할 일\n{fix_josa(names(cfg, GRP_RULE))}{fix_josa(names(cfg, sticker_rule()))}\n" + sfw(note(cfg)))
     sp = sfw_sp(system_prompt(cfg, scan_text(store, cfg)))      # 단체방엔 수위 지침 안 넣음
     for _ in range(2):
@@ -3529,7 +3543,8 @@ def sb_grp_write(cfg, store, ms, info, thread):
         if refused(text):
             continue
         msgs = [x.strip() if STK.fullmatch(x.strip()) else re.sub(r'^\s*[^:：\n]{1,20}[:：]\s*', '', x).strip().strip('"') for x in re.sub(r'```\w*|```', '', text).split('\n')]
-        msgs = stk_keep([clip(x, 400) for x in msgs if x])[:2]
+        msgs = stk_keep([clip(x, 400) for x in msgs if x])
+        msgs = [x for x in msgs if STK.fullmatch(x.strip()) or not grp_dup(x, said)][:2]      # 이미 나온 말과 비슷하면 버림
         if msgs:
             return msgs
     return []
