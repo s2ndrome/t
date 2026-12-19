@@ -168,6 +168,6 @@
         renderGrid();
     }
 
-    g.Stk = { RE: RE, is: is, name: nameOf, html: html, hydrate: hydrate, load: load, card: card, bind: bind, composer: composer, close: close,
+    g.Stk = { list: function () { return list.slice(); }, url: url, ready: function () { return Promise.resolve(ready); }, RE: RE, is: is, name: nameOf, html: html, hydrate: hydrate, load: load, card: card, bind: bind, composer: composer, close: close,
         init: function (o) { opt = o || {}; composer(); } };
 })(window);

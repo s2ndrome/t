@@ -3883,7 +3883,7 @@
                 (tail ? '<small class="dm-t">' + (d.fail ? '못 보냄' : d.pend ? '보내는 중' : esc(dmWhen(dmAt(d)))) + '</small>' : '') + '</div>';
         });
         h += '</div>';
-        if (t.user) h += '<div class="dm-bar"><label class="dm-pic" aria-label="사진 보내기">' + fi('cam') + '<input type="file" id="dmPic" accept="image/*" hidden></label><textarea id="dmIn" rows="1" maxlength="2000" placeholder="메시지 보내기…"></textarea><button type="button" id="dmGo" aria-label="보내기">' + fi('send') + '</button></div>';
+        if (t.user) h += '<div class="dm-bar"><label class="dm-pic" aria-label="사진 보내기">' + fi('cam') + '<input type="file" id="dmPic" accept="image/*" hidden></label><button type="button" class="dm-pic" id="dmStk" aria-label="이모티콘">' + fi('smile') + '</button><textarea id="dmIn" rows="1" maxlength="2000" placeholder="메시지 보내기…"></textarea><button type="button" id="dmGo" aria-label="보내기">' + fi('send') + '</button></div>';
         else h += '<div class="dm-ro"><span>' + fi('spark') + '</span><p><b>' + esc(t.my.name || t.my.handle) + ' 계정이 있는 단체방이에요</b><small>캐릭터가 알아서 끼어들어요</small></p><button type="button" class="dm-pill" id="dmAsk">' + (dmBusy ? '쓰는 중…' : '지금 말하게 하기') + '</button></div>';
         var had = document.activeElement && document.activeElement.id === 'dmIn';
         var stick = dmLastK !== 'g' + k || box.scrollHeight - box.scrollTop - box.clientHeight < 120, keepY = box.scrollTop; dmLastK = 'g' + k;
@@ -3899,6 +3899,7 @@
             inp.oninput = function () { dmDraft['g' + k] = inp.value; fit(); };
             $('#dmGo').onclick = function () { var v = inp.value.trim(); if (!v) return; dmDraft['g' + k] = ''; inp.value = ''; fit(); dmGSend(t, v); };
             $('#dmPic').onchange = async function () { var f = this.files && this.files[0]; this.value = ''; if (!f) return; toast('사진 보내는 중…', 1500); var b = await fileB64(f); if (!b) { toast('사진을 못 읽었어요', 2000); return; } dmGSend(t, '', b); };
+            $('#dmStk').onclick = function () { dmStkPick(function (b) { dmGSend(t, '', b); }); };
         }
         var ask = $('#dmAsk'); if (ask) ask.onclick = function () { if (!dmBusy) dmAi({}); };
     }
@@ -3968,7 +3969,7 @@
                 (tail ? '<small class="dm-t">' + (d.fail ? '못 보냄' : d.pend ? '보내는 중' : esc(dmWhen(dmAt(d)))) + '</small>' : '') + '</div>';
         });
         h += '</div>';
-        if (t.user) h += '<div class="dm-bar"><label class="dm-pic" aria-label="사진 보내기">' + fi('cam') + '<input type="file" id="dmPic" accept="image/*" hidden></label><textarea id="dmIn" rows="1" maxlength="2000" placeholder="메시지 보내기…"></textarea><button type="button" id="dmGo" aria-label="보내기">' + fi('send') + '</button></div>';
+        if (t.user) h += '<div class="dm-bar"><label class="dm-pic" aria-label="사진 보내기">' + fi('cam') + '<input type="file" id="dmPic" accept="image/*" hidden></label><button type="button" class="dm-pic" id="dmStk" aria-label="이모티콘">' + fi('smile') + '</button><textarea id="dmIn" rows="1" maxlength="2000" placeholder="메시지 보내기…"></textarea><button type="button" id="dmGo" aria-label="보내기">' + fi('send') + '</button></div>';
         else h += '<div class="dm-ro"><span>' + fi('spark') + '</span><p><b>' + esc(my.name || my.handle) + ' 계정의 디엠이에요</b><small>캐릭터가 알아서 답해요. 지금 답하게 하려면 옆 버튼</small></p><button type="button" class="dm-pill" id="dmAsk">' + (dmBusy ? '쓰는 중…' : '지금 답장하게 하기') + '</button></div>';
         var had = document.activeElement && document.activeElement.id === 'dmIn';
         var stick = dmLastK !== k || box.scrollHeight - box.scrollTop - box.clientHeight < 120, keepY = box.scrollTop; dmLastK = k;
@@ -3989,8 +3990,37 @@
                 var b = await fileB64(f); if (!b) { toast('사진을 못 읽었어요', 2000); return; }
                 dmSend(pg.me, pg.to, '', b);
             };
+            $('#dmStk').onclick = function () { dmStkPick(function (b) { dmSend(pg.me, pg.to, '', b); }); };
         }
         var ask = $('#dmAsk'); if (ask) ask.onclick = function () { if (!dmBusy) dmAi({}); };
+    }
+    // 디엠 이모티콘: 내가 올린 이모티콘 → 흰 바탕 사진으로 (친구 · 다른 앱에서도 보이게 공용 서버에 사진으로 올림)
+    async function stkB64(u) {
+        try {
+            var bl = await (await fetch(u)).blob(), bm = await createImageBitmap(bl), sc = Math.min(1, 360 / Math.max(bm.width, bm.height));
+            var cv = document.createElement('canvas'); cv.width = Math.max(2, Math.round(bm.width * sc)); cv.height = Math.max(2, Math.round(bm.height * sc));
+            var x = cv.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, cv.width, cv.height); x.drawImage(bm, 0, 0, cv.width, cv.height);
+            var b = await new Promise(function (ok) { cv.toBlob(ok, 'image/jpeg', .9); });
+            return b ? Core.b64(new Uint8Array(await b.arrayBuffer())) : '';
+        } catch (e) { return ''; }
+    }
+    function dmStkPick(send) {
+        if (!window.Stk || !Stk.list) return toast('이모티콘을 못 불러왔어요', 1800);
+        sheet('이모티콘', '<div class="stk-grid dm-stk" id="dmStkG"><p class="stk-empty">불러오는 중…</p></div>');
+        $('#sheet').classList.add('fd-sheet');
+        Stk.ready().then(function () {
+            var l = Stk.list(), g = $('#dmStkG'); if (!g) return;
+            if (!l.length) { g.innerHTML = '<p class="stk-empty">아직 이모티콘이 없어요.<br>설정 → 이모티콘에서 올려 주세요</p>'; return; }
+            g.innerHTML = l.map(function (x, i) { return '<button type="button" class="stk-cell" data-i="' + i + '"><img alt=""><span>' + esc(x.name) + '</span></button>'; }).join('');
+            $$('.stk-cell', g).forEach(function (b) { Stk.url(l[+b.dataset.i]).then(function (u) { if (u) $('img', b).src = u; }).catch(function () {}); });
+            g.onclick = async function (e) {
+                var b = e.target.closest('.stk-cell'); if (!b) return;
+                var src = $('img', b).src; if (!src) return toast('잠깐만요, 아직 불러오는 중이에요', 1500);
+                $('#sheet').hidden = true;
+                var v = await stkB64(src); if (!v) return toast('이모티콘을 못 보냈어요', 2000);
+                send(v);
+            };
+        });
     }
     async function fileB64(f) {      // 고른 사진 → 1MB 아래 JPEG base64
         try {
@@ -4254,6 +4284,7 @@
         x: '<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
         up: '<path d="M7.2 17.5H6.8a4.3 4.3 0 0 1-.6-8.6 6 6 0 0 1 11.6 0 4.3 4.3 0 0 1-.6 8.6h-.4"/><path d="M12 11v8.5M9 13.8l3-3 3 3"/>',
         mail: '<rect x="3" y="5.5" width="18" height="13" rx="2.5"/><path d="m3.8 7 8.2 6.2L20.2 7"/>',
+        smile: '<circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 10h.01M15 10h.01"/>',
         users: '<circle cx="9" cy="8.5" r="3.5"/><path d="M2.5 19.5c.7-3.4 3.2-5.2 6.5-5.2s5.8 1.8 6.5 5.2"/><path d="M15.5 5.3a3.4 3.4 0 010 6.4M18 14.6c1.9.7 3.1 2.4 3.5 4.9"/>',
         addp: '<circle cx="10" cy="8.2" r="3.6"/><path d="M3.8 19.5a6.3 6.3 0 0 1 12.4 0M18.5 7.5v6M15.5 10.5h6"/>',
         refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.8 4.6v4.2h-4.2"/>',

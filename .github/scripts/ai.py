@@ -3301,6 +3301,30 @@ def sb_jpeg(raw):
     return raw if len(raw) <= 1100000 else b''
 
 
+def sticker_b64(name):
+    """이모티콘 이름 → 서버에 올릴 JPEG base64 (투명 배경은 흰색으로)"""
+    try:
+        f = stickers_path() if 'stickers_path' in globals() else STICKERS
+        d = load(f, None) or {}
+        x = next((x for x in d.get('list') or [] if isinstance(x, dict) and str(x.get('name') or '').strip() == name and x.get('path')), None)
+        if not x:
+            return ''
+        with open(path(x['path']), encoding='utf-8') as fh:
+            raw = unseal(fh.read())
+        from PIL import Image
+        import io
+        im = Image.open(io.BytesIO(raw)).convert('RGBA')
+        im.thumbnail((360, 360))
+        bg = Image.new('RGB', im.size, (255, 255, 255))
+        bg.paste(im, mask=im.split()[3])
+        b = io.BytesIO()
+        bg.save(b, 'JPEG', quality=90)
+        return base64.b64encode(b.getvalue()).decode()
+    except Exception as e:
+        print(f'[이모티콘 못 읽음] {type(e).__name__}')
+        return ''
+
+
 def sb_post_img(p):
     try:
         with open(path(p['img']), encoding='utf-8') as f:
@@ -3461,6 +3485,7 @@ GRP_BOT_MAX = 8      # 단체방: 사람 말 없이 캐릭터끼리 이만큼 �
 GRP_RULE = ('인스타그램 단체 디엠방이야. {ai}로서 여러 명이 있는 방에 끼어들어 말해.\n'
             '- 진짜 단체방처럼 짧게: 한두 문장짜리 메시지 1~2개. 메시지마다 줄을 바꿔 (빈 줄 없이).\n'
             '- 캐릭터 성격 · 말투 그대로. 사람마다 관계에 맞게 대해. 특정한 사람에게 하는 말이면 이름으로 불러.\n'
+            '- 단체방 안에서 다 같이 활발하게 이어가. "갠톡으로 와", "따로 얘기하자", "이 방 그만하자", "이 방은 뭐야" 처럼 방을 벗어나자거나 단체방을 귀찮아하는 말은 절대 하지 마.\n'
             '- 다른 캐릭터가 한 말에도 성격대로 받아쳐. 이미 한 말을 되풀이하지 마. 이름표(이름:)나 따옴표 없이 메시지 내용만.')
 
 
@@ -3478,7 +3503,7 @@ def sb_grp_write(cfg, store, ms, info, thread):
     prompt = (fix_josa(f"# 지금\n{date_label(t.strftime('%Y-%m-%d'))} {t.strftime('%H:%M')}\n\n") + f"# 기억\n{memory(store)}\n\n" +
               f"# 단체방 '{g.get('name') or '이름 없음'}' (너 포함 {len(mem) + 1}명)\n{who}\n\n" +
               f"# 지금까지 대화 (오래된 것부터)\n{lines}\n\n" +
-              f"# 할 일\n{fix_josa(names(cfg, GRP_RULE))}\n" + note(cfg))
+              f"# 할 일\n{fix_josa(names(cfg, GRP_RULE))}{fix_josa(names(cfg, sticker_rule()))}\n" + note(cfg))
     sp = system_prompt(cfg, scan_text(store, cfg))
     for _ in range(2):
         try:
@@ -3490,8 +3515,8 @@ def sb_grp_write(cfg, store, ms, info, thread):
         text = regex(cfg, text or '')
         if refused(text):
             continue
-        msgs = [re.sub(r'^\s*[^:：\n]{1,20}[:：]\s*', '', x).strip().strip('"') for x in re.sub(r'```\w*|```', '', text).split('\n')]
-        msgs = [clip(x, 400) for x in msgs if x][:2]
+        msgs = [x.strip() if STK.fullmatch(x.strip()) else re.sub(r'^\s*[^:：\n]{1,20}[:：]\s*', '', x).strip().strip('"') for x in re.sub(r'```\w*|```', '', text).split('\n')]
+        msgs = stk_keep([clip(x, 400) for x in msgs if x])[:2]
         if msgs:
             return msgs
     return []
@@ -3625,7 +3650,16 @@ def sb_dm_run(cfg, store, aks=('ai',), as_char=None, ck=None, start=None):
                 th = th + done_g.get(gid, [])           # 이번 실행에서 다른 캐릭터가 방금 한 말도 보고
                 msgs = sb_grp_write(c2, s2, ms, other, th)
                 done_g.setdefault(gid, []).extend({'id': new_id('d'), 'from_acc': ms, 'grp': gid, 'text': m, 'bot': True, 'created_at': stamp()} for m in msgs)
-                acts = [{'t': 'gdm', 'ckey': f'{tag}-{ck(ak)}', 'grp': other['grp']['id'], 'text': m, 'lid': new_id('d'), 'at': stamp()} for m in msgs]
+                acts = []
+                for m in msgs:
+                    a = {'t': 'gdm', 'ckey': f'{tag}-{ck(ak)}', 'grp': other['grp']['id'], 'text': m, 'lid': new_id('d'), 'at': stamp()}
+                    sm = STK.fullmatch(m.strip())
+                    if sm:                          # 이모티콘 → 사진으로 (친구 앱에서도 보이게)
+                        b = sticker_b64(sm.group(1))
+                        if not b:
+                            continue
+                        a.update(text='', image=b)
+                    acts.append(a)
             else:
                 msgs = sb_dm_write(c2, s2, ak, other, th, why)
                 acts = [{'t': 'dm', 'ckey': f'{tag}-{ck(ak)}', 'to': other['id'], 'text': m, 'lid': new_id('d'), 'at': stamp()} for m in msgs]
