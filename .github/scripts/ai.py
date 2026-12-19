@@ -3418,7 +3418,7 @@ def sb_dm_todo(cfg, aks, st=None, limit=4):
         if tail >= 8:
             continue
         out.append((mine[ms], ms, other, l))
-    # 단체 디엠방: 내 캐릭터가 있는 방에 새 말이 오면 (부르거나 · 주인이 말하면 꼭, 아니면 가끔. 매번 같은 판단이 나오게 메시지 id 로 정함)
+    # 단체 디엠방: 내 캐릭터가 있는 방에 새 말이 오면 바로 답함 (캐릭터끼리도. 사람 말 없이 GRP_BOT_MAX 번 넘게 주고받으면 쉼)
     for g in st.get('groups') or []:
         gl = sorted([d for d in st.get('dms') or [] if d.get('grp') == g.get('id')], key=lambda d: str(d.get('created_at') or ''))
         if not gl or at_ts(gl[-1].get('created_at')) < at_ts(cut):
@@ -3430,14 +3430,12 @@ def sb_dm_todo(cfg, aks, st=None, limit=4):
                 continue
             k = max([i for i, d in enumerate(gl) if d.get('from_acc') == ms] or [-1])
             new = gl[k + 1:]
-            if not new or (len(gl) >= 4 and all(d.get('bot') for d in gl[-4:])):
-                continue
-            hs = [str(own[ms].get('handle') or '\0'), str(own[ms].get('name') or '\0')]
-            called = any(any(h and len(h) >= 2 and h.lower() in str(d.get('text') or '').lower() for h in hs) for d in new)
-            from_user = any(d.get('from_acc') in own and is_user(own[d['from_acc']]) for d in new)
-            human = any(is_user(ppl.get(d.get('from_acc')) or own.get(d.get('from_acc')) or {}) for d in new)
-            pr = 100 if called or from_user else int((70 if human else 25) / (1 + 0.5 * (len(chars) - 1)))
-            if int(hashlib.md5((str(new[-1].get('id')) + ms).encode()).hexdigest(), 16) % 100 >= pr:
+            tail = 0
+            for d in reversed(gl):
+                if not d.get('bot'):
+                    break
+                tail += 1
+            if not new or tail >= GRP_BOT_MAX:
                 continue
             out.append((mine[ms], ms, {'grp': g, 'own': own, 'ppl': ppl}, gl))
     out.sort(key=lambda x: at_ts(x[3][-1].get('created_at')))
@@ -3459,10 +3457,11 @@ def sb_who(cfg, p):
                                            "{user}의 친구야. {user}에게보다는 조금 거리를 둔 말투로.")
 
 
+GRP_BOT_MAX = 8      # 단체방: 사람 말 없이 캐릭터끼리 이만큼 주고받으면 쉼 (사람이 말하면 다시)
 GRP_RULE = ('인스타그램 단체 디엠방이야. {ai}로서 여러 명이 있는 방에 끼어들어 말해.\n'
             '- 진짜 단체방처럼 짧게: 한두 문장짜리 메시지 1~2개. 메시지마다 줄을 바꿔 (빈 줄 없이).\n'
             '- 캐릭터 성격 · 말투 그대로. 사람마다 관계에 맞게 대해. 특정한 사람에게 하는 말이면 이름으로 불러.\n'
-            '- 이미 한 말을 되풀이하지 마. 이름표(이름:)나 따옴표 없이 메시지 내용만.')
+            '- 다른 캐릭터가 한 말에도 성격대로 받아쳐. 이미 한 말을 되풀이하지 마. 이름표(이름:)나 따옴표 없이 메시지 내용만.')
 
 
 def sb_grp_write(cfg, store, ms, info, thread):
@@ -3616,21 +3615,34 @@ def sb_dm_run(cfg, store, aks=('ai',), as_char=None, ck=None, start=None):
             th = [d for d in st.get('dms') or [] if {d['from_acc'], d['to_acc']} == {ms, other['id']}]
             jobs.append((ak, ms, other, th, str(start.get('why') or '')[:300] or '인사하고 싶어서.'))
     jobs += [(a, ms, o, l, '') for a, ms, o, l in sb_dm_todo(cfg, aks, st)]
-    for ak, ms, other, th, why in jobs[:5]:
-        s2, c2 = as_char(ak) if as_char else (store, cfg)
-        if other.get('grp'):                      # 단체방
-            msgs = sb_grp_write(c2, s2, ms, other, th)
-            acts = [{'t': 'gdm', 'ckey': f'{tag}-{ck(ak)}', 'grp': other['grp']['id'], 'text': m, 'lid': new_id('d'), 'at': stamp()} for m in msgs]
-        else:
-            msgs = sb_dm_write(c2, s2, ak, other, th, why)
-            acts = [{'t': 'dm', 'ckey': f'{tag}-{ck(ak)}', 'to': other['id'], 'text': m, 'lid': new_id('d'), 'at': stamp()} for m in msgs]
-        if not acts:
-            continue
-        try:
-            r = sb_call('bot_act', {'k': sb_key(cfg), 'acts': acts}) or []
-            n += sum(1 for x in r if not isinstance(x, dict))
-        except Exception as e:
-            print(f'[디엠 못 보냄] {type(e).__name__}')
+    jobs = jobs[:5]
+    rounds, done_g = 0, {}
+    while jobs:
+        for ak, ms, other, th, why in jobs:
+            s2, c2 = as_char(ak) if as_char else (store, cfg)
+            if other.get('grp'):                      # 단체방
+                gid = other['grp']['id']
+                th = th + done_g.get(gid, [])           # 이번 실행에서 다른 캐릭터가 방금 한 말도 보고
+                msgs = sb_grp_write(c2, s2, ms, other, th)
+                done_g.setdefault(gid, []).extend({'id': new_id('d'), 'from_acc': ms, 'grp': gid, 'text': m, 'bot': True, 'created_at': stamp()} for m in msgs)
+                acts = [{'t': 'gdm', 'ckey': f'{tag}-{ck(ak)}', 'grp': other['grp']['id'], 'text': m, 'lid': new_id('d'), 'at': stamp()} for m in msgs]
+            else:
+                msgs = sb_dm_write(c2, s2, ak, other, th, why)
+                acts = [{'t': 'dm', 'ckey': f'{tag}-{ck(ak)}', 'to': other['id'], 'text': m, 'lid': new_id('d'), 'at': stamp()} for m in msgs]
+            if not acts:
+                continue
+            try:
+                r = sb_call('bot_act', {'k': sb_key(cfg), 'acts': acts}) or []
+                n += sum(1 for x in r if not isinstance(x, dict))
+            except Exception as e:
+                print(f'[디엠 못 보냄] {type(e).__name__}')
+
+        rounds += 1                                 # 단체방: 내 캐릭터가 둘 이상이면 서로 받아치게 한두 바퀴 더 (바로바로)
+        if rounds >= 3 or not done_g:
+            break
+        st = sb_state(cfg, force=True) or {}
+        jobs = [(a, ms, o, l, '') for a, ms, o, l in sb_dm_todo(cfg, aks, st) if o.get('grp')][:4]
+        done_g = {}
     if n:
         log(f'[디엠] {n}개 보냄')
     return n

@@ -3776,7 +3776,9 @@
         return o.slice(0, 3).join(', ') + (o.length > 3 ? ' 외 ' + (o.length - 3) + '명' : '') || '단체방';
     }
     function dmGThreads() {
-        var mine = dmMine(), meA = dmMeAcc();
+        var mine = dmMine(), meA = dmMeAcc(), seen = {};
+        ((sbSt || {}).dms || []).forEach(function (d) { if (d.lid) seen[d.lid] = 1; });
+        dmLocal = dmLocal.filter(function (d) { return !seen[d.lid]; });          // 서버에 올라간 내 메시지는 임시본 지움 (두 번 보이지 않게)
         return dmGroups().map(function (g) {
             var my = (g.members || []).filter(function (x) { return mine[x]; }); if (!my.length) return null;
             var us = my.filter(function (x) { return dmIsUser(mine[x].lk); }), me = us.indexOf(meA) >= 0 ? meA : us[0] || my[0];
@@ -3786,7 +3788,8 @@
                 unread: !!(user && last && !mine[last.from_acc] && dmAt(last) > dmSeenAt(k) && tms(dmAt(last)) > tms(((sbSt && sbSt.dm_reads) || {})[k])) };
         }).filter(Boolean);
     }
-    function dmGAv(g, me, cls) { var ppl = dmPpl(), mine = dmMine(); return '<span class="dm-gav ' + (cls || '') + '">' + (g.members || []).filter(function (x) { return x !== me; }).slice(0, 2).map(function (x) { return dmAv(ppl[x] || mine[x] || {}, 'dm-gi'); }).join('') + '</span>'; }
+    function dmAvX(p, cls) { var m = dmMine()[p && p.id]; return m ? fAv(m.lk, cls) : dmAv(p || {}, cls); }      // 내 계정은 내 프사 (채팅 프사 · 피드 프로필)
+    function dmGAv(g, me, cls) { var ppl = dmPpl(), mine = dmMine(); return '<span class="dm-gav ' + (cls || '') + '">' + (g.members || []).filter(function (x) { return x !== me; }).slice(0, 2).map(function (x) { return dmAvX(ppl[x] || mine[x] || { id: x }, 'dm-gi'); }).join('') + '</span>'; }
     function dmGMark(t) {
         if (!t.last || t.g.pend) return;
         var k = t.k, at = dmAt(t.last), m = dmStoreGet('dm_seen'); if (at > (m[k] || '')) { m[k] = at; dmStoreSet('dm_seen', m); }
@@ -3810,7 +3813,7 @@
         var draw = function () {
             var q = ($('#dmQ').value || '').trim().toLowerCase().replace(/^@/, '');
             $('#dmPl').innerHTML = l.filter(function (p) { return !q || String(p.handle).toLowerCase().indexOf(q) >= 0 || String(p.name || '').toLowerCase().indexOf(q) >= 0; }).map(function (p) {
-                return '<button type="button" class="dm-row' + (sel.indexOf(p.id) >= 0 ? ' on' : '') + '" data-dmg="' + esc(p.id) + '">' + dmAv(p, 'dm-av') + '<span class="dm-rt"><b>' + esc(p.handle) + '</b><small>' + esc(p.name || '') + (mine[p.id] ? ' · 내 캐릭터' : sbAlias[p.id] && !/^me(_|$)/.test(sbAlias[p.id]) ? ' · 캐릭터' : '') + '</small></span><span class="dm-ck"></span></button>';
+                return '<button type="button" class="dm-row' + (sel.indexOf(p.id) >= 0 ? ' on' : '') + '" data-dmg="' + esc(p.id) + '">' + dmAvX(p, 'dm-av') + '<span class="dm-rt"><b>' + esc(p.handle) + '</b><small>' + esc(p.name || '') + (mine[p.id] ? ' · 내 캐릭터' : sbAlias[p.id] && !/^me(_|$)/.test(sbAlias[p.id]) ? ' · 캐릭터' : '') + '</small></span><span class="dm-ck"></span></button>';
             }).join('') || '<p class="dm-none">고를 사람이 없어요. 디엠은 한쪽이라도 팔로우가 수락된 사이에서 보낼 수 있어요</p>';
             encLoad($('#dmPl'));
             $('#dmGN').textContent = sel.length ? sel.length + '명 골랐어요' : addTo ? '초대할 사람을 골라요' : '두 명 이상 골라요';
@@ -3836,7 +3839,7 @@
             '<div class="dm-gb"><button type="button" class="dm-pill" id="dmGSave">이름 저장</button><button type="button" class="dm-pill" id="dmGAdd">' + fi('addp') + '<span>사람 초대</span></button></div>' +
             '<p class="dm-h"><b>사람 ' + (t.g.members || []).length + '</b></p>' + (t.g.members || []).map(function (x) {
                 var a = ppl[x] || mine[x] || {}, pk = dmPk(a);
-                return '<div class="dm-row"' + (pk ? ' data-prof="' + esc(pk) + '"' : '') + '>' + dmAv(a, 'dm-av') + '<span class="dm-rt"><b>' + esc(a.handle || '') + '</b><small>' + esc(a.name || '') + (mine[x] ? (dmIsUser(mine[x].lk) ? ' · 나' : ' · 내 캐릭터') : '') + '</small></span></div>';
+                return '<div class="dm-row"' + (pk ? ' data-prof="' + esc(pk) + '"' : '') + '>' + dmAvX(Object.assign({ id: x }, a), 'dm-av') + '<span class="dm-rt"><b>' + esc(a.handle || '') + '</b><small>' + esc(a.name || '') + (mine[x] ? (dmIsUser(mine[x].lk) ? ' · 나' : ' · 내 캐릭터') : '') + '</small></span></div>';
             }).join('') + '<button type="button" class="dm-pill dm-gout" id="dmGOut">@' + esc(t.my.handle || '') + ' 방에서 나가기</button></div>');
         $('#sheet').classList.add('fd-sheet');
         $('#dmGSave').onclick = async function () { var v = $('#dmGRen').value.trim().slice(0, 60); if (await dmGAct({ t: 'gname', ckey: t.my.ckey, grp: t.g.id, name: v }, '바꿨어요')) { t.g.name = v; $('#sheet').hidden = true; renderFeed(); } sbAt = 0; sbLoad(true); };
@@ -3875,7 +3878,7 @@
             var me = d.from_acc === t.me, a = ppl[d.from_acc] || mine[d.from_acc] || {}, pv = t.l[i - 1], nx = t.l[i + 1], tail = !nx || nx.from_acc !== d.from_acc, head = !me && (!pv || pv.from_acc !== d.from_acc);
             var fid = d.mine ? (shareCfg().id || '') : a.fid || '';
             h += (head ? '<p class="dm-gwho">' + esc(a.name || a.handle || '') + '</p>' : '') + '<div class="dm-m ' + (me ? 'me' : 'you') + (tail ? ' tail' : '') + (d.pend ? ' pend' : '') + (d.fail ? ' fail' : '') + '">' +
-                (!me ? (tail ? dmAv(a, 'dm-mav') : '<span class="dm-mav"></span>') : '') +
+                (!me ? (tail ? dmAvX(Object.assign({ id: d.from_acc }, a), 'dm-mav') : '<span class="dm-mav"></span>') : '') +
                 '<span class="dm-b' + (d.image && !d.text ? ' dmph' : '') + '">' + (d.image ? '<img data-fenc="' + esc(fid + '|sb:' + d.image) + '" alt="">' : '') + (d.text ? esc(d.text) : '') + '</span>' +
                 (tail ? '<small class="dm-t">' + (d.fail ? '못 보냄' : d.pend ? '보내는 중' : esc(dmWhen(dmAt(d)))) + '</small>' : '') + '</div>';
         });
@@ -4087,10 +4090,12 @@
             if (t.user || t.last.from_acc !== t.to || Date.parse(dmAt(t.last)) < lim) return false;
             var n = 0; for (var i = t.l.length - 1; i >= 0 && t.l[i].bot; i--) n++; return n < 8;
         });
-        dmGThreads().forEach(function (t) {          // 내 캐릭터가 있는 단체방에 새 말 (이틀 안, 내 캐릭터 말이 마지막이 아니면) → 서버(ai.py)가 끼어들지 판단
-            var mine = dmMine(), lt = t.last;
-            if (!lt || Date.parse(dmAt(lt)) < lim || (mine[lt.from_acc] && !dmIsUser(mine[lt.from_acc].lk))) return;
-            if ((t.g.members || []).some(function (x) { return mine[x] && !dmIsUser(mine[x].lk); })) todo.push(t);
+        dmGThreads().forEach(function (t) {          // 내 캐릭터가 있는 단체방에 새 말 (이틀 안) → 바로 답하게. 캐릭터끼리도 (사람 말 없이 8번 넘게 주고받으면 쉼)
+            var mine = dmMine(), lt = t.last, n = 0;
+            if (!lt || Date.parse(dmAt(lt)) < lim) return;
+            for (var i = t.l.length - 1; i >= 0 && t.l[i].bot; i--) n++; if (n >= 8) return;
+            var cs = (t.g.members || []).filter(function (x) { return mine[x] && !dmIsUser(mine[x].lk); });
+            if (cs.some(function (x) { return x !== lt.from_acc; })) todo.push(t);
         });
         if (!todo.length) return;
         var key = todo.map(function (t) { return t.last.id; }).sort().join(','), m = dmStoreGet('dm_ai');
